@@ -162,7 +162,7 @@ func TestEveryBoundaryProviderSupportsTheBoundaryWorkflow(t *testing.T) {
 
 // The wire's contract names are the durable record's.
 func TestWireBoundedContractsMatchTheRecord(t *testing.T) {
-	if signerapi.HostContractBounded2 != hostmeta.BoundedContract || signerapi.HostContractPlain1 != hostmeta.PlainContract {
-		t.Fatalf("wire contracts %q, %q; record %q, %q", signerapi.HostContractBounded2, signerapi.HostContractPlain1, hostmeta.BoundedContract, hostmeta.PlainContract)
+	if signerapi.HostContractBounded2 != hostmeta.Bounded2Contract || signerapi.HostContractPlain1 != hostmeta.PlainContract {
+		t.Fatalf("wire contracts %q, %q; record %q, %q", signerapi.HostContractBounded2, signerapi.HostContractPlain1, hostmeta.Bounded2Contract, hostmeta.PlainContract)
 	}
 }

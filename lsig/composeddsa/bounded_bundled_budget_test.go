@@ -15,11 +15,13 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/algo/algotest"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
+	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	txsigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
 func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
@@ -34,9 +36,21 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 		address[0] = byte(i + 1)
 		recipients[i] = address.String()
 	}
+	// bounded3 is a plain host's alone: its rows are the Falcon-1024 plain host's
+	// fixed allowlist of eight, beside the same account without keyreg.
+	plain := func(spend string, fees ...string) map[string]string {
+		params := map[string]string{
+			"spend_effects": spend, "rekey_authority": "refused", "list_encoding": "inline",
+			"recipients": strings.Join(recipients, ","),
+		}
+		for i := 0; i < len(fees); i += 2 {
+			params[fees[i]] = fees[i+1]
+		}
+		return params
+	}
 	tests := []struct {
 		name       string
-		yaml       string
+		yaml       string // empty for the Falcon-1024 plain host
 		publicKey  []byte
 		parameters map[string]string
 		bytecode   int
@@ -47,6 +61,11 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 		{name: "fixed allowlist", yaml: composeddsa.FixedAllowlistFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: map[string]string{"recipients": strings.Join(recipients, ",")}, bytecode: 3142, spendArgs: 1423, spendGroup: 2, spendFee: 2115},
 		{name: "merkle allowlist", yaml: composeddsa.MerkleAllowlistFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: map[string]string{"recipients": recipients[0]}, bytecode: 2161, spendArgs: 1935, spendGroup: 2, spendFee: 2017},
 		{name: "custom timelock", yaml: composeddsa.CustomTimelockFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: map[string]string{"unlock_round": "18446744073709551615"}, bytecode: 1894, spendArgs: 1423, spendGroup: 2, spendFee: 2000},
+		{name: "plain host bounded2", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in"), bytecode: 3095, spendArgs: 1423, spendGroup: 2, spendFee: 2111},
+		{name: "plain host bounded3, no fee limit", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg"), bytecode: 3103, spendArgs: 1423, spendGroup: 2, spendFee: 2111},
+		{name: "plain host bounded3, transfer fee limit", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "max_fee", "10000"), bytecode: 3119, spendArgs: 1423, spendGroup: 2, spendFee: 2113},
+		{name: "plain host bounded3, keyreg fee limit", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "keyreg_max_fee", "2010000"), bytecode: 3120, spendArgs: 1423, spendGroup: 2, spendFee: 2113},
+		{name: "plain host bounded3, both fee limits", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "max_fee", "10000", "keyreg_max_fee", "2010000"), bytecode: 3120, spendArgs: 1423, spendGroup: 2, spendFee: 2113},
 	}
 	profile, err := lsigresource.CurrentConsensus()
 	if err != nil {
@@ -55,13 +74,20 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			spec, err := composeddsa.ParseTemplateSpec([]byte(test.yaml))
-			if err != nil {
-				t.Fatal(err)
+			var provider interface {
+				GenerateTEAL(publicKey []byte, params map[string]string) (string, error)
+				BuildHostMetadata(publicKey []byte, params map[string]string, bytecode []byte) (*hostmeta.Metadata, error)
 			}
-			provider, err := composeddsa.NewProviderFromTemplateSpec(spec)
-			if err != nil {
-				t.Fatal(err)
+			if test.yaml == "" {
+				provider = lsigprovider.Get("aplane.falcon1024.v1").(*plainhost.Provider)
+			} else {
+				spec, err := composeddsa.ParseTemplateSpec([]byte(test.yaml))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if provider, err = composeddsa.NewProviderFromTemplateSpec(spec); err != nil {
+					t.Fatal(err)
+				}
 			}
 			teal, err := provider.GenerateTEAL(test.publicKey, test.parameters)
 			if err != nil {
@@ -90,8 +116,8 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 					len(bytecode), spendArgs, spendPlan.GroupSize, spendFee,
 				)
 			}
-			if spendFee > *metadata.FeeCeiling() {
-				t.Fatalf("v42 path fee exceeds bounded maximum %d: spend=%d", *metadata.FeeCeiling(), spendFee)
+			if ceiling := metadata.FeeCeilingFor(types.PaymentTx); ceiling != nil && spendFee > *ceiling {
+				t.Fatalf("v42 path fee exceeds bounded maximum %d: spend=%d", *ceiling, spendFee)
 			}
 		})
 	}

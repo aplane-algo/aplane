@@ -130,7 +130,7 @@ func TestDeploymentHandoff(t *testing.T) {
 	treasury := vault.Keys[1]
 	if vault.Keys[0].PolicySource != signerapi.PolicySourceDefault || vault.Keys[0].PolicySHA256 != plan.Nodes[1].DefaultSHA256 ||
 		treasury.Key != "vault.treasury" || treasury.Cosigner != ops || !slices.Equal(treasury.CosignerNodes, []string{"control"}) || treasury.Rekey != "refused" ||
-		!slices.Equal(treasury.Recipients, []string{hot}) || !slices.Equal(treasury.SpendEffects, []string{"pay"}) || treasury.MaxFee == 0 {
+		!slices.Equal(treasury.Recipients, []string{hot}) || !slices.Equal(treasury.SpendEffects, []string{"pay"}) || treasury.MaxFee == nil || *treasury.MaxFee == 0 {
 		t.Fatalf("vault = %+v", vault)
 	}
 	spender := status.HumanSteps[2]

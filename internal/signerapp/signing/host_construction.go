@@ -30,7 +30,7 @@ const (
 // within this table, or it would create accounts the signer cannot complete;
 // TestBoundedGenerationAdmitsOnlySignableWorkflows pins that.
 var hostSigningConstructions = map[string]map[hostSigningWorkflow][]sigconstruction.ConstructionID{
-	hostmeta.BoundedContract: {
+	hostmeta.Bounded2Contract: {
 		hostWorkflowCosigner: {sigconstruction.Falcon1024().ID(), sigconstruction.Ed25519().ID(), sigconstruction.SLHDSASHA2128s().ID(), sigconstruction.LeanSPHINCSKeccakBeta1().ID()},
 	},
 	hostmeta.PlainContract: {

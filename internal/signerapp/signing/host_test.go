@@ -20,7 +20,7 @@ import (
 func testBoundedMetadata(t *testing.T, rekey hostmeta.RekeySetting) *hostmeta.Metadata {
 	t.Helper()
 	metadata := &hostmeta.Metadata{
-		Contract:               hostmeta.BoundedContract,
+		Contract:               hostmeta.Bounded2Contract,
 		BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}},
 		ArgumentLayout:         hostmeta.BaseArgumentLayout(hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}),
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{"pay", "axfer"}, MaxFee: new(uint64(5_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
@@ -215,5 +215,29 @@ func TestApprovalTextNamesHostRekeyAuthority(t *testing.T) {
 	if !strings.Contains(description, "Authorization operation: REKEY") || !strings.Contains(description, "Authorization: spending key only") ||
 		strings.Contains(description, "Profile maximum fee") {
 		t.Fatalf("plain host approval description = %q, want the rekey's authorization and no fee ceiling", description)
+	}
+
+	// A bounded3 rekey is a payment: it shows the transfer ceiling, never the
+	// keyreg one, and no ceiling when the account has no transfer ceiling.
+	for _, test := range []struct {
+		maxFee *uint64
+		want   string
+	}{
+		{new(uint64(10_000)), "Profile maximum fee: 10000 microAlgos"},
+		{nil, ""},
+	} {
+		keyreg := hostmeta.Clone(metadata)
+		keyreg.Contract, keyreg.Bounds.SpendEffects = hostmeta.Bounded3Contract, append(keyreg.Bounds.SpendEffects, hostmeta.SpendEffectKeyreg)
+		keyreg.Bounds.MaxFee, keyreg.Bounds.KeyregMaxFee = test.maxFee, new(uint64(2_010_000))
+		fields := hostRekeyFields(&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: keyreg})
+		var shown []string
+		for _, field := range fields {
+			if field.Label == "Profile maximum fee" {
+				shown = append(shown, field.Label+": "+field.Value)
+			}
+		}
+		if test.want == "" && len(shown) != 0 || test.want != "" && (len(shown) != 1 || shown[0] != test.want) {
+			t.Fatalf("bounded3 with max_fee %v: fee fields %q, want %q", test.maxFee, shown, test.want)
+		}
 	}
 }

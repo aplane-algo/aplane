@@ -37,7 +37,7 @@ func TestBoundedTranscriptsAreRoleSeparated(t *testing.T) {
 	for i := range txID {
 		txID[i] = byte(i + 1)
 	}
-	metadata := &hostmeta.Metadata{Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: layoutOf(sigconstruction.Falcon1024())}
+	metadata := &hostmeta.Metadata{Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: layoutOf(sigconstruction.Falcon1024())}
 	receipt, err := hostAssemblyReceiptMessage("ACCOUNT", metadata, []receiptTarget{{txID: txID}})
 	if err != nil {
 		t.Fatal(err)

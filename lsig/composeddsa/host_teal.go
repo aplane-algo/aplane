@@ -23,6 +23,9 @@ const (
 	boundedPayLabel    = "__aplane_bounded1_effect_pay"
 	boundedAxferLabel  = "__aplane_bounded1_effect_axfer"
 	boundedOptInLabel  = "__aplane_bounded1_effect_asset_opt_in"
+	// boundedKeyregLabel is bounded3's key registration, which accepts there:
+	// it never reaches Layer 3 or author TEAL.
+	boundedKeyregLabel = "__aplane_bounded1_effect_keyreg"
 
 	hostRekeyListCombineLabel = "__aplane_bounded1_rekey_list_combine"
 	hostRekeyListOrderedLabel = "__aplane_bounded1_rekey_list_ordered"
@@ -60,7 +63,13 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 	}
 
 	var b strings.Builder
-	manifest := txeffects.BoundedManifest()
+	// Every bounded contract checks the same danger predicates; the plain host
+	// reads them as bounded2 lists them.
+	manifest, err := txeffects.BoundedManifest(hostmeta.Bounded2Contract)
+	if err != nil {
+		return "", err
+	}
+	keyreg := profile.Contract == hostmeta.Bounded3Contract
 	if profile.Bounds == nil {
 		// A plain host has no envelope: no fee ceiling and no transaction-type
 		// list. A transaction that doesn't rekey goes straight to the spend path,
@@ -71,9 +80,7 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 		b.WriteString("b " + hostSpendLabel + "\n\n")
 	} else {
 		b.WriteString("// === bounded transaction envelope ===\n")
-		b.WriteString("txn Fee\n")
-		b.WriteString(fmt.Sprintf("pushint %d\n", *profile.Bounds.MaxFee))
-		b.WriteString("<=\nassert\n\n")
+		writeFeeGate(&b, profile.Contract, profile.Bounds)
 
 		b.WriteString("txn RekeyTo\nglobal ZeroAddress\n!=\n")
 		b.WriteString("bnz " + hostRekeyLabel + "\n\n")
@@ -88,6 +95,9 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 
 		b.WriteString("txn TypeEnum\npushint 1\n==\nbnz " + boundedPayLabel + "\n")
 		b.WriteString("txn TypeEnum\npushint 4\n==\nbnz " + boundedAxferLabel + "\n")
+		if keyreg {
+			b.WriteString("txn TypeEnum\npushint 2\n==\nbnz " + boundedKeyregLabel + "\n")
+		}
 		b.WriteString("err\n\n")
 
 		b.WriteString(boundedPayLabel + ":\n")
@@ -101,6 +111,20 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 
 		b.WriteString(boundedOptInLabel + ":\n")
 		writeSpendEffectDecision(&b, profileAllowsSpendEffect(profile, txeffects.SpendEffectAssetOptIn))
+
+		if keyreg {
+			// Every bounded3 account takes key registrations. The protocol holds
+			// the participation fields together, and they are left free so the
+			// account can rotate its participation keys; nonparticipation is
+			// permanent, so it is refused. The cosigner signs a key registration
+			// as it signs any spend.
+			b.WriteString(boundedKeyregLabel + ":\n")
+			b.WriteString("txn Nonparticipation\n!\nassert\n")
+			if profile.Cosigner != nil && profile.Cosigner.RequiresPath(hostmeta.PathSpend) {
+				b.WriteString("callsub " + hostCosignerLabel + "\n")
+			}
+			b.WriteString("b " + hostAcceptLabel + "\n\n")
+		}
 	}
 
 	// No host rule gates a rekey: the rekey path ends here, before the spend
@@ -314,6 +338,25 @@ retsub
 %[3]s:
 %[7]s%[8]s`, hostCosignerScanLabel, hostCosignerScannedLabel, hostCosignerFollowerLabel,
 		cosignerArgIndex, metadata.Cosigner.SignatureMaxSize, verify, follower, messageTEAL), nil
+}
+
+// writeFeeGate renders the envelope's fee check, before the RekeyTo dispatch
+// (O11). bounded2 has its one ceiling. bounded3 has one of four forms, one for
+// each combination of its optional ceilings: none, the transfer ceiling on
+// every transaction but a key registration, the keyreg ceiling on a key
+// registration alone, or both, choosing the ceiling by type.
+func writeFeeGate(b *strings.Builder, contract string, bounds *ProfileBounds) {
+	maxFee, keyregMaxFee := bounds.MaxFee, bounds.KeyregMaxFee
+	switch {
+	case contract != hostmeta.Bounded3Contract:
+		fmt.Fprintf(b, "txn Fee\npushint %d\n<=\nassert\n\n", *maxFee)
+	case maxFee != nil && keyregMaxFee != nil:
+		fmt.Fprintf(b, "txn Fee\npushint %d\npushint %d\ntxn TypeEnum\npushint 2\n==\nselect\n<=\nassert\n\n", *maxFee, *keyregMaxFee)
+	case maxFee != nil:
+		fmt.Fprintf(b, "txn TypeEnum\npushint 2\n==\ntxn Fee\npushint %d\n<=\n||\nassert\n\n", *maxFee)
+	case keyregMaxFee != nil:
+		fmt.Fprintf(b, "txn TypeEnum\npushint 2\n!=\ntxn Fee\npushint %d\n<=\n||\nassert\n\n", *keyregMaxFee)
+	}
 }
 
 func writeSpendEffectDecision(b *strings.Builder, allowed bool) {

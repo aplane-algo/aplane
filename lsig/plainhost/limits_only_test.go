@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/txeffects"
@@ -26,7 +27,7 @@ const limitsShapesStart = 210
 // limitsOnlyShapes are the last family, after the inline and Merkle families.
 func limitsOnlyShapes(t *testing.T) []plainhost.Shape {
 	t.Helper()
-	shapes := plainhost.Shapes()[limitsShapesStart:]
+	shapes := plainhost.Shapes()[limitsShapesStart:bounded2ShapeCount]
 	if len(shapes) != 105 {
 		t.Fatalf("%d limits-only shapes, want 105", len(shapes))
 	}
@@ -57,11 +58,11 @@ func TestLimitsOnlyShapeResolvesFromAnExplicitScope(t *testing.T) {
 			t.Fatalf("%s: %v", b.name, err)
 		}
 		bounded := instance.Host
-		if bounded.Contract != hostmeta.BoundedContract || bounded.Layer3Policy() != hostmeta.Layer3PolicyNone {
+		if bounded.Contract != hostmeta.Bounded2Contract || bounded.Layer3Policy() != hostmeta.Layer3PolicyNone {
 			t.Fatalf("%s: contract %s, policy %s", b.name, bounded.Contract, bounded.Layer3Policy())
 		}
-		if bounded.FeeCeiling() == nil || *bounded.FeeCeiling() != b.defaultMaxFee || !slices.Equal(bounded.Bounds.SpendEffects, []string{"pay"}) {
-			t.Fatalf("%s: limits = %v %v", b.name, bounded.FeeCeiling(), bounded.Bounds.SpendEffects)
+		if bounded.FeeCeilingFor(types.PaymentTx) == nil || *bounded.FeeCeilingFor(types.PaymentTx) != b.defaultMaxFee || !slices.Equal(bounded.Bounds.SpendEffects, []string{"pay"}) {
+			t.Fatalf("%s: limits = %v %v", b.name, bounded.FeeCeilingFor(types.PaymentTx), bounded.Bounds.SpendEffects)
 		}
 		if len(bounded.DerivedArgs) != 0 || len(bounded.RuntimeArgs) != 0 {
 			t.Fatalf("%s: limits-only shape declares Layer 3 arguments", b.name)

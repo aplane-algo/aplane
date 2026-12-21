@@ -26,7 +26,7 @@ type authorizationBudget struct {
 	maxFee            uint64
 }
 
-func authorizationBudgets(requests []signerapi.SignRequest, snapshot PlannerRuntimeSnapshot, hostItems []*hostPlanItem, passthrough, foreign map[int]bool, passthroughBytes map[int][]byte) ([]authorizationBudget, *ServiceError) {
+func authorizationBudgets(requests []signerapi.SignRequest, txns []types.Transaction, snapshot PlannerRuntimeSnapshot, hostItems []*hostPlanItem, passthrough, foreign map[int]bool, passthroughBytes map[int][]byte) ([]authorizationBudget, *ServiceError) {
 	budgets := make([]authorizationBudget, len(requests))
 	for i, request := range requests {
 		switch {
@@ -44,9 +44,11 @@ func authorizationBudgets(requests []signerapi.SignRequest, snapshot PlannerRunt
 			budgets[i].pqScheme = request.PQScheme
 		default:
 			budgets[i].mutable = true
-			// A plain host has no fee ceiling, so its fee is unconstrained.
+			// A plain host has no fee ceiling, and a bounded3 account may have
+			// none for the transaction's type, so its fee is unconstrained;
+			// otherwise the ceiling is the one for that type.
 			if i < len(hostItems) && hostItems[i] != nil {
-				if fee := hostItems[i].Metadata.FeeCeiling(); fee != nil {
+				if fee := hostItems[i].Metadata.FeeCeilingFor(txns[i].Type); fee != nil {
 					budgets[i].maxFeeConstrained = true
 					budgets[i].maxFee = *fee
 				}

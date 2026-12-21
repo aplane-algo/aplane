@@ -9,14 +9,17 @@ package signing
 // arrangement of the plain host, on each of its bases (Falcon-1024, Ed25519, and
 // SLH-DSA-SHA2-128s with a stand-in check of its three slots; leanSPHINCS, whose
 // three slots, default fee and composition are the same, would render the same
-// programs under that stand-in, so it is not run again),
+// programs under that stand-in, so it is not run again), and for every bounded3
+// shape without a cosigner on Falcon-1024 and Ed25519, each under fee ceilings
+// that take every form of its fee gate between them,
 // the harness renders the real program, runs it in an offline interpreter on every
 // transaction in a corpus under every combination of supplied, wrong and absent
 // arguments, and requires the program to accept exactly when:
 //
 //   - the planner admits the transaction (resolveHostPlanItems returns a path),
 //   - the host's rules hold on that path, as an independent model below: the
-//     spending rules on the spend path, and on a rekey path only the rekey rule
+//     spending rules on the spend path (on bounded3, for a key registration,
+//     the key registration rule), and on a rekey path only the rekey rule
 //     (a pure rekey, and on a list shape one to a listed target), never a
 //     spending rule (O11), and
 //   - every slot the planner's assembly fills for that path (the required masks,
@@ -80,9 +83,12 @@ const (
 // The renderer's labels, which the layout check and the mutants edit. A renamed
 // label makes every mutant that uses it fail, never pass silently.
 const (
-	agRekeyLabel    = "__aplane_bounded1_rekey"
-	agSpendLabel    = "__aplane_bounded1_spend"
-	agAcceptLabel   = "__aplane_bounded1_accept"
+	agRekeyLabel  = "__aplane_bounded1_rekey"
+	agSpendLabel  = "__aplane_bounded1_spend"
+	agAcceptLabel = "__aplane_bounded1_accept"
+	agAxferLabel  = "__aplane_bounded1_effect_axfer"
+	// agKeyregLabel is bounded3's key registration branch.
+	agKeyregLabel   = "__aplane_bounded1_effect_keyreg"
 	agCosignerLabel = "__aplane_bounded1_cosigner"
 	// agCosignerFollowerLabel is the cosigner check's outcome for a later
 	// transaction from the sender, its last block.
@@ -309,12 +315,13 @@ func agAddressName(a types.Address) string {
 
 // agCorpus is every inventory transaction type, with and without each danger
 // field; pay and axfer to self, to two listed recipients and to an unlisted one,
-// with zero and nonzero amounts (an axfer of zero to self is the opt-in form);
-// and a fee under, at and over maxFee, the base's default ceiling. RekeyTo is unset, a target on no list, or the first rekey-to list entry,
+// with zero and nonzero amounts (an axfer of zero to self is the opt-in form); a
+// key registration that goes online, one that goes offline and one that gives up
+// participation; and each of fees. RekeyTo is unset, a target on no list, or the first rekey-to list entry,
 // so every rekey variant (pure, with an amount, another recipient, a close or
 // clawback field, or another type) also reaches a list shape with a proof that
 // verifies; the second entry and the account itself take the pure rekey alone.
-func agCorpus(maxFee uint64) ([]*agTxn, error) {
+func agCorpus(fees []uint64) ([]*agTxn, error) {
 	type base struct {
 		name     string
 		txn      types.Transaction
@@ -344,6 +351,15 @@ func agCorpus(maxFee uint64) ([]*agTxn, error) {
 					bases = append(bases, base{fmt.Sprintf("axfer %d to %s", amount, agAddressName(receiver)), txn, &receiver})
 				}
 			}
+		case types.KeyRegistrationTx:
+			online := types.Transaction{Type: txType}
+			online.VotePK, online.SelectionPK = types.VotePK{0x56}, types.VRFPK{0x53}
+			online.StateProofPK = types.MerkleVerifier{0x50}
+			online.VoteFirst, online.VoteLast, online.VoteKeyDilution = types.Round(agFirstValid), types.Round(agFirstValid+3_000_000), 1_733
+			nonparticipating := types.Transaction{Type: txType}
+			nonparticipating.Nonparticipation = true
+			bases = append(bases, base{"keyreg online", online, nil}, base{"keyreg offline", types.Transaction{Type: txType}, nil},
+				base{"keyreg nonparticipating", nonparticipating, nil})
 		default:
 			name := string(txType)
 			if name == "" {
@@ -361,7 +377,7 @@ func agCorpus(maxFee uint64) ([]*agTxn, error) {
 				if pureOnly[rekeyTo] && (!pureBase || danger != 0) {
 					continue
 				}
-				for _, fee := range []uint64{1_000, maxFee, maxFee + 1} {
+				for _, fee := range fees {
 					{
 						txn := b.txn
 						txn.Sender = agSender
@@ -429,7 +445,21 @@ func agFields(txn types.Transaction, txid [32]byte) avmsim.Txn {
 		"AssetReceiver":    address(txn.AssetReceiver),
 		"AssetCloseTo":     address(txn.AssetCloseTo),
 		"AssetSender":      address(txn.AssetSender),
+		"VotePK":           avmsim.B(bytes.Clone(txn.VotePK[:])),
+		"SelectionPK":      avmsim.B(bytes.Clone(txn.SelectionPK[:])),
+		"StateProofPK":     avmsim.B(bytes.Clone(txn.StateProofPK[:])),
+		"VoteFirst":        avmsim.U(uint64(txn.VoteFirst)),
+		"VoteLast":         avmsim.U(uint64(txn.VoteLast)),
+		"VoteKeyDilution":  avmsim.U(txn.VoteKeyDilution),
+		"Nonparticipation": avmsim.U(agBool(txn.Nonparticipation)),
 	}
+}
+
+func agBool(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // ---- accounts ----
@@ -522,21 +552,23 @@ func (p *agPlan) wants(states []agState) bool {
 }
 
 type agAccount struct {
-	// shape is the account's bounded2 shape. A plain1 arrangement has none of its
-	// own: its shape carries only the rekey setting and the cosigner, and plain
-	// is set.
+	// shape is the account's bounded2 or bounded3 shape. A plain1 arrangement
+	// has none of its own: its shape carries only the rekey setting and the
+	// cosigner, and plain is set.
 	shape       plainhost.Shape
 	plain       bool
 	name        string
 	spendingKey []byte
-	// defaultMaxFee is the base's fee ceiling, which every harness shape takes,
-	// and corpus the transactions the account is run on, with fees around it.
-	defaultMaxFee uint64
-	corpus        []*agTxn
-	teal          string
-	program       *avmsim.Program
-	metadata      *hostmeta.Metadata
-	keyMaterial   *coresigning.KeyMaterial
+	// maxFee and keyregMaxFee are the account's fee ceilings, nil for none: a
+	// bounded2 account's is its base's default, which every bounded2 harness
+	// shape takes, and a bounded3 account's are its spec's. corpus is the
+	// transactions the account is run on, with fees around them.
+	maxFee, keyregMaxFee *uint64
+	corpus               []*agTxn
+	teal                 string
+	program              *avmsim.Program
+	metadata             *hostmeta.Metadata
+	keyMaterial          *coresigning.KeyMaterial
 	// snapshot is the planner's view of the account, as the signer scans it.
 	snapshot    PlannerRuntimeSnapshot
 	cosignerKey []byte
@@ -573,6 +605,24 @@ func agParams(shape plainhost.Shape) map[string]string {
 		params[boundary.ParameterRekeyTo] = agRekeyTo
 	}
 	return params
+}
+
+// agFeeForm is a bounded3 account's fee ceilings, each nil for none, which
+// select one of its fee gate's four forms.
+type agFeeForm struct {
+	name                 string
+	maxFee, keyregMaxFee *uint64
+}
+
+// agFeeForms is the four forms over a transfer ceiling and a keyreg ceiling,
+// none first.
+func agFeeForms(maxFee, keyregMaxFee uint64) []agFeeForm {
+	return []agFeeForm{
+		{name: "no fee limit"},
+		{name: "transfer fee limit", maxFee: &maxFee},
+		{name: "keyreg fee limit", keyregMaxFee: &keyregMaxFee},
+		{name: "both fee limits", maxFee: &maxFee, keyregMaxFee: &keyregMaxFee},
+	}
 }
 
 // agList is the Merkle list every list shape is built over, with its proofs
@@ -632,18 +682,34 @@ type agHost interface {
 	BaseKeyType() string
 }
 
-// agSpec is one account the harness builds: a plain host's bounded2 shape or its
-// plain1 arrangement, on one base.
+// agSpec is one account the harness builds: a plain host's bounded2 or bounded3
+// shape or its plain1 arrangement, on one base.
 type agSpec struct {
 	shape       plainhost.Shape
 	name        string
 	params      map[string]string
 	plain       bool
 	spendingKey []byte
+	// fees is a bounded3 shape's ceilings.
+	fees agFeeForm
 }
 
 func agShapeSpec(base string, spendingKey []byte, shape plainhost.Shape) agSpec {
 	return agSpec{shape: shape, name: base + " " + shape.Descriptor(), params: agParams(shape), spendingKey: spendingKey}
+}
+
+// agKeyregSpec is a bounded3 shape under one fee form.
+func agKeyregSpec(base string, spendingKey []byte, shape plainhost.Shape, fees agFeeForm) agSpec {
+	spec := agShapeSpec(base, spendingKey, shape)
+	spec.name += " " + fees.name
+	spec.fees = fees
+	if fees.maxFee != nil {
+		spec.params[boundary.ParameterMaxFee] = fmt.Sprint(*fees.maxFee)
+	}
+	if fees.keyregMaxFee != nil {
+		spec.params[boundary.ParameterKeyregMaxFee] = fmt.Sprint(*fees.keyregMaxFee)
+	}
+	return spec
 }
 
 // agPlainSpec is a plain host arrangement. Its shape holds only what the shared
@@ -692,15 +758,21 @@ func agBuildAccount(provider agHost, list *agList, spec agSpec, corpus []*agTxn)
 	if err != nil {
 		return nil, fmt.Errorf("%s: BuildHostMetadata: %w", name, err)
 	}
-	wantContract := hostmeta.BoundedContract
-	if spec.plain {
+	wantContract, maxFee, keyregMaxFee := shape.Contract(), spec.fees.maxFee, spec.fees.keyregMaxFee
+	switch {
+	case spec.plain:
 		wantContract = hostmeta.PlainContract
+	case wantContract == hostmeta.Bounded2Contract:
+		maxFee = new(agDefaultMaxFee(provider.BaseKeyType()))
 	}
 	if metadata.Contract != wantContract {
 		return nil, fmt.Errorf("%s: contract %s, want %s", name, metadata.Contract, wantContract)
 	}
+	if !spec.plain && (!agSameFee(metadata.Bounds.MaxFee, maxFee) || !agSameFee(metadata.Bounds.KeyregMaxFee, keyregMaxFee)) {
+		return nil, fmt.Errorf("%s: stored fee ceilings %v/%v differ from the harness's", name, metadata.Bounds.MaxFee, metadata.Bounds.KeyregMaxFee)
+	}
 	a := &agAccount{
-		shape: shape, plain: spec.plain, name: name, spendingKey: spec.spendingKey, defaultMaxFee: agDefaultMaxFee(provider.BaseKeyType()),
+		shape: shape, plain: spec.plain, name: name, spendingKey: spec.spendingKey, maxFee: maxFee, keyregMaxFee: keyregMaxFee,
 		corpus: corpus, teal: teal, program: program, metadata: metadata,
 		keyMaterial: &coresigning.KeyMaterial{
 			Type: provider.KeyType(), BaseKeyType: provider.BaseKeyType(), PublicKey: spec.spendingKey,
@@ -796,6 +868,10 @@ func agBuildAccount(provider agHost, list *agList, spec agSpec, corpus []*agTxn)
 	return a, nil
 }
 
+func agSameFee(a, b *uint64) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
 type agDerived struct {
 	values map[string][]byte
 	err    *ServiceError
@@ -811,6 +887,9 @@ func (a *agAccount) agHostRule(tx *agTxn) string {
 	if a.plain {
 		return ""
 	}
+	if tx.txn.Type == types.KeyRegistrationTx {
+		return a.agKeyregRule(tx)
+	}
 	if a.shape.Encoding != "" {
 		if !tx.hasReceiver {
 			return "host: a spend with no recipient"
@@ -818,6 +897,26 @@ func (a *agAccount) agHostRule(tx *agTxn) string {
 		if tx.receiver != tx.txn.Sender && !a.listed[tx.receiver] {
 			return "host: recipient is not on the list"
 		}
+	}
+	return ""
+}
+
+// agKeyregRule is a bounded account's rule for a key registration that does not
+// set RekeyTo, written from the contract rather than read from the program or
+// the planner: only bounded3 takes one, with no close or clawback field, never
+// one that gives up participation for good, and within the keyreg ceiling when
+// the account has one. It returns "" when the rule admits the transaction.
+func (a *agAccount) agKeyregRule(tx *agTxn) string {
+	txn := tx.txn
+	switch {
+	case !agHasEffect(a, txeffects.SpendEffectKeyreg):
+		return "host: the account takes no key registrations"
+	case !txn.CloseRemainderTo.IsZero() || !txn.AssetCloseTo.IsZero() || !txn.AssetSender.IsZero():
+		return "host: a close or clawback field"
+	case txn.Nonparticipation:
+		return "host: a nonparticipating key registration"
+	case !a.feeWithinCeiling(tx):
+		return "host: the fee is over the ceiling"
 	}
 	return ""
 }
@@ -850,6 +949,10 @@ func (a *agAccount) agRekeyRule(tx *agTxn) string {
 	return "host: the account refuses rekeys"
 }
 
+// agKeyregMaxFee is the bounded3 accounts' keyreg ceiling where they have one:
+// an incentive-eligible registration's 2,000,000 over the default ceiling.
+const agKeyregMaxFee = 2_000_000 + boundary.DefaultMaxFee
+
 // agDefaultMaxFee is each base's default fee ceiling, stated here rather than
 // read from the program or its metadata.
 func agDefaultMaxFee(baseKeyType string) uint64 {
@@ -859,10 +962,15 @@ func agDefaultMaxFee(baseKeyType string) uint64 {
 	return boundary.DefaultMaxFee
 }
 
-// feeWithinCeiling is the bounded host's fee ceiling, its base's default; a
-// plain host has none.
+// feeWithinCeiling is the account's fee ceiling for the transaction's type: on
+// bounded3 a key registration's own, and max_fee for everything else. A plain
+// host has none, and a bounded3 account may have neither.
 func (a *agAccount) feeWithinCeiling(tx *agTxn) bool {
-	return a.plain || uint64(tx.txn.Fee) <= a.defaultMaxFee
+	ceiling := a.maxFee
+	if tx.txn.Type == types.KeyRegistrationTx && a.shape.Contract() == hostmeta.Bounded3Contract {
+		ceiling = a.keyregMaxFee
+	}
+	return ceiling == nil || uint64(tx.txn.Fee) <= *ceiling
 }
 
 // agRequests is the one request the planner sees for each corpus transaction.
@@ -1048,17 +1156,24 @@ func agLoad(t *testing.T) []*agAccount {
 	t.Helper()
 	agFixture.once.Do(func() {
 		falcon1024.RegisterClient()
-		// Each base's accounts run on a corpus whose fees sit around its own
-		// default ceiling.
+		// Each base's bounded2 and plain accounts run on a corpus whose fees sit
+		// around its own default ceiling; bounded3 accounts run on one whose fees
+		// sit around both of the ceilings of their fee forms, and at 0.
 		corpora := map[uint64][]*agTxn{}
 		for _, maxFee := range []uint64{boundary.DefaultMaxFee, slhv1.DefaultMaxFee} {
-			corpus, err := agCorpus(maxFee)
+			corpus, err := agCorpus([]uint64{1_000, maxFee, maxFee + 1})
 			if err != nil {
 				agFixture.err = err
 				return
 			}
 			corpora[maxFee] = corpus
 		}
+		keyregCorpus, err := agCorpus([]uint64{0, boundary.DefaultMaxFee, boundary.DefaultMaxFee + 1, agKeyregMaxFee, agKeyregMaxFee + 1})
+		if err != nil {
+			agFixture.err = err
+			return
+		}
+		forms := agFeeForms(boundary.DefaultMaxFee, agKeyregMaxFee)
 		list, err := newAgList()
 		if err != nil {
 			agFixture.err = err
@@ -1086,21 +1201,48 @@ func agLoad(t *testing.T) []*agAccount {
 			return
 		}
 		type build struct {
-			host agHost
-			spec agSpec
+			host   agHost
+			spec   agSpec
+			corpus []*agTxn
 		}
 		var builds []build
+		shapeBuild := func(host agHost, spec agSpec) build {
+			return build{host, spec, corpora[agDefaultMaxFee(host.BaseKeyType())]}
+		}
+		var keyregShapes int
 		for _, shape := range plainhost.Shapes() {
-			builds = append(builds,
-				build{falconPlain, agShapeSpec("falcon1024", agSpendingKey, shape)},
-				build{ed25519Plain, agShapeSpec("ed25519", agEd25519SpendingKey, shape)},
-				build{slhPlain, agShapeSpec("slhdsa128s", agSLHDSASpendingKey, shape)})
+			switch {
+			case shape.Contract() == hostmeta.Bounded2Contract:
+				builds = append(builds,
+					shapeBuild(falconPlain, agShapeSpec("falcon1024", agSpendingKey, shape)),
+					shapeBuild(ed25519Plain, agShapeSpec("ed25519", agEd25519SpendingKey, shape)),
+					shapeBuild(slhPlain, agShapeSpec("slhdsa128s", agSLHDSASpendingKey, shape)))
+			case shape.Cosigner == "":
+				// Generation refuses a cosigned bounded3 shape. The fee gate is
+				// the same on every base, so each shape takes one form on each
+				// of two bases, and every form comes round on each; a shape that
+				// takes key registrations alone takes all four on Ed25519. The
+				// shapes come in runs of the eight spend sets, so the forms also
+				// turn with each run, and each meets spend sets with and without
+				// a pay.
+				turn := keyregShapes + keyregShapes/8
+				builds = append(builds,
+					build{falconPlain, agKeyregSpec("falcon1024", agSpendingKey, shape, forms[(turn+2)%len(forms)]), keyregCorpus})
+				ed25519Forms := []agFeeForm{forms[turn%len(forms)]}
+				if len(shape.Spend) == 1 {
+					ed25519Forms = forms
+				}
+				for _, form := range ed25519Forms {
+					builds = append(builds, build{ed25519Plain, agKeyregSpec("ed25519", agEd25519SpendingKey, shape, form), keyregCorpus})
+				}
+				keyregShapes++
+			}
 		}
 		for _, arrangement := range plainhost.Arrangements() {
 			builds = append(builds,
-				build{falconPlain, agPlainSpec("falcon1024", agSpendingKey, arrangement)},
-				build{ed25519Plain, agPlainSpec("ed25519", agEd25519SpendingKey, arrangement)},
-				build{slhPlain, agPlainSpec("slhdsa128s", agSLHDSASpendingKey, arrangement)})
+				shapeBuild(falconPlain, agPlainSpec("falcon1024", agSpendingKey, arrangement)),
+				shapeBuild(ed25519Plain, agPlainSpec("ed25519", agEd25519SpendingKey, arrangement)),
+				shapeBuild(slhPlain, agPlainSpec("slhdsa128s", agSLHDSASpendingKey, arrangement)))
 		}
 		accounts := make([]*agAccount, len(builds))
 		errs := make([]error, len(builds))
@@ -1109,7 +1251,7 @@ func agLoad(t *testing.T) []*agAccount {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				accounts[i], errs[i] = agBuildAccount(b.host, list, b.spec, corpora[agDefaultMaxFee(b.host.BaseKeyType())])
+				accounts[i], errs[i] = agBuildAccount(b.host, list, b.spec, b.corpus)
 			}()
 		}
 		wg.Wait()
@@ -1262,7 +1404,7 @@ func TestBoundedPlannerAgreesWithProgram(t *testing.T) {
 		t.Run(a.name, func(t *testing.T) {
 			t.Parallel()
 			disagreements, admitted, rekeysAccepted, acceptedRuns := 0, 0, 0, 0
-			rekeyMismatches, listedAdmitted := 0, map[types.Address]bool{}
+			rekeyMismatches, listedAdmitted, keyregsAdmitted := 0, map[types.Address]bool{}, 0
 			for i, tx := range a.corpus {
 				plan := &a.plans[i]
 				// The planner's own rekey decisions are the rekey rule's, both
@@ -1281,6 +1423,16 @@ func TestBoundedPlannerAgreesWithProgram(t *testing.T) {
 						t.Errorf("%s / %s: the planner refuses an unlisted target with %q, want %q", a.name, tx.name, plan.refusal, ErrorRekeyTargetNotListed)
 					}
 				}
+				// The planner's key registration decisions are the keyreg rule's,
+				// both ways.
+				if !a.plain && tx.txn.Type == types.KeyRegistrationTx && tx.txn.RekeyTo.IsZero() {
+					if reason := a.agKeyregRule(tx); plan.planned != (reason == "") {
+						if rekeyMismatches++; rekeyMismatches <= agReportLimit {
+							t.Errorf("%s / %s: the planner admits %v (%s), the keyreg rule admits %v (%s)",
+								a.name, tx.name, plan.planned, plan.why, reason == "", reason)
+						}
+					}
+				}
 				// A plain host takes every transaction without RekeyTo as a spend.
 				if a.plain && tx.txn.RekeyTo.IsZero() && (!plan.planned || plan.path != hostPathPureSpend) {
 					t.Errorf("%s / %s: the planner does not take a plain host's transaction as a spend (%s)", a.name, tx.name, plan.why)
@@ -1289,6 +1441,9 @@ func TestBoundedPlannerAgreesWithProgram(t *testing.T) {
 					continue
 				}
 				admitted++
+				if tx.txn.Type == types.KeyRegistrationTx {
+					keyregsAdmitted++
+				}
 				if plan.path == hostPathListedRekey {
 					listedAdmitted[tx.txn.RekeyTo] = true
 				}
@@ -1354,7 +1509,10 @@ func TestBoundedPlannerAgreesWithProgram(t *testing.T) {
 				t.Errorf("%s: %d accepted rekeys in all, the first %d shown", a.name, rekeysAccepted, agReportLimit)
 			}
 			if rekeyMismatches > agReportLimit {
-				t.Errorf("%s: %d rekey decisions differ from the rekey rule in all, the first %d shown", a.name, rekeyMismatches, agReportLimit)
+				t.Errorf("%s: %d rekey and keyreg decisions differ from their rules in all, the first %d shown", a.name, rekeyMismatches, agReportLimit)
+			}
+			if !a.plain && (keyregsAdmitted != 0) != (a.shape.Contract() == hostmeta.Bounded3Contract) {
+				t.Errorf("%s: the planner admits %d key registrations under %s", a.name, keyregsAdmitted, a.shape.Contract())
 			}
 			// A harness that admits nothing proves nothing.
 			if admitted == 0 {
@@ -1503,11 +1661,10 @@ func agCheckRekeyFirst(a *agAccount) error {
 	if err := expect("the spending signature is asserted", "assert"); err != nil {
 		return err
 	}
-	// A plain host has no fee ceiling, so its dispatch follows the spending check.
-	if !a.plain {
-		if err := expect("the fee gate follows", "txn Fee", fmt.Sprintf("pushint %d", *a.metadata.FeeCeiling()), "<=", "assert"); err != nil {
-			return err
-		}
+	// A plain host has no fee ceiling, nor a bounded3 account without one, so
+	// its dispatch follows the spending check.
+	if err := expect("the fee gate follows", agFeeGate(a)...); err != nil {
+		return err
 	}
 	if err := expect("the RekeyTo dispatch follows", "txn RekeyTo", "global ZeroAddress", "!="); err != nil {
 		return err
@@ -1606,6 +1763,33 @@ func agCheckRekeyFirst(a *agAccount) error {
 	accept, ok := agBody(lines, last.args[0])
 	if !ok || len(accept) != 2 || accept[0].String() != "pushint 1" || accept[1].op != "return" {
 		return fmt.Errorf("the rekey branch ends at %s, which does not accept", last.args[0])
+	}
+	return nil
+}
+
+// agFeeGate is the fee gate the account's ceilings call for, an instruction a
+// line, written from the contract: bounded2's one ceiling over every
+// transaction; on bounded3 the transfer ceiling on all but a key registration,
+// the keyreg ceiling on a key registration, both through a select, or none.
+// agFeeGateText is the fee gate as the renderer writes it.
+func agFeeGateText(a *agAccount) string {
+	return strings.Join(agFeeGate(a), "\n") + "\n"
+}
+
+func agFeeGate(a *agAccount) []string {
+	isKeyreg := []string{"txn TypeEnum", "pushint 2"}
+	switch {
+	case a.plain:
+		return nil
+	case a.shape.Contract() == hostmeta.Bounded2Contract:
+		return []string{"txn Fee", fmt.Sprintf("pushint %d", *a.maxFee), "<=", "assert"}
+	case a.maxFee != nil && a.keyregMaxFee != nil:
+		return append(append([]string{"txn Fee", fmt.Sprintf("pushint %d", *a.maxFee), fmt.Sprintf("pushint %d", *a.keyregMaxFee)},
+			isKeyreg...), "==", "select", "<=", "assert")
+	case a.maxFee != nil:
+		return append(isKeyreg, "==", "txn Fee", fmt.Sprintf("pushint %d", *a.maxFee), "<=", "||", "assert")
+	case a.keyregMaxFee != nil:
+		return append(isKeyreg, "!=", "txn Fee", fmt.Sprintf("pushint %d", *a.keyregMaxFee), "<=", "||", "assert")
 	}
 	return nil
 }
@@ -1789,6 +1973,17 @@ func TestBoundedRekeyFirstCheckRefusesOtherLayouts(t *testing.T) {
 		t.Fatalf("no plain host %s", name)
 		return nil
 	}
+	findKeyreg := func(form string) *agAccount {
+		for _, a := range accounts {
+			if !a.plain && a.shape.Contract() == hostmeta.Bounded3Contract && a.shape.Rekey == boundary.RekeySpendingKey && strings.HasSuffix(a.name, " "+form) {
+				return a
+			}
+		}
+		t.Fatalf("no bounded3 spending-key shape with %s", form)
+		return nil
+	}
+	forms := agFeeForms(boundary.DefaultMaxFee, agKeyregMaxFee)
+	noFeeLimit, transferFeeLimit, bothFeeLimits := findKeyreg(forms[0].name), findKeyreg(forms[1].name), findKeyreg(forms[3].name)
 	plain := findPlain("plain falcon1024 rekey=spending_key cosigner=" + hostmeta.DefaultCosignerComponentKeyType)
 	plainEd25519 := findPlain("plain ed25519 rekey=only_these cosigner=none")
 	spending, cosignedListed := find(boundary.RekeySpendingKey, false), find(boundary.RekeyOnlyThese, true)
@@ -1906,6 +2101,19 @@ func TestBoundedRekeyFirstCheckRefusesOtherLayouts(t *testing.T) {
 		{"a plain host's rekey branch runs a host rule", plain, func(teal string) string {
 			return agReplace(t, teal, "", agRekeyLabel+":\n", agRekeyLabel+":\ntxn Fee\npushint 1\n>=\nassert\n")
 		}, false},
+		// A bounded3 account's gate takes the form of its ceilings, before the
+		// dispatch, or is absent.
+		{"a bounded3 salt push and pop first", noFeeLimit, func(teal string) string { return prepend(teal, "pushbytes 0x00\npop\n") }, true},
+		{"a bounded3 gate after the dispatch", bothFeeLimits, func(teal string) string {
+			gate := agFeeGateText(bothFeeLimits)
+			return agReplace(t, agReplace(t, teal, "", gate, ""), "", dispatch, dispatch+gate)
+		}, false},
+		{"a gate on a bounded3 account without a ceiling", noFeeLimit, func(teal string) string {
+			return agReplace(t, teal, "", dispatch, agFeeGateText(bothFeeLimits)+dispatch)
+		}, false},
+		{"a transfer ceiling that caps key registrations instead", transferFeeLimit, func(teal string) string {
+			return agReplace(t, teal, "", "pushint 2\n==\ntxn Fee\n", "pushint 2\n!=\ntxn Fee\n")
+		}, false},
 	} {
 		mutated := *tc.a
 		mutated.teal = tc.mutate(tc.a.teal)
@@ -1972,6 +2180,29 @@ type agMutant struct {
 }
 
 func agHasRekeyList(a *agAccount) bool { return a.shape.HasRekeyList() }
+
+func agBounded2(a *agAccount) bool {
+	return !a.plain && a.shape.Contract() == hostmeta.Bounded2Contract
+}
+
+func agBounded3(a *agAccount) bool {
+	return !a.plain && a.shape.Contract() == hostmeta.Bounded3Contract
+}
+
+// agFeeFormOf reports whether a bounded3 account has each ceiling as asked.
+func agFeeFormOf(maxFee, keyregMaxFee bool) func(*agAccount) bool {
+	return func(a *agAccount) bool {
+		return agBounded3(a) && (a.maxFee != nil) == maxFee && (a.keyregMaxFee != nil) == keyregMaxFee
+	}
+}
+
+// agFeeGateWithPay is a bounded3 account with that fee form that pays: a pay
+// comes before a key registration in the corpus, so a mutant that moves the
+// gate between the two is seen first on a pay.
+func agFeeGateWithPay(maxFee, keyregMaxFee bool) func(*agAccount) bool {
+	form := agFeeFormOf(maxFee, keyregMaxFee)
+	return func(a *agAccount) bool { return form(a) && agHasEffect(a, txeffects.SpendEffectPay) }
+}
 
 // agRekeyAccepts reports whether some rekey can pass: every shape but one that
 // refuses rekeys without a list, which only a plain host has.
@@ -2106,11 +2337,116 @@ var agMutants = []agMutant{
 		},
 	},
 	{
-		// A plain host has no fee ceiling to remove.
+		// A plain host has no fee ceiling to remove; bounded3's gates follow.
 		name:    "the fee assert is removed",
-		applies: func(a *agAccount) bool { return !a.plain },
+		applies: agBounded2,
 		mutate: func(t *testing.T, a *agAccount) string {
-			return agReplace(t, a.teal, "", fmt.Sprintf("txn Fee\npushint %d\n<=\nassert\n", *a.metadata.FeeCeiling()), "")
+			return agReplace(t, a.teal, "", fmt.Sprintf("txn Fee\npushint %d\n<=\nassert\n", *a.maxFee), "")
+		},
+	},
+	{
+		// M1: a pay over the transfer ceiling and within the keyreg one passes.
+		name:    "bounded3's two ceilings swap",
+		applies: agFeeGateWithPay(true, true),
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", fmt.Sprintf("pushint %d\npushint %d\n", *a.maxFee, *a.keyregMaxFee),
+				fmt.Sprintf("pushint %d\npushint %d\n", *a.keyregMaxFee, *a.maxFee))
+		},
+	},
+	{
+		// M2: a pay takes the keyreg ceiling.
+		name:    "bounded3's select keys on a pay",
+		applies: agFeeGateWithPay(true, true),
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", "txn TypeEnum\npushint 2\n==\nselect\n", "txn TypeEnum\npushint 1\n==\nselect\n")
+		},
+	},
+	{
+		// M3: nonparticipation is permanent, so the program refuses it.
+		name:    "the keyreg branch drops its nonparticipation check",
+		applies: agBounded3,
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, agKeyregLabel, "txn Nonparticipation\n!\nassert\n", "")
+		},
+	},
+	{
+		// M5: a key registration has no recipient for a list to admit.
+		name:    "the keyreg branch runs the spend path",
+		applies: func(a *agAccount) bool { return agBounded3(a) && a.shape.Encoding != "" },
+		rejects: true,
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, agKeyregLabel, "b "+agAcceptLabel+"\n", "b "+agSpendLabel+"\n")
+		},
+	},
+	{
+		// M6.
+		name:    "the keyreg ceiling is one lower",
+		applies: func(a *agAccount) bool { return agBounded3(a) && a.keyregMaxFee != nil },
+		rejects: true,
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", fmt.Sprintf("pushint %d\n", *a.keyregMaxFee), fmt.Sprintf("pushint %d\n", *a.keyregMaxFee-1))
+		},
+	},
+	{
+		// M7: bounded2 takes no key registration.
+		name:    "a bounded2 shape renders bounded3's keyreg branch",
+		applies: agBounded2,
+		mutate: func(t *testing.T, a *agAccount) string {
+			axfer := "bnz " + agAxferLabel + "\n"
+			teal := agReplace(t, a.teal, "", axfer, axfer+"txn TypeEnum\npushint 2\n==\nbnz "+agKeyregLabel+"\n")
+			return agReplace(t, teal, "", agRekeyLabel+":\n",
+				agKeyregLabel+":\ntxn Nonparticipation\n!\nassert\nb "+agAcceptLabel+"\n\n"+agRekeyLabel+":\n")
+		},
+	},
+	{
+		// M8: the transfer ceiling caps key registrations instead, and a pay
+		// over it passes.
+		name:    "the transfer-ceiling gate keys on a transfer",
+		applies: agFeeGateWithPay(true, false),
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", "pushint 2\n==\ntxn Fee\n", "pushint 2\n!=\ntxn Fee\n")
+		},
+	},
+	{
+		// M8: the keyreg ceiling caps everything else instead, and a pay over
+		// it, which has no ceiling, is refused.
+		name:    "the keyreg-ceiling gate keys on a key registration",
+		applies: agFeeGateWithPay(false, true),
+		rejects: true,
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", "pushint 2\n!=\ntxn Fee\n", "pushint 2\n==\ntxn Fee\n")
+		},
+	},
+	{
+		// M9: the type the gate does not cap is refused.
+		name:    "a single-ceiling gate needs both",
+		applies: func(a *agAccount) bool { return agBounded3(a) && (a.maxFee == nil) != (a.keyregMaxFee == nil) },
+		rejects: true,
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", "<=\n||\nassert\n", "<=\n&&\nassert\n")
+		},
+	},
+	{
+		// M10. A transfer ceiling caps nothing on an account that takes key
+		// registrations alone and refuses rekeys, so removing it there is an
+		// equivalent mutant.
+		name: "bounded3's fee gate is removed",
+		applies: func(a *agAccount) bool {
+			return agBounded3(a) && (a.keyregMaxFee != nil || a.maxFee != nil && (len(a.shape.Spend) > 1 || agRekeyAccepts(a)))
+		},
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, "", agFeeGateText(a), "")
+		},
+	},
+	{
+		// M11: a bounded3 account without a ceiling takes any fee.
+		name:    "a bounded3 account without a ceiling gains a gate",
+		applies: agFeeFormOf(false, false),
+		rejects: true,
+		mutate: func(t *testing.T, a *agAccount) string {
+			gate := fmt.Sprintf("txn Fee\npushint %d\npushint %d\ntxn TypeEnum\npushint 2\n==\nselect\n<=\nassert\n", boundary.DefaultMaxFee, agKeyregMaxFee)
+			envelope := "// === bounded transaction envelope ===\n"
+			return agReplace(t, a.teal, "", envelope, envelope+gate)
 		},
 	},
 	agRekeyNormalFormMutant("amount", "txn Amount\npushint 0\n==\nassert\n"),

@@ -35,15 +35,15 @@ import (
 // the stored metadata and fingerprints, and the error text of each refusal. It
 // pins the hosts' output across refactors; a change that moves it changes what
 // an account is or what a user is told.
-const plainHostOutputDigest = "9f66248eb3f50ed129449cbb86dfffbe7411fcbf588cd723368cf8de1acd6eed"
+const plainHostOutputDigest = "5dec3bd974b52bcc91b0df81d35a5809c293e4b914cd81aca9d69de70b565263"
 
 // slhdsa128sOutputDigest is the same record for the SLH-DSA-SHA2-128s host. It
 // is kept apart so the two hosts above are shown unchanged by its arrival.
-const slhdsa128sOutputDigest = "930ec3ecd95545dc89e498aa331f4e65743b2469a3ebd67a802ec0249b34b07b"
+const slhdsa128sOutputDigest = "9e524c9cbffee306ce2b8a62247a7951bbcf6b620a52baf57ad11eaa35f70902"
 
 // leanSPHINCSOutputDigest is the same record for the leanSPHINCS (beta) host,
 // kept apart likewise.
-const leanSPHINCSOutputDigest = "4c02020b7dbf6600491c6524fa017d17db0cf31d0ae0f91a341b1854dc414a14"
+const leanSPHINCSOutputDigest = "64c376548df3a8e53ff18abaa5e99b86ffe6870a1ad93929aa6dfb1b492109d3"
 
 // characterizationDumpEnv names a file the characterization test writes its
 // records to, so two runs can be compared line by line.
@@ -243,34 +243,40 @@ func refusedRequests() map[string]map[string]string {
 		return params
 	}
 	return map[string]map[string]string{
-		"unknown rekey":              {boundary.ParameterRekeyAuthority: "admin_key"},
-		"unknown parameter":          {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, "unknown": "1"},
-		"only these without a list":  {boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese},
-		"list without only these":    {boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey, boundary.ParameterRekeyTo: testRekeyTo()},
-		"cosigner 0x prefix":         {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "0x" + testCosigner},
-		"cosigner 0X prefix":         {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "0X" + strings.ToUpper(testCosigner)},
-		"cosigner short":             {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "4444"},
-		"cosigner not hex":           {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "zz"},
-		"cosigner unknown type":      {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: testCosigner, hostmeta.CosignerKeyTypeParameter: "example.unknown.v1"},
-		"cosigner type without key":  {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerKeyTypeParameter: falconCosigner},
-		"cosigner is spending key":   {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: strings.Repeat("22", hostmeta.DefaultCosignerPublicKeySize)},
-		"bounds without spend":       inline(map[string]string{boundary.ParameterSpendEffects: ""}),
-		"bounds repeated spend":      inline(map[string]string{boundary.ParameterSpendEffects: "pay,pay"}),
-		"bounds unknown spend":       inline(map[string]string{boundary.ParameterSpendEffects: "keyreg"}),
-		"bounds empty recipients":    inline(map[string]string{boundary.ParameterRecipients: ""}),
-		"bounds bad recipient":       inline(map[string]string{boundary.ParameterRecipients: "nope"}),
-		"bounds unknown encoding":    inline(map[string]string{boundary.ParameterListEncoding: "zip"}),
-		"bounds any with recipients": inline(map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny}),
-		"bounds bad scope":           inline(map[string]string{boundary.ParameterRecipientScope: "some"}),
-		"bounds bad max fee":         inline(map[string]string{boundary.ParameterMaxFee: "abc"}),
-		"bounds custom max fee":      inline(map[string]string{boundary.ParameterMaxFee: "2500"}),
-		"bounds zero max fee":        inline(map[string]string{boundary.ParameterMaxFee: "0"}),
-		"bounds merkle":              inline(map[string]string{boundary.ParameterListEncoding: boundary.EncodingMerkle}),
-		"bounds auto":                inline(map[string]string{boundary.ParameterListEncoding: boundary.EncodingAuto}),
-		"bounds only these no list":  inline(map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese}),
-		"bounds 0x cosigner":         inline(map[string]string{hostmeta.CosignerPublicKeyParameter: "0x" + testCosigner}),
-		"empty value":                {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: " "},
-		"only an unknown parameter":  {"unknown": "1"},
+		"unknown rekey":             {boundary.ParameterRekeyAuthority: "admin_key"},
+		"unknown parameter":         {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, "unknown": "1"},
+		"only these without a list": {boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese},
+		"list without only these":   {boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey, boundary.ParameterRekeyTo: testRekeyTo()},
+		"cosigner 0x prefix":        {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "0x" + testCosigner},
+		"cosigner 0X prefix":        {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "0X" + strings.ToUpper(testCosigner)},
+		"cosigner short":            {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "4444"},
+		"cosigner not hex":          {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: "zz"},
+		"cosigner unknown type":     {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: testCosigner, hostmeta.CosignerKeyTypeParameter: "example.unknown.v1"},
+		"cosigner type without key": {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerKeyTypeParameter: falconCosigner},
+		"cosigner is spending key":  {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: strings.Repeat("22", hostmeta.DefaultCosignerPublicKeySize)},
+		"bounds without spend":      inline(map[string]string{boundary.ParameterSpendEffects: ""}),
+		"bounds repeated spend":     inline(map[string]string{boundary.ParameterSpendEffects: "pay,pay"}),
+		"bounds unknown spend":      inline(map[string]string{boundary.ParameterSpendEffects: "acfg"}),
+		// bounded3's ceilings: either, both or neither, and only with keyreg.
+		"bounds keyreg ceiling without keyreg": inline(map[string]string{boundary.ParameterKeyregMaxFee: "2010000"}),
+		"bounds keyreg bad ceiling":            inline(map[string]string{boundary.ParameterSpendEffects: "pay,keyreg", boundary.ParameterKeyregMaxFee: "010"}),
+		"bounds keyreg transfer ceiling":       inline(map[string]string{boundary.ParameterSpendEffects: "pay,keyreg", boundary.ParameterMaxFee: "10000"}),
+		"bounds keyreg own ceiling":            inline(map[string]string{boundary.ParameterSpendEffects: "pay,keyreg", boundary.ParameterKeyregMaxFee: "2010000"}),
+		"bounds keyreg both ceilings":          inline(map[string]string{boundary.ParameterSpendEffects: "pay,keyreg", boundary.ParameterMaxFee: "2500", boundary.ParameterKeyregMaxFee: "0"}),
+		"bounds empty recipients":              inline(map[string]string{boundary.ParameterRecipients: ""}),
+		"bounds bad recipient":                 inline(map[string]string{boundary.ParameterRecipients: "nope"}),
+		"bounds unknown encoding":              inline(map[string]string{boundary.ParameterListEncoding: "zip"}),
+		"bounds any with recipients":           inline(map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny}),
+		"bounds bad scope":                     inline(map[string]string{boundary.ParameterRecipientScope: "some"}),
+		"bounds bad max fee":                   inline(map[string]string{boundary.ParameterMaxFee: "abc"}),
+		"bounds custom max fee":                inline(map[string]string{boundary.ParameterMaxFee: "2500"}),
+		"bounds zero max fee":                  inline(map[string]string{boundary.ParameterMaxFee: "0"}),
+		"bounds merkle":                        inline(map[string]string{boundary.ParameterListEncoding: boundary.EncodingMerkle}),
+		"bounds auto":                          inline(map[string]string{boundary.ParameterListEncoding: boundary.EncodingAuto}),
+		"bounds only these no list":            inline(map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese}),
+		"bounds 0x cosigner":                   inline(map[string]string{hostmeta.CosignerPublicKeyParameter: "0x" + testCosigner}),
+		"empty value":                          {boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: " "},
+		"only an unknown parameter":            {"unknown": "1"},
 	}
 }
 

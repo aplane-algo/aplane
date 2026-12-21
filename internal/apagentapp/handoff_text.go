@@ -259,7 +259,29 @@ func recognisedList(entries []string, known func(string) bool) string {
 	return strings.Join(shown, ", ")
 }
 
-func isSpendEffect(name string) bool { return hostmeta.ValidateSpendEffects([]string{name}) == nil }
+// isSpendEffect reports a transfer kind of either bounded contract: bounded2's,
+// or keyreg, bounded3's own.
+func isSpendEffect(name string) bool {
+	return hostmeta.ValidateSpendEffects(hostmeta.Bounded2Contract, []string{name}) == nil ||
+		hostmeta.ValidateSpendEffects(hostmeta.Bounded3Contract, []string{name}) == nil
+}
+
+// feeText says what caps an account's fees: its one ceiling, a bounded3
+// account's two, or nothing.
+func feeText(key KeyHandoff) string {
+	switch {
+	case key.MaxFee != nil && key.KeyregMaxFee != nil:
+		return fmt.Sprintf(", fee at most %d microAlgos, %d on a key registration", *key.MaxFee, *key.KeyregMaxFee)
+	case key.MaxFee != nil && slices.Contains(key.SpendEffects, hostmeta.SpendEffectKeyreg):
+		return fmt.Sprintf(", fee at most %d microAlgos, no limit on a key registration", *key.MaxFee)
+	case key.MaxFee != nil:
+		return fmt.Sprintf(", fee at most %d microAlgos", *key.MaxFee)
+	case key.KeyregMaxFee != nil:
+		return fmt.Sprintf(", no fee limit, %d microAlgos on a key registration", *key.KeyregMaxFee)
+	default:
+		return ", no fee limit"
+	}
+}
 
 func validAddress(text string) bool {
 	_, err := types.DecodeAddress(text)
@@ -284,7 +306,7 @@ func (key KeyHandoff) CosignerText() string {
 func (key KeyHandoff) ProgramText() string {
 	var parts []string
 	if len(key.SpendEffects) > 0 {
-		parts = append(parts, fmt.Sprintf("spends %s, fee at most %d microAlgos", recognisedList(key.SpendEffects, isSpendEffect), key.MaxFee))
+		parts = append(parts, "spends "+recognisedList(key.SpendEffects, isSpendEffect)+feeText(key))
 	}
 	switch {
 	case len(key.Recipients) > 0:

@@ -146,7 +146,7 @@ func TestHostAssemblyReceiptBindsRuntimeAndMetadata(t *testing.T) {
 		t.Fatal("receipt did not bind runtime arguments")
 	}
 	changedMetadata := hostmeta.Clone(metadata)
-	changedMetadata.Bounds.MaxFee = new(*changedMetadata.FeeCeiling() + 1)
+	changedMetadata.Bounds.MaxFee = new(*changedMetadata.FeeCeilingFor(types.PaymentTx) + 1)
 	changedProfile, _ := hostAssemblyReceiptMessage("ACCOUNT", changedMetadata, targets(1))
 	if first == changedProfile {
 		t.Fatal("receipt did not bind durable metadata")
@@ -503,7 +503,7 @@ func boundedCosignerTestMetadata(t *testing.T, cosignerPublicKey []byte) *hostme
 		t.Fatal(err)
 	}
 	metadata := &hostmeta.Metadata{
-		Contract:               hostmeta.BoundedContract,
+		Contract:               hostmeta.Bounded2Contract,
 		BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{hostmeta.DefaultCosignerSignatureMaxSize}},
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(10_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
 		Rekey:                  hostmeta.RekeyRefused,
@@ -584,36 +584,36 @@ func TestHostSpendingProofRequiresSupportedConstruction(t *testing.T) {
 				proof     [][]byte
 				want      bool
 			}{
-				"Falcon":          {"aplane.falcon1024.v1", hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, true},
-				"wrong message":   {"aplane.falcon1024.v1", hostmeta.BoundedContract, falconLayout, falconPublicKey, []byte("other"), [][]byte{falconSignature}, false},
-				"no proof":        {"aplane.falcon1024.v1", hostmeta.BoundedContract, falconLayout, falconPublicKey, message, nil, false},
-				"two proof slots": {"aplane.falcon1024.v1", hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature, falconSignature}, false},
+				"Falcon":          {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, true},
+				"wrong message":   {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, falconLayout, falconPublicKey, []byte("other"), [][]byte{falconSignature}, false},
+				"no proof":        {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, falconLayout, falconPublicKey, message, nil, false},
+				"two proof slots": {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, falconLayout, falconPublicKey, message, [][]byte{falconSignature, falconSignature}, false},
 				// A bounded host is cosigned on either base too (phase 6.5).
-				"valid on Ed25519":       {"aplane.ed25519.v1", hostmeta.BoundedContract, layoutOf(sigconstruction.Ed25519()), edPublicKey, message, [][]byte{edSignature}, true},
-				"Ed25519, wrong message": {"aplane.ed25519.v1", hostmeta.BoundedContract, layoutOf(sigconstruction.Ed25519()), edPublicKey, []byte("other"), [][]byte{edSignature}, false},
+				"valid on Ed25519":       {"aplane.ed25519.v1", hostmeta.Bounded2Contract, layoutOf(sigconstruction.Ed25519()), edPublicKey, message, [][]byte{edSignature}, true},
+				"Ed25519, wrong message": {"aplane.ed25519.v1", hostmeta.Bounded2Contract, layoutOf(sigconstruction.Ed25519()), edPublicKey, []byte("other"), [][]byte{edSignature}, false},
 				// A plain host is cosigned on either base.
 				"plain host on Falcon":      {"aplane.falcon1024.v1", hostmeta.PlainContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, true},
 				"plain host on Ed25519":     {"aplane.ed25519.v1", hostmeta.PlainContract, layoutOf(sigconstruction.Ed25519()), edPublicKey, message, [][]byte{edSignature}, true},
 				"plain host, wrong message": {"aplane.ed25519.v1", hostmeta.PlainContract, layoutOf(sigconstruction.Ed25519()), edPublicKey, []byte("other"), [][]byte{edSignature}, false},
 				// The SLH-DSA-SHA2-128s host under both contracts, over its three slots.
-				"valid on SLH-DSA":       {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, slhProof, true},
+				"valid on SLH-DSA":       {"aplane.slhdsa128s.v1", hostmeta.Bounded2Contract, slhLayout, slhPublicKey, message, slhProof, true},
 				"plain host on SLH-DSA":  {"aplane.slhdsa128s.v1", hostmeta.PlainContract, slhLayout, slhPublicKey, message, slhProof, true},
 				"SLH-DSA, wrong message": {"aplane.slhdsa128s.v1", hostmeta.PlainContract, slhLayout, slhPublicKey, []byte("other"), slhProof, false},
-				"SLH-DSA, one slot":      {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, [][]byte{slhSignature}, false},
-				"SLH-DSA, stored as one": {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{7856}}, slhPublicKey, message, [][]byte{slhSignature}, false},
+				"SLH-DSA, one slot":      {"aplane.slhdsa128s.v1", hostmeta.Bounded2Contract, slhLayout, slhPublicKey, message, [][]byte{slhSignature}, false},
+				"SLH-DSA, stored as one": {"aplane.slhdsa128s.v1", hostmeta.Bounded2Contract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{7856}}, slhPublicKey, message, [][]byte{slhSignature}, false},
 				// The leanSPHINCS host likewise, over its own three slots.
-				"valid on leanSPHINCS":          {"aplane.leansphincs-beta.v1", hostmeta.BoundedContract, leanLayout, leanPublicKey, message, leanProof, true},
+				"valid on leanSPHINCS":          {"aplane.leansphincs-beta.v1", hostmeta.Bounded2Contract, leanLayout, leanPublicKey, message, leanProof, true},
 				"plain host on leanSPHINCS":     {"aplane.leansphincs-beta.v1", hostmeta.PlainContract, leanLayout, leanPublicKey, message, leanProof, true},
 				"leanSPHINCS, wrong message":    {"aplane.leansphincs-beta.v1", hostmeta.PlainContract, leanLayout, leanPublicKey, bytes.Repeat([]byte{6}, 32), leanProof, false},
-				"leanSPHINCS, SLH-DSA's layout": {"aplane.leansphincs-beta.v1", hostmeta.BoundedContract, slhLayout, leanPublicKey, message, leanProof, false},
-				"SLH-DSA, leanSPHINCS's proof":  {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, leanProof, false},
+				"leanSPHINCS, SLH-DSA's layout": {"aplane.leansphincs-beta.v1", hostmeta.Bounded2Contract, slhLayout, leanPublicKey, message, leanProof, false},
+				"SLH-DSA, leanSPHINCS's proof":  {"aplane.slhdsa128s.v1", hostmeta.Bounded2Contract, slhLayout, slhPublicKey, message, leanProof, false},
 				"unknown contract":              {"aplane.falcon1024.v1", "bounded-unknown", falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
-				"witness as a base":             {witness.Falcon1024V1, hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
+				"witness as a base":             {witness.Falcon1024V1, hostmeta.Bounded2Contract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
 				// Stored metadata that disagrees with the construction is refused, even
 				// with a valid signature, rather than trusted on either side.
-				"stored max size differs":   {"aplane.falcon1024.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}, falconPublicKey, message, [][]byte{falconSignature}, false},
-				"stored slot count differs": {"aplane.falcon1024.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 2, MaxSizes: []int{1423, 1423}}, falconPublicKey, message, [][]byte{falconSignature}, false},
-				"no stored layout":          {"aplane.falcon1024.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{}, falconPublicKey, message, [][]byte{falconSignature}, false},
+				"stored max size differs":   {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}, falconPublicKey, message, [][]byte{falconSignature}, false},
+				"stored slot count differs": {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, hostmeta.SignatureArgLayout{Count: 2, MaxSizes: []int{1423, 1423}}, falconPublicKey, message, [][]byte{falconSignature}, false},
+				"no stored layout":          {"aplane.falcon1024.v1", hostmeta.Bounded2Contract, hostmeta.SignatureArgLayout{}, falconPublicKey, message, [][]byte{falconSignature}, false},
 			} {
 				keyMaterial := &coresigning.KeyMaterial{BaseKeyType: test.base, PublicKey: test.publicKey, Host: &hostmeta.Metadata{Contract: test.contract, BaseSignatureArgLayout: test.layout}}
 				if got := hostSpendingProofVerifies(keyMaterial, workflow, test.message, test.proof...); got != test.want {

@@ -377,7 +377,7 @@ func TestBoundaryDigestBindsTheOverlays(t *testing.T) {
 
 func TestStoredFingerprintRefusesAnotherContract(t *testing.T) {
 	provider := bases(t)[0].provider
-	if _, err := provider.StoredFingerprint(nil, &hostmeta.Metadata{Contract: hostmeta.BoundedContract}); err == nil {
+	if _, err := provider.StoredFingerprint(nil, &hostmeta.Metadata{Contract: hostmeta.Bounded2Contract}); err == nil {
 		t.Fatal("a bounded2 account resolved to a plain host arrangement")
 	}
 	if _, err := provider.StoredFingerprint(nil, nil); err == nil {
@@ -414,10 +414,10 @@ func TestHostOpcodeProfileIsSeparate(t *testing.T) {
 // its fingerprint (cosignerRendererRevision 1). No uncosigned one changed.
 func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
-		"falcon":      "1:681b48cfdbbcc590aafc4b4ae556612e949d4c0ff466a277de7dddc489ad85a1",
-		"ed25519":     "1:746bdc9c2f2fde211330627e63d6b265e177d8e168258f1523d527f4657df3eb",
-		"slhdsa128s":  "1:aed606f7acfc0710952b0b03d4c2b25ee6645c594059ea97479eb27eb819b518",
-		"leansphincs": "1:2e02c439d75f8b56ffbe95abe80fc37323bbe68a48484c841cfa443ff31e37ce",
+		"falcon":      "1:9511695e38013e3b152241bf112cf902610bb75151533187372227152ba98f2c",
+		"ed25519":     "1:22f601c6ae6cb771de556f09fa4a9197f36c4a43c1b51b4e39b625a02d19a4f8",
+		"slhdsa128s":  "1:330cf5726e51fbbab72ca623083c0fa7b34ac74704a3847979e806d78242ab29",
+		"leansphincs": "1:b6630f3fda4615a5707e1a87159b112e4e801b606dcca8cbb6792809a13b8c7f",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {

@@ -5,6 +5,7 @@ package txeffects
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
@@ -72,9 +73,11 @@ func Inspect(txn types.Transaction) Facts {
 	return facts
 }
 
-// Classify returns the bounded transaction shape. Fee bounds and configured
-// Layer-3 spending policy are intentionally evaluated by later consumers.
-func Classify(txn types.Transaction) Classification {
+// Classify returns a transaction's shape under a bounded contract's manifest:
+// a key registration is a spend only where the manifest lists keyreg. Fee
+// bounds and configured Layer-3 spending policy are intentionally evaluated by
+// later consumers.
+func Classify(manifest ContractManifest, txn types.Transaction) Classification {
 	facts := Inspect(txn)
 	classification := Classification{Facts: facts}
 
@@ -88,6 +91,12 @@ func Classify(txn types.Transaction) Classification {
 			classification.SpendEffect = SpendEffectAxfer
 			if txn.AssetAmount == 0 && txn.AssetReceiver == txn.Sender {
 				classification.SpendEffect = SpendEffectAssetOptIn
+			}
+		case types.KeyRegistrationTx:
+			classification.Shape = ShapeDeniedType
+			if slices.Contains(manifest.SpendEffects, SpendEffectKeyreg) {
+				classification.Shape = ShapePureSpend
+				classification.SpendEffect = SpendEffectKeyreg
 			}
 		default:
 			classification.Shape = ShapeDeniedType

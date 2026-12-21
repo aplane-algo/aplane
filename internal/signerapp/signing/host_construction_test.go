@@ -40,14 +40,14 @@ func TestHostSpendingConstructionResolvesFromTheDurableBase(t *testing.T) {
 			plainSLHDSA128sLsigKeyType:  sigconstruction.SLHDSASHA2128s().ID(),
 			plainLeanSPHINCSLsigKeyType: sigconstruction.LeanSPHINCSKeccakBeta1().ID(),
 		} {
-			construction, ok := hostSpendingConstruction(hostmeta.BoundedContract, keyType, workflow)
+			construction, ok := hostSpendingConstruction(hostmeta.Bounded2Contract, keyType, workflow)
 			if !ok || construction.ID() != want {
 				t.Fatalf("workflow %d on %s = %q, %v", workflow, keyType, construction.ID(), ok)
 			}
 		}
 		for name, refused := range map[string][2]string{
-			"no base":           {hostmeta.BoundedContract, ""},
-			"witness as a base": {hostmeta.BoundedContract, witness.Falcon1024V1},
+			"no base":           {hostmeta.Bounded2Contract, ""},
+			"witness as a base": {hostmeta.Bounded2Contract, witness.Falcon1024V1},
 			"unknown contract":  {"bounded-unknown", plainFalcon1024LsigKeyType},
 		} {
 			if _, ok := hostSpendingConstruction(refused[0], refused[1], workflow); ok {
@@ -55,7 +55,7 @@ func TestHostSpendingConstructionResolvesFromTheDurableBase(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := hostSpendingConstruction(hostmeta.BoundedContract, plainFalcon1024LsigKeyType, 0); ok {
+	if _, ok := hostSpendingConstruction(hostmeta.Bounded2Contract, plainFalcon1024LsigKeyType, 0); ok {
 		t.Fatal("an unnamed workflow has a construction")
 	}
 	// The plain host's cosigned flow completes each of its bases.
@@ -99,7 +99,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 		cosigner  *hostmeta.CosignerAuthorization
 		workflows []hostSigningWorkflow
 	}{
-		{"cosigner", hostmeta.BoundedContract, hostmeta.RekeyRefused, cosigner, []hostSigningWorkflow{hostWorkflowCosigner}},
+		{"cosigner", hostmeta.Bounded2Contract, hostmeta.RekeyRefused, cosigner, []hostSigningWorkflow{hostWorkflowCosigner}},
 		{"plain host", hostmeta.PlainContract, hostmeta.RekeyRefused, cosigner, []hostSigningWorkflow{hostWorkflowCosigner}},
 	}
 

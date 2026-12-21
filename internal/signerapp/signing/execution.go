@@ -638,6 +638,10 @@ func hostDerivedArgs(txn types.Transaction, keyMaterial *coresigning.KeyMaterial
 			receiver = txn.Receiver
 		case types.AssetTransferTx:
 			receiver = txn.AssetReceiver
+		case types.KeyRegistrationTx:
+			// A bounded3 key registration accepts before Layer 3, so like a
+			// self-transfer it takes no recipient proof.
+			continue
 		default:
 			return nil, internal(fmt.Sprintf("bounded Merkle proof requested for transaction type %q", txn.Type))
 		}

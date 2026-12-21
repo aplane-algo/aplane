@@ -88,3 +88,13 @@ func (p *Provider) CustomShapeCountForTest() int {
 	defer p.customMu.Unlock()
 	return len(p.custom)
 }
+
+// FeeShapeComposerForTest returns the composer a shape selects at the given fee
+// ceilings, each nil for none.
+func (p *Provider) FeeShapeComposerForTest(shape Shape, maxFee, keyregMaxFee *uint64) (*composeddsa.ComposedDSA, error) {
+	selected, err := p.shapeProgram(shape, fees{maxFee: maxFee, keyregMaxFee: keyregMaxFee})
+	if err != nil {
+		return nil, err
+	}
+	return selected.composer, nil
+}

@@ -1571,7 +1571,7 @@ mnemonic import; `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` have no
 mnemonic at all, their keys coming from `crypto/rand`. Their stored credentials,
 internal derivation, and encrypted backup/restore contracts are unchanged; a plain
 host account with overlays also stores its `plain1` host metadata, and one with
-bounds its `bounded2` metadata, with the `bounds` object.
+bounds its `bounded2` or `bounded3` metadata, with the `bounds` object.
 
 This section uses **versioned signing-metadata keys** for key files that carry
 `signing_metadata_version`. Every LogicSig key records version 1; a host
@@ -1600,15 +1600,18 @@ account's key adds the `host` object beside it. LogicSig key payloads include:
 A host account's key (a plain or bounded host) additionally carries the
 canonical `host` object:
 
-- `contract`: `bounded2`, or `plain1` for a plain host account without bounds
+- `contract`: `bounded2`, `bounded3`, or `plain1` for a plain host account without bounds
 - `base_signature_arg_layout`: exact base arg count and per-position maximums
 - `rekey`: `refused` (no rekey path, except to a
   listed address when `rekey_list` is set) or `spending_key` (the spending key
   authorizes a pure rekey: alone, or with the cosigner on a cosigned account)
-- `bounds`: present exactly when the contract is `bounded2`, and absent on
+- `bounds`: present exactly when the contract is `bounded2` or `bounded3`, and absent on
   `plain1`, which has no host rules to record. It holds `spend_effects` (at
-  least one), `max_fee` (required; any value from 0 to 2^53 - 1 is valid, and
-  an object without it is refused rather than read as zero), and
+  least one; `keyreg` on `bounded3` and only there), `max_fee` (required on
+  `bounded2`; any value from 0 to 2^53 - 1 is valid, and an object without it
+  is refused rather than read as zero; optional on `bounded3`, where it caps
+  every transaction but a key registration), `keyreg_max_fee` (`bounded3`
+  only, optional, 0 to 2^53 - 1: a key registration's ceiling), and
   `layer3_policy`: exactly `custom`, `fixed_allowlist`, `merkle_allowlist`,
   `fixed_allowlist_custom`, `merkle_allowlist_custom`, or `none`. A host
   without `bounds` has no Layer 3 and is held to the rules of `none`: no

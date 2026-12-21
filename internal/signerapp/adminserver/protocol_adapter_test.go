@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
 	"github.com/aplane-algo/aplane/internal/txnreview"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -42,7 +43,7 @@ func TestProtocolPrepareGenerateResultCarriesWarnings(t *testing.T) {
 	}
 	msg := ProtocolPrepareGenerateResultMessage("prepare-1", adminproto.PrepareGenerateKeyResult{
 		Success: true, KeyType: "aplane.falcon1024.v1", Warnings: warnings,
-		Host: &adminproto.PreparedHostProfile{Rekey: "refused", Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay"}}},
+		Host: &adminproto.PreparedHostProfile{Rekey: "refused", Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(0))}},
 	})
 	if len(msg.Warnings) != 2 || msg.Warnings[0] != warnings[0] || msg.Warnings[1] != warnings[1] {
 		t.Fatalf("Warnings = %q", msg.Warnings)
@@ -59,7 +60,7 @@ func TestProtocolPrepareGenerateResultCarriesWarnings(t *testing.T) {
 		t.Fatalf("decoded = %+v from %s", decoded, wire)
 	}
 	// A fee limit of zero is a value on the wire, not an absent one.
-	if decoded.Host == nil || decoded.Host.Bounds == nil || decoded.Host.Bounds.MaxFee != 0 || !strings.Contains(string(wire), `"max_fee":0`) {
+	if decoded.Host == nil || decoded.Host.Bounds == nil || decoded.Host.Bounds.MaxFee == nil || *decoded.Host.Bounds.MaxFee != 0 || !strings.Contains(string(wire), `"max_fee":0`) {
 		t.Fatalf("a zero fee limit was lost: %s", wire)
 	}
 
@@ -340,6 +341,32 @@ func TestProtocolChangeSummaryCarriesWhoDecided(t *testing.T) {
 		}
 		if (want == "" && strings.Contains(string(wire), "decided_by")) || !strings.Contains(string(wire), want) {
 			t.Errorf("decided by %q: wire %s", decidedBy, wire)
+		}
+	}
+}
+
+// The prepare review on the wire carries each fee ceiling the account would
+// have, and leaves out one it would not: no max_fee, not 0.
+func TestProtocolHostProfileCarriesEachFeeCeiling(t *testing.T) {
+	for name, test := range map[string]struct {
+		bounds adminproto.PreparedHostBounds
+		want   string
+	}{
+		"keyreg only":   {adminproto.PreparedHostBounds{SpendEffects: []string{"pay", "keyreg"}, KeyregMaxFee: new(uint64(2_010_000))}, `"keyreg_max_fee":2010000`},
+		"both":          {adminproto.PreparedHostBounds{SpendEffects: []string{"pay", "keyreg"}, MaxFee: new(uint64(10_000)), KeyregMaxFee: new(uint64(2_010_000))}, `"max_fee":10000,"keyreg_max_fee":2010000`},
+		"neither":       {adminproto.PreparedHostBounds{SpendEffects: []string{"pay", "keyreg"}}, `"spend_effects":["pay","keyreg"]`},
+		"bounded2 at 0": {adminproto.PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(0))}, `"max_fee":0`},
+	} {
+		out := protocolHostProfile(&adminproto.PreparedHostProfile{Rekey: "refused", Bounds: &test.bounds})
+		data, err := json.Marshal(out.Bounds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), test.want) || !hostmeta.EqualMaxFee(out.Bounds.MaxFee, test.bounds.MaxFee) || !hostmeta.EqualMaxFee(out.Bounds.KeyregMaxFee, test.bounds.KeyregMaxFee) {
+			t.Fatalf("%s: bounds %s, want %s", name, data, test.want)
+		}
+		if test.bounds.MaxFee == nil && strings.Contains(string(data), `"max_fee"`) {
+			t.Fatalf("%s: an absent transfer ceiling is on the wire: %s", name, data)
 		}
 	}
 }

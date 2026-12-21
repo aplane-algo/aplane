@@ -76,7 +76,7 @@ func TestPresetsResolveWithTheBaseDefaultFee(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", preset.Name, err)
 		}
-		if fee := instance.Host.FeeCeiling(); fee == nil || *fee != v1.DefaultMaxFee || provider.DefaultMaxFee() != v1.DefaultMaxFee {
+		if fee := instance.Host.FeeCeilingFor(types.PaymentTx); fee == nil || *fee != v1.DefaultMaxFee || provider.DefaultMaxFee() != v1.DefaultMaxFee {
 			t.Fatalf("%s: fee ceiling %v, want %d", preset.Name, fee, v1.DefaultMaxFee)
 		}
 		if _, persisted := instance.Values[boundary.ParameterMaxFee]; persisted {

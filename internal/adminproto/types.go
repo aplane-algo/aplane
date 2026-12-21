@@ -806,7 +806,11 @@ type PrepareGenerateKeyRequest struct {
 // PreparedHostBounds is what a prepared bounded host enforces on a spend.
 type PreparedHostBounds struct {
 	SpendEffects []string
-	MaxFee       uint64
+	// MaxFee is nil for a bounded3 account with no transfer ceiling.
+	MaxFee *uint64
+	// KeyregMaxFee is a bounded3 account's key registration ceiling, nil
+	// for none.
+	KeyregMaxFee *uint64
 	Layer3Policy string
 	// RecipientsParameter names the creation parameter holding the recipient
 	// list Layer3Policy enforces; empty with such a policy when that can't

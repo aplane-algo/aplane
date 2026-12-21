@@ -93,7 +93,7 @@ func TestCanonicalBoundedBehaviorParametersEncodesAbsentOptionalScalar(t *testin
 
 func TestCanonicalBoundedCosignerProfileGolden(t *testing.T) {
 	profile := &HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
@@ -101,7 +101,7 @@ func TestCanonicalBoundedCosignerProfileGolden(t *testing.T) {
 		},
 	}
 	metadata := &hostmeta.Metadata{
-		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
+		Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom}, Rekey: hostmeta.RekeyRefused, Cosigner: profile.Cosigner,
 		ArgumentLayout: []hostmeta.ArgumentSlot{
 			{Index: 0, Name: "base_signature_0", Source: hostmeta.ArgSourceBaseSignature, MaxSize: 4, Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgRequired, SpendingRekey: hostmeta.ArgRequired, ListedRekey: hostmeta.ArgRequired}},
@@ -120,7 +120,7 @@ func TestCanonicalBoundedCosignerProfileGolden(t *testing.T) {
 
 func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 	profile := &HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
@@ -189,7 +189,7 @@ func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 
 func TestBoundedComposerEmitsOrderedEnvelope(t *testing.T) {
 	provider := newBoundedTestProvider(&HostProfile{
-		Contract: hostmeta.BoundedContract,
+		Contract: hostmeta.Bounded2Contract,
 		Bounds:   &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectAxfer, txeffects.SpendEffectPay}, MaxFee: new(uint64(7_000))},
 		Rekey:    hostmeta.RekeySpendingKey,
 	})
@@ -223,7 +223,7 @@ func TestBoundedComposerEmitsOrderedEnvelope(t *testing.T) {
 
 func TestBoundedDisabledRekeyCompilesToErr(t *testing.T) {
 	provider := newBoundedTestProvider(&HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 	})
 	teal, err := provider.GenerateTEAL([]byte{1}, nil)
@@ -243,7 +243,7 @@ func TestBoundedDisabledRekeyCompilesToErr(t *testing.T) {
 // accepts, and the spend path's Layer 3 policy never sees it.
 func TestBoundedSpendingRekeyAcceptsWithoutLayer3(t *testing.T) {
 	provider := newBoundedTestProvider(&HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeySpendingKey,
 	})
 	teal, err := provider.GenerateTEAL([]byte{1}, nil)
@@ -277,7 +277,7 @@ func TestBoundedSpendingRekeyAcceptsWithoutLayer3(t *testing.T) {
 func TestBoundedCosignedRekeyCallsTheCosignerCheck(t *testing.T) {
 	cosignerKey := strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)
 	profile := &HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeySpendingKey,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
@@ -340,7 +340,7 @@ func TestBoundedRekeyOnlyCosignerOmitsSpendCall(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			profile := &HostProfile{
-				Contract:  hostmeta.BoundedContract,
+				Contract:  hostmeta.Bounded2Contract,
 				Bounds:    &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 				Rekey:     hostmeta.RekeySpendingKey,
 				RekeyList: tc.rekeyList,
@@ -393,7 +393,7 @@ func TestBoundedRekeyOnlyCosignerOmitsSpendCall(t *testing.T) {
 
 func TestBoundedRejectsInvalidProfilesAndCapabilities(t *testing.T) {
 	valid := &HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 	}
 	tests := []struct {
@@ -408,7 +408,7 @@ func TestBoundedRejectsInvalidProfilesAndCapabilities(t *testing.T) {
 				profile.Bounds.MaxFee = nil
 				return newBoundedTestProvider(profile)
 			},
-			want: hostmeta.BoundedContract + " requires max_fee",
+			want: hostmeta.Bounded2Contract + " requires max_fee",
 		},
 		{
 			name: "denied spend effect",
@@ -483,7 +483,7 @@ func TestBoundedAcceptsAnyFeeCeiling(t *testing.T) {
 	for _, ceiling := range []uint64{0, 1_000, 10_000, 10_001, 20_000, hostmeta.MaxFeeLimit} {
 		t.Run(strconv.FormatUint(ceiling, 10), func(t *testing.T) {
 			provider := newBoundedTestProvider(&HostProfile{
-				Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(ceiling)},
+				Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(ceiling)},
 				Rekey: hostmeta.RekeyRefused,
 			})
 			teal, err := provider.GenerateTEAL([]byte{1}, nil)
@@ -494,7 +494,7 @@ func TestBoundedAcceptsAnyFeeCeiling(t *testing.T) {
 				t.Fatalf("fee check %q missing:\n%s", want, teal)
 			}
 			metadata := provider.HostMetadata()
-			if metadata == nil || metadata.FeeCeiling() == nil || *metadata.FeeCeiling() != ceiling {
+			if metadata == nil || metadata.FeeCeilingFor(types.PaymentTx) == nil || *metadata.FeeCeilingFor(types.PaymentTx) != ceiling {
 				t.Fatalf("metadata = %+v", metadata)
 			}
 			if err := metadata.ValidateProfile(); err != nil {
@@ -518,7 +518,7 @@ func TestBoundedRefusesAFeeCeilingAboveTheWireLimit(t *testing.T) {
 	for _, ceiling := range []uint64{hostmeta.MaxFeeLimit + 1, 1 << 63, math.MaxUint64} {
 		t.Run(strconv.FormatUint(ceiling, 10), func(t *testing.T) {
 			profile := &HostProfile{
-				Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(ceiling)},
+				Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(ceiling)},
 				Rekey: hostmeta.RekeyRefused,
 			}
 			want := fmt.Sprintf("max_fee %d is above 9007199254740991, the largest value every client reads exactly", ceiling)
@@ -534,7 +534,7 @@ func TestBoundedRefusesAFeeCeilingAboveTheWireLimit(t *testing.T) {
 
 func TestBoundedFingerprintCanonicalizesProfileOrder(t *testing.T) {
 	profileA := &HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectAxfer, txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectAxfer, txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 	}
 	profileB := cloneHostProfile(profileA)
@@ -558,11 +558,11 @@ func TestBoundedFingerprintCanonicalizesProfileOrder(t *testing.T) {
 func TestBoundedBuildArgsRefuses(t *testing.T) {
 	for name, profile := range map[string]*HostProfile{
 		"refused rekey": {
-			Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+			Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 			Rekey: hostmeta.RekeyRefused,
 		},
 		"cosigned": {
-			Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+			Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 			Rekey: hostmeta.RekeyRefused,
 			Cosigner: &hostmeta.CosignerAuthorization{
 				Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
@@ -608,7 +608,7 @@ func TestBoundedLayoutPutsDerivedSlotBeforeRuntimeArg(t *testing.T) {
 			Parameter: "recipients", MaxSize: hostmeta.MerkleProofSize,
 		}},
 		Host: &HostProfile{
-			Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+			Contract: hostmeta.Bounded2Contract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 			Rekey: hostmeta.RekeyRefused,
 		},
 	})
@@ -644,7 +644,7 @@ func TestBoundedDefaultsHaveOneProgramAndBehaviorEncoding(t *testing.T) {
 			Name: "limit", Type: "uint64", Default: "100",
 		}},
 		Host: &HostProfile{
-			Contract: hostmeta.BoundedContract,
+			Contract: hostmeta.Bounded2Contract,
 			Bounds:   &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 			Rekey:    hostmeta.RekeySpendingKey,
 		},
@@ -777,7 +777,7 @@ func TestSpendingKeyHoldsResolvesTheWitnessFromItsKeyType(t *testing.T) {
 // writes the root.
 func TestReservedFrameworkNamesAreRefusedEverywhere(t *testing.T) {
 	profile := &HostProfile{
-		Contract: hostmeta.BoundedContract, Rekey: hostmeta.RekeyRefused,
+		Contract: hostmeta.Bounded2Contract, Rekey: hostmeta.RekeyRefused,
 		Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 	}
 	check := func(params []lsigprovider.ParameterDef, runtimeArgs []lsigprovider.RuntimeArgDef, variables []tealtemplate.TemplateVariable, teal string) error {
@@ -814,12 +814,12 @@ func TestReservedFrameworkNamesAreRefusedEverywhere(t *testing.T) {
 // fee ceiling or spend effects differ, or that has none, is not that
 // profile's.
 func TestBoundedProfileAndMetadataAgreeOnTheBounds(t *testing.T) {
-	if _, err := canonicalBoundedProfile(&HostProfile{Contract: hostmeta.BoundedContract, Rekey: hostmeta.RekeyRefused}); err == nil ||
+	if _, err := canonicalBoundedProfile(&HostProfile{Contract: hostmeta.Bounded2Contract, Rekey: hostmeta.RekeyRefused}); err == nil ||
 		!strings.Contains(err.Error(), "bounded2 requires bounds") {
 		t.Fatalf("a bounded profile without bounds: error = %v", err)
 	}
 	provider := newBoundedTestProvider(&HostProfile{
-		Contract: hostmeta.BoundedContract, Rekey: hostmeta.RekeyRefused,
+		Contract: hostmeta.Bounded2Contract, Rekey: hostmeta.RekeyRefused,
 		Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 	})
 	profile := provider.HostProfile()
@@ -837,6 +837,29 @@ func TestBoundedProfileAndMetadataAgreeOnTheBounds(t *testing.T) {
 			metadata := hostmeta.Clone(provider.HostMetadata())
 			mutate(metadata)
 			if _, err := CanonicalBoundedProfile(profile, metadata); err == nil || !strings.Contains(err.Error(), "does not match the authorization profile") {
+				t.Fatalf("CanonicalBoundedProfile() error = %v, want the mismatch refused", err)
+			}
+		})
+	}
+
+	// bounded3's keyreg ceiling is part of the envelope as well.
+	keyreg := newBoundedTestProvider(&HostProfile{
+		Contract: hostmeta.Bounded3Contract, Rekey: hostmeta.RekeyRefused,
+		Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.SpendEffectKeyreg}, KeyregMaxFee: new(uint64(2_010_000))},
+	})
+	keyregProfile := keyreg.HostProfile()
+	if _, err := CanonicalBoundedProfile(keyregProfile, keyreg.HostMetadata()); err != nil {
+		t.Fatalf("bounded3: CanonicalBoundedProfile() error = %v", err)
+	}
+	for name, mutate := range map[string]func(*hostmeta.Metadata){
+		"another keyreg ceiling": func(m *hostmeta.Metadata) { *m.Bounds.KeyregMaxFee++ },
+		"no keyreg ceiling":      func(m *hostmeta.Metadata) { m.Bounds.KeyregMaxFee = nil },
+		"a transfer ceiling":     func(m *hostmeta.Metadata) { m.Bounds.MaxFee = new(uint64(2_010_000)) },
+	} {
+		t.Run("bounded3 "+name, func(t *testing.T) {
+			metadata := hostmeta.Clone(keyreg.HostMetadata())
+			mutate(metadata)
+			if _, err := CanonicalBoundedProfile(keyregProfile, metadata); err == nil || !strings.Contains(err.Error(), "does not match the authorization profile") {
 				t.Fatalf("CanonicalBoundedProfile() error = %v, want the mismatch refused", err)
 			}
 		})

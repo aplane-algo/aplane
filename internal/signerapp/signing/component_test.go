@@ -847,7 +847,7 @@ func TestAssembleDecodedRejectsALocallyHeldCosignedAccountAsPassthrough(t *testi
 	}
 	// A held account without a cosigner is an ordinary passthrough.
 	uncosigned := &componentKeyTestSession{keysByAddr: map[string]*coresigning.KeyMaterial{
-		cosigned: {Type: "aplane.falcon1024.v1", Host: &hostmeta.Metadata{Contract: hostmeta.BoundedContract}},
+		cosigned: {Type: "aplane.falcon1024.v1", Host: &hostmeta.Metadata{Contract: hostmeta.Bounded2Contract}},
 	}}
 	groupBytesHex := []string{txnutil.EncodeWithPrefixHex(txn)}
 	group, decodeErr := canonical.DecodeGroupHex(groupBytesHex)

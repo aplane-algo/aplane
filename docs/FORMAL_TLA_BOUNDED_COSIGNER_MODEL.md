@@ -100,7 +100,8 @@ passthrough checks (decoded txid, signature present, and `~ptLocalCosignedPath`
 standing for the fail-closed `rejectLocalCosignedPassthrough` helper), and
 canonical-byte binding. TLC checks 17,022,976 distinct states,
 depth 4, with no counterexample (`formal/metrics.json`). The paths are the same
-on a bounded host and a plain host: the host decides only which transactions
+on a bounded host (`bounded2`, or `bounded3`, whose key registrations classify
+onto the spend path) and a plain host: the host decides only which transactions
 classify onto which path, which `classified` abstracts.
 
 TLC then explores the real stage order:

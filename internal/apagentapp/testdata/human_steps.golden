@@ -60,7 +60,7 @@ Then, in that apshell:
 Signed by   its authorizer AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, under a label not recognised on hold, as of round 7.
 Approval    hold's policy: \x1b[2J\u202e\r.
 One way     After this, only vault.g authorizes the account.
-    program  spends pay, 1 left out as not recognised, fee at most 0 microAlgos; recipients AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, 2 left out as not recognised; rekeys never
+    program  spends pay, 1 left out as not recognised, no fee limit; recipients AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, 2 left out as not recognised; rekeys never
     policy   not recognised, sha256 not recognised
 Afterwards  In any other apshell that spends from the account:
     network mainnet

@@ -6,6 +6,7 @@ package policyreview
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
@@ -15,17 +16,40 @@ import (
 // The labels of an account's signing contract: the review of a new account
 // and the inspection of one the node holds say the same of the same account.
 
-// Transfers names what the account may spend and its fee limit. A plain host
-// has neither rule: every transaction that doesn't rekey is a spend.
+// Transfers names what the account may spend and its fee limits. A plain host
+// has neither rule: every transaction that doesn't rekey is a spend. A bounded3
+// account has two optional limits, the transfers' then the key
+// registrations', in the order of its kinds; its asset opt-in is "opt-in", so
+// four kinds and two limits fit the row.
 func Transfers(profile *protocol.PreparedHostProfile) string {
-	if profile.Bounds == nil {
+	bounds := profile.Bounds
+	if bounds == nil {
 		return "Any transaction, no fee limit"
 	}
-	effects := make([]string, len(profile.Bounds.SpendEffects))
-	for i, effect := range profile.Bounds.SpendEffects {
-		effects[i] = strings.ReplaceAll(effect, "asset_opt_in", "asset opt-in")
+	keyreg := slices.Contains(bounds.SpendEffects, hostmeta.SpendEffectKeyreg)
+	optIn := "asset opt-in"
+	if keyreg {
+		optIn = "opt-in"
 	}
-	return fmt.Sprintf("%s, fee limit %d", strings.Join(effects, ", "), profile.Bounds.MaxFee)
+	effects := make([]string, len(bounds.SpendEffects))
+	for i, effect := range bounds.SpendEffects {
+		effects[i] = strings.ReplaceAll(effect, hostmeta.SpendEffectAssetOptIn, optIn)
+	}
+	switch {
+	case !keyreg:
+		return fmt.Sprintf("%s, fee limit %s", strings.Join(effects, ", "), feeLimit(bounds.MaxFee))
+	case bounds.MaxFee == nil && bounds.KeyregMaxFee == nil:
+		return strings.Join(effects, ", ") + "; no fee limit"
+	}
+	return fmt.Sprintf("%s; fee limits %s/%s", strings.Join(effects, ", "), feeLimit(bounds.MaxFee), feeLimit(bounds.KeyregMaxFee))
+}
+
+// feeLimit is a fee ceiling in microAlgos, or none.
+func feeLimit(fee *uint64) string {
+	if fee == nil {
+		return "none"
+	}
+	return strconv.FormatUint(*fee, 10)
 }
 
 // CosignerOnSpend reports whether the account requires its cosigner on

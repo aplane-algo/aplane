@@ -31,7 +31,7 @@ func cosignedKey() protocol.DeploymentKeyWire {
 		Selector: strings.Repeat("A", 58), Served: true, KeyType: "aplane.falcon1024.v1", BaseKeyType: "aplane.falcon1024.v1", Category: keys.CategoryDSALsig, Label: "treasury",
 		Host: &protocol.PreparedHostProfile{
 			Rekey: string(hostmeta.RekeyRefused), CosignerRequired: true, CosignerKeyType: "aplane.witness-falcon1024.v1", CosignerRequiredOn: []string{hostmeta.PathSpend},
-			Bounds: &protocol.PreparedHostBounds{SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: 2000, Layer3Policy: hostmeta.Layer3PolicyFixedAllowlist},
+			Bounds: &protocol.PreparedHostBounds{SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: new(uint64(2000)), Layer3Policy: hostmeta.Layer3PolicyFixedAllowlist},
 		},
 		Recipients: 3, RecipientsDigest: strings.Repeat("5", 64), CosignerKeyID: strings.Repeat("9", 64),
 		ReferenceNames: []string{"vault"}, OwnPolicy: true, PolicySHA256: strings.Repeat("7", 64),

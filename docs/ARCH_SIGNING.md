@@ -2474,7 +2474,7 @@ warning does not establish that no leaf was reused.
   this key's `signing_flow` (for `cosigned2`)
 - optional `host`: present for a bounded or plain host
   account, with an empty `signing_flow` or `cosigned2`.
-  It contains `contract` (`bounded2`, or `plain1` for a plain host account without bounds),
+  It contains `contract` (`bounded2`, `bounded3`, or `plain1` for a plain host account without bounds),
   `base_signature_arg_layout`, `rekey` (`refused` or `spending_key`),
   optional `rekey_list` (`contract` `rekey_list1`, `depth`, and `root`: a pure
   rekey may go to a listed address with the spending key alone, under
@@ -2486,8 +2486,11 @@ warning does not establish that no leaf was reused.
   `derived_args`, the path-specific
   `argument_layout` (each slot with `spend`, `spending_rekey`, and
   `listed_rekey` rules), and `bounds`. `bounds` is present on `bounded2` and
-  absent on `plain1`, which has no host rules; it holds `spend_effects`,
-  `max_fee` (the fee ceiling, always present, and `0` is a value) and
+  `bounded3` and absent on `plain1`, which has no host rules; it holds
+  `spend_effects`, `max_fee` (the fee ceiling: always present on `bounded2`,
+  and `0` is a value; on `bounded3` the ceiling of every transaction but a key
+  registration, absent when there is none), `keyreg_max_fee` (`bounded3` only:
+  a key registration's ceiling, absent when there is none) and
   `layer3_policy`. A client takes the fee ceiling from `bounds` on a
   `bounded2` host, never from a zero, and refuses a host whose `contract` and
   `bounds` disagree. This is routing and assembly

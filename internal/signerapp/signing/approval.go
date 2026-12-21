@@ -447,7 +447,8 @@ func hostRekeyFields(item *hostPlanItem) []txnreview.Field {
 		{Label: "Authorization operation", Value: "REKEY"},
 		{Label: "Authorization", Value: rekeyAuthorizationLabel(item)},
 	}
-	if fee := item.Metadata.FeeCeiling(); fee != nil {
+	// A rekey is a payment, so it takes the transfer ceiling.
+	if fee := item.Metadata.FeeCeilingFor(types.PaymentTx); fee != nil {
 		fields = append(fields, txnreview.Field{Label: "Profile maximum fee", Value: fmt.Sprintf("%d microAlgos", *fee)})
 	}
 	return fields

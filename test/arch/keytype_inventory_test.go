@@ -95,6 +95,8 @@ func TestRetiredKeyTypeProductsDoNotReturn(t *testing.T) {
 		"BoundedAuthorization" + "Metadata",
 		"PrepareBounded" + "Component",
 		"BoundedCapable" + "DSAOps",
+		// The bounded contract's name, once bounded3 joined bounded2.
+		"hostmeta." + "BoundedContract",
 	}
 	// The naming pass: "guarded" became "cosigned" wherever it named a cosigned
 	// account. These are the package, ARCH doc, progress tag, public SDK names

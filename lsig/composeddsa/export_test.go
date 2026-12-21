@@ -11,6 +11,9 @@ type FixtureSupport struct {
 	// RefuseGeneration makes the policy refuse every new account, as a narrowed
 	// production policy would for a base it stops supporting.
 	RefuseGeneration bool
+	// HostProgram composes spec as a plain host's own program, which alone
+	// may be bounded3.
+	HostProgram bool
 }
 
 // NewFixtureProvider composes spec on a base that is never registered. The policy
@@ -18,7 +21,8 @@ type FixtureSupport struct {
 func NewFixtureProvider(spec *TemplateSpec, base BaseRegistration, support FixtureSupport) (*ComposedDSA, error) {
 	rules := templateBaseRules{
 		registered:     func(baseKeyType string) bool { return baseKeyType == base.BaseKeyType },
-		allowsCosigner: func(string) bool { return support.Cosigner },
+		allowsCosigner: func(string, string) bool { return support.Cosigner },
+		hostProgram:    support.HostProgram,
 	}
 	if err := validateTemplateSpec(spec, rules); err != nil {
 		return nil, err
@@ -56,8 +60,8 @@ func ProductionSupportsBase(contract, baseKeyType string) bool {
 
 // NarrowCosignerSupport makes provider's generation policy refuse a cosigner on
 // its base, as a production policy that stops supporting one would. Every
-// production base supports a cosigner, so this is the only way to reach that
-// refusal.
+// production base supports a cosigner on bounded2 and plain1, so this is the
+// only way to reach that refusal on them.
 func NarrowCosignerSupport(provider *ComposedDSA) {
 	provider.generationPolicy = func(contract, baseKeyType string) (hostWorkflowSupport, bool) {
 		support, ok := productionHostGenerationPolicy(contract, baseKeyType)

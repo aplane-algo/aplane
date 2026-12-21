@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/keys"
@@ -81,7 +82,7 @@ func TestCreationResolvesTheTemplateInForceUnderTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
-	if before.Host == nil || before.Host.FeeCeiling() == nil || *before.Host.FeeCeiling() != 10000 {
+	if before.Host == nil || before.Host.FeeCeilingFor(types.PaymentTx) == nil || *before.Host.FeeCeilingFor(types.PaymentTx) != 10000 {
 		t.Fatalf("setup: Host = %+v, want the 10000 fee limit", before.Host)
 	}
 
@@ -90,7 +91,7 @@ func TestCreationResolvesTheTemplateInForceUnderTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() across a template change error = %#v", err)
 	}
-	if after.Host == nil || after.Host.FeeCeiling() == nil || *after.Host.FeeCeiling() != 20000 {
+	if after.Host == nil || after.Host.FeeCeilingFor(types.PaymentTx) == nil || *after.Host.FeeCeilingFor(types.PaymentTx) != 20000 {
 		t.Fatalf("Host = %+v, want the 20000 fee limit of the template in force under the lock", after.Host)
 	}
 	if want := lsigprovider.TemplateFingerprintForKeyType(keyType); after.Fingerprint != want || after.Fingerprint == before.Fingerprint {

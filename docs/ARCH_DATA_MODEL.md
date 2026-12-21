@@ -359,7 +359,7 @@ Durable signing metadata includes:
 - `signing_metadata_version` (1 on every LogicSig key),
 - `base_key_type` for composed DSA keys,
 - stored signing-argument schema in JSON field `signing_args`,
-- optional `host` for host accounts' DSA keys: a plain host's (`plain1`), or a bounded host's (`bounded2`) with its `bounds`,
+- optional `host` for host accounts' DSA keys: a plain host's (`plain1`), or a bounded host's (`bounded2` or `bounded3`) with its `bounds`,
 - optional `template_fingerprint`, which for a plain host account with overlays or
   bounds is the selected arrangement's or shape's fingerprint rather than the
   type-wide grammar fingerprint,
@@ -445,7 +445,9 @@ ends a description with (`lsigprovider.DescriptionText`).
 ### Bounded Authorization
 
 `bounded2` is the bounded authorization contract, used both by accounts that sign
-through ordinary `/sign` and by the `cosigned2` signing choreography. Normative field inventory, encodings, and custody
+through ordinary `/sign` and by the `cosigned2` signing choreography. `bounded3`
+is `bounded2` with key registrations and two optional fee ceilings, for now on
+accounts without a cosigner. Normative field inventory, encodings, and custody
 rules live in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md). From a data-model perspective:
 
 - Durable non-secret capability is stored on the account key as
@@ -761,7 +763,9 @@ are rejected.
   For cosigned signing, clients route on `signing_flows`, and take a cosigned
   account's fee ceiling from `host_max_fees` only when its cached
   `host_contracts` entry is `bounded2`; a `plain1` account has none, and
-  a missing or unknown contract fails closed until `/keys` is refreshed.
+  a missing or unknown contract, `bounded3` among them until its cosigned
+  client ships, fails closed until `/keys` is refreshed. The cache records
+  `max_fee` only when `/keys` has one.
   The client takes an address's authorization kind from `authorization_kinds`
   and never derives it from the key type. A key the signer lists with no kind
   (a witness key) or with one outside the closed set is refused on the
@@ -1414,7 +1418,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | DSA LogicSig key | signing authority | `.key` category `dsa_lsig` | address, bytecode, private signing key, signing args | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Stored bytecode and `signing_args` are sign-time authority. |
 | Generic LogicSig key | signing authority | `.key` category `generic_lsig` | address, bytecode, runtime arg schema | `internal/keys`, `lsig/generictemplate` | TEAL-only key stores no private signing key; address derives from bytecode. |
 | Cosigned account key | signing/assembly authority | `.key` category `dsa_lsig`, bounded metadata with `cosigner` (a `plain1` account of a plain host such as `aplane.falcon1024.v1`, or a `bounded2` one such as a Guarded Allowlist or Corridor `aplane.falcon1024.v1` account) | local base key, bytecode, bounded metadata, embedded cosigner public key | `lsig/composeddsa`, `internal/hostmeta`, `internal/signerapp/signing` | `/sign` rejects any target whose path is in `host.cosigner.required_on` (`cosigner_required`) and signs paths outside `required_on`; inventory uses `signing_flow: cosigned2`; bounded component and assembly endpoints consume stored metadata. |
-| Bounded account key metadata | signing authority metadata | key payload `host` | inventory `host` / path sizing | `internal/hostmeta`, `lsig/composeddsa`, `internal/keys`, `internal/signerapp/signing` | Required for bounded (`bounded2`) and plain host (`plain1`) DSA keys; the `bounds` object, and so `max_fee`, is present on `bounded2` and absent on `plain1`, in the key payload and in inventory alike. |
+| Bounded account key metadata | signing authority metadata | key payload `host` | inventory `host` / path sizing | `internal/hostmeta`, `lsig/composeddsa`, `internal/keys`, `internal/signerapp/signing` | Required for bounded (`bounded2`, `bounded3`) and plain host (`plain1`) DSA keys; the `bounds` object is present on `bounded2` and `bounded3` and absent on `plain1`, in the key payload and in inventory alike; `max_fee` is always in it on `bounded2`, and on `bounded3` each of `max_fee` and `keyreg_max_fee` is there when the account has it. |
 | Cosigner witness key | component-sign authority | `.cos` category `witness`, key type `aplane.witness-*` | raw cosigner-role witness key | `internal/keygen`, `internal/signing`, `internal/signerapp/signing` | Selected by Witness Key ID; `/sign` rejects; cosigner-role `/sign/component` only; not a spending account. |
 | Witness Key ID | public selector | 52-character uppercase base32 SHA-512/256 of canonical length-prefixed domain, key type, and public key bytes | cosigner key row `address`, public reference `witness_key_id`, and cosigner `component_key` fields | `internal/witness` | Txid-shaped but not a valid Algorand address; rejected where an Algorand address is required. |
 | Cosigner public metadata sidecar | public metadata | `keys/<witness_key_id>.cos.json` | `apadmin cosigner export` source | `internal/keys`, `internal/cosigner/cosignerrefs` | Witness Key ID/key type/public key consistency verified; no private material. |

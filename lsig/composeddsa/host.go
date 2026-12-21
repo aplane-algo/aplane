@@ -47,11 +47,16 @@ type HostProfile struct {
 }
 
 // ProfileBounds is the envelope a bounded host compiles: the transaction kinds
-// it may spend and its fee ceiling. The Layer 3 policy that completes the
+// it may spend and its fee ceilings. The Layer 3 policy that completes the
 // stored bounds is the composer's own setting.
 type ProfileBounds struct {
 	SpendEffects []txeffects.SpendEffect
-	MaxFee       *uint64
+	// MaxFee caps every transaction but a key registration: required on
+	// bounded2, optional on bounded3.
+	MaxFee *uint64
+	// KeyregMaxFee caps a bounded3 key registration, nil for none, and absent
+	// from a record of any other profile.
+	KeyregMaxFee *uint64 `json:",omitempty"`
 }
 
 func (bounds *ProfileBounds) spendEffectNames() []string {
@@ -75,6 +80,7 @@ func cloneHostProfile(profile *HostProfile) *HostProfile {
 		cloned.Bounds = &ProfileBounds{
 			SpendEffects: append([]txeffects.SpendEffect(nil), profile.Bounds.SpendEffects...),
 			MaxFee:       hostmeta.CloneMaxFee(profile.Bounds.MaxFee),
+			KeyregMaxFee: hostmeta.CloneMaxFee(profile.Bounds.KeyregMaxFee),
 		}
 	}
 	if profile.Cosigner != nil {
@@ -99,10 +105,10 @@ func (profile *HostProfile) validate() error {
 		return err
 	}
 	if bounds := profile.Bounds; bounds != nil {
-		if err := hostmeta.ValidateMaxFee(bounds.MaxFee); err != nil {
+		if err := hostmeta.ValidateFeeCeilings(profile.Contract, bounds.MaxFee, bounds.KeyregMaxFee); err != nil {
 			return err
 		}
-		if err := hostmeta.ValidateSpendEffects(bounds.spendEffectNames()); err != nil {
+		if err := hostmeta.ValidateSpendEffects(profile.Contract, bounds.spendEffectNames()); err != nil {
 			return err
 		}
 	}
@@ -147,18 +153,23 @@ func canonicalBoundedProfile(profile *HostProfile) (*HostProfile, error) {
 	}
 	canonical := cloneHostProfile(profile)
 	if canonical.Bounds != nil {
-		canonical.Bounds.SpendEffects = canonicalSpendEffects(canonical.Bounds.SpendEffects)
+		manifest, err := txeffects.BoundedManifest(canonical.Contract)
+		if err != nil {
+			return nil, err
+		}
+		canonical.Bounds.SpendEffects = canonicalSpendEffects(manifest, canonical.Bounds.SpendEffects)
 	}
 	return canonical, nil
 }
 
-func canonicalSpendEffects(effects []txeffects.SpendEffect) []txeffects.SpendEffect {
+// canonicalSpendEffects orders effects as the contract's manifest does.
+func canonicalSpendEffects(manifest txeffects.ContractManifest, effects []txeffects.SpendEffect) []txeffects.SpendEffect {
 	selected := make(map[txeffects.SpendEffect]struct{}, len(effects))
 	for _, effect := range effects {
 		selected[effect] = struct{}{}
 	}
 	ordered := make([]txeffects.SpendEffect, 0, len(effects))
-	for _, effect := range txeffects.BoundedManifest().SpendEffects {
+	for _, effect := range manifest.SpendEffects {
 		if _, ok := selected[effect]; ok {
 			ordered = append(ordered, effect)
 		}
@@ -189,18 +200,24 @@ func CanonicalBoundedProfile(profile *HostProfile, metadata *hostmeta.Metadata) 
 	encoded = hostmeta.AppendField(encoded, []byte(canonical.Contract))
 	// A plain host has no bounds, and its encoding says so as it always has:
 	// no spend effects and no fee field. The contract name leads the encoding,
-	// so the missing field needs no placeholder.
+	// so the missing field needs no placeholder, and bounded2's one ceiling,
+	// always present, takes no presence flag.
 	var spendEffects []txeffects.SpendEffect
-	var maxFee *uint64
 	if canonical.Bounds != nil {
-		spendEffects, maxFee = canonical.Bounds.SpendEffects, canonical.Bounds.MaxFee
+		spendEffects = canonical.Bounds.SpendEffects
 	}
 	encoded = binary.BigEndian.AppendUint32(encoded, uint32(len(spendEffects)))
 	for _, effect := range spendEffects {
 		encoded = hostmeta.AppendField(encoded, []byte(effect))
 	}
-	if maxFee != nil {
-		encoded = binary.BigEndian.AppendUint64(encoded, *maxFee)
+	switch {
+	case canonical.Contract == hostmeta.Bounded3Contract:
+		// Each bounded3 ceiling is optional, and 0 is a ceiling, so each is
+		// its presence, then its value when present.
+		encoded = appendOptionalFee(encoded, canonical.Bounds.MaxFee)
+		encoded = appendOptionalFee(encoded, canonical.Bounds.KeyregMaxFee)
+	case canonical.Bounds != nil:
+		encoded = binary.BigEndian.AppendUint64(encoded, *canonical.Bounds.MaxFee)
 	}
 	encoded = hostmeta.AppendField(encoded, []byte(canonical.Rekey))
 	// The list's contract and depth, never its root: the root is an instance
@@ -261,6 +278,16 @@ func CanonicalBoundedProfile(profile *HostProfile, metadata *hostmeta.Metadata) 
 	return encoded, nil
 }
 
+// appendOptionalFee encodes an optional fee ceiling: 0 for none, or 1 and the
+// ceiling.
+func appendOptionalFee(encoded []byte, fee *uint64) []byte {
+	if fee == nil {
+		return binary.BigEndian.AppendUint32(encoded, 0)
+	}
+	encoded = binary.BigEndian.AppendUint32(encoded, 1)
+	return binary.BigEndian.AppendUint64(encoded, *fee)
+}
+
 func validateCanonicalMetadata(profile *HostProfile, metadata *hostmeta.Metadata) error {
 	if err := metadata.ValidateProfile(); err != nil {
 		return fmt.Errorf("invalid host profile metadata: %w", err)
@@ -280,6 +307,7 @@ func equalBoundsProfile(metadata *hostmeta.Bounds, profile *ProfileBounds) bool 
 		return metadata == nil && profile == nil
 	}
 	return hostmeta.EqualMaxFee(metadata.MaxFee, profile.MaxFee) &&
+		hostmeta.EqualMaxFee(metadata.KeyregMaxFee, profile.KeyregMaxFee) &&
 		slices.Equal(metadata.SpendEffects, profile.spendEffectNames())
 }
 
@@ -471,6 +499,7 @@ func (c *ComposedDSA) hostMetadataBase() (*hostmeta.Metadata, error) {
 		metadata.Bounds = &hostmeta.Bounds{
 			SpendEffects: profile.Bounds.spendEffectNames(),
 			MaxFee:       hostmeta.CloneMaxFee(profile.Bounds.MaxFee),
+			KeyregMaxFee: hostmeta.CloneMaxFee(profile.Bounds.KeyregMaxFee),
 			Layer3Policy: c.Layer3PolicyName(),
 		}
 	}
@@ -549,9 +578,13 @@ func (c *ComposedDSA) validateHostConfig() (*HostProfile, SignatureArgLayout, er
 	if err := validateLayer3Policy(c.layer3, c.paramsWithoutCosignerKey(), profile, c.hasAuthorTEAL()); err != nil {
 		return nil, SignatureArgLayout{}, fmt.Errorf("invalid Layer-3 policy: %w", err)
 	}
-	tealVersion := txeffects.BoundedManifest().TEALVersion
-	if profile.Contract == hostmeta.PlainContract {
-		tealVersion = txeffects.PlainManifest().TEALVersion
+	tealVersion := txeffects.PlainManifest().TEALVersion
+	if profile.Contract != hostmeta.PlainContract {
+		manifest, err := txeffects.BoundedManifest(profile.Contract)
+		if err != nil {
+			return nil, SignatureArgLayout{}, err
+		}
+		tealVersion = manifest.TEALVersion
 	}
 	if c.ops.TEALVersion() != tealVersion {
 		return nil, SignatureArgLayout{}, fmt.Errorf("a %s profile requires TEAL version %d, base emits version %d", profile.Contract, tealVersion, c.ops.TEALVersion())

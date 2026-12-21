@@ -151,7 +151,7 @@ func TestPrepareGenerateKeyOverIPC(t *testing.T) {
 		Success: true, KeyType: "test.bounded.v1", Fingerprint: "1:abc", CosignerKeyID: "COSIGNER",
 		Host: &adminproto.PreparedHostProfile{
 			Rekey: "refused", CosignerRequired: true,
-			Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: 10_000, Layer3Policy: "merkle_allowlist"},
+			Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(10_000)), Layer3Policy: "merkle_allowlist"},
 		},
 	}
 	session.HandlePrepareGenerateKey(&protocol.PrepareGenerateKeyMessage{
@@ -170,7 +170,7 @@ func TestPrepareGenerateKeyOverIPC(t *testing.T) {
 	}
 	if msg.Host == nil || !msg.Host.CosignerRequired ||
 		msg.Host.Rekey != "refused" || msg.Host.Bounds == nil || msg.Host.Bounds.Layer3Policy != "merkle_allowlist" ||
-		msg.Host.Bounds.MaxFee != 10_000 || !slices.Equal(msg.Host.Bounds.SpendEffects, []string{"pay"}) {
+		msg.Host.Bounds.MaxFee == nil || *msg.Host.Bounds.MaxFee != 10_000 || !slices.Equal(msg.Host.Bounds.SpendEffects, []string{"pay"}) {
 		t.Fatalf("host = %+v", msg.Host)
 	}
 }

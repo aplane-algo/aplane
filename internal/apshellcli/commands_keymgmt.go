@@ -95,6 +95,14 @@ func (r *REPLState) generateFromBoundary(keyType, path string) (*apshellapp.Gene
 	return result, false, err
 }
 
+// previewFeeLimit is a bounded3 fee limit in microAlgos, or none.
+func previewFeeLimit(fee, per string) string {
+	if fee == "" {
+		return "none"
+	}
+	return fee + " microAlgos " + per
+}
+
 // renderBoundaryPreview labels itself as local, because the guarantee differs from
 // apadmin's review: the signer has not confirmed any of this yet.
 func renderBoundaryPreview(r *REPLState, preview *apshellapp.BoundaryPreview) {
@@ -103,9 +111,14 @@ func renderBoundaryPreview(r *REPLState, preview *apshellapp.BoundaryPreview) {
 	if !preview.NoBounds {
 		r.printf("  Transfers:  %s\n", strings.Join(preview.Transfers, ", "))
 		fee := preview.MaxFee
-		if fee == "" && preview.DefaultMaxFee == "" {
+		switch {
+		case preview.Keyreg:
+			// bounded3 has no default: an absent limit is none.
+			r.printf("  Fee limit:  %s\n", previewFeeLimit(fee, "per transaction but a key registration"))
+			r.printf("  Keyreg fee: %s\n", previewFeeLimit(preview.KeyregMaxFee, "per key registration"))
+		case fee == "" && preview.DefaultMaxFee == "":
 			r.println("  Fee limit:  the key type's default")
-		} else {
+		default:
 			if fee == "" || fee == preview.DefaultMaxFee {
 				fee = preview.DefaultMaxFee + " (default)"
 			}
@@ -189,6 +202,9 @@ func renderResolvedGeneration(r *REPLState, result *apshellapp.GenerateKeyComman
 	}
 	if fee := parameters[boundary.ParameterMaxFee]; fee != "" {
 		r.printf("  Fee limit:      %s microAlgos per transaction\n", fee)
+	}
+	if fee := parameters[boundary.ParameterKeyregMaxFee]; fee != "" {
+		r.printf("  Keyreg fee:     %s microAlgos per key registration\n", fee)
 	}
 	// The signer's advice about the account. It refused nothing.
 	for _, warning := range result.Warnings {

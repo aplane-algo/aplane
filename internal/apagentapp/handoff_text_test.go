@@ -40,7 +40,7 @@ func TestDescribeSteps(t *testing.T) {
 	}
 	handoffs := []NodeHandoff{{Node: "vault", HostKeys: []string{"SHA256:k"}, Keys: []KeyHandoff{
 		{Key: "vault.g", Selector: hostile, KeyType: hostile + padding, SpendEffects: []string{"pay", "pay. " + say}, Recipients: []string{say, other, strings.Repeat("x", 5000)}, Rekey: "refused", Cosigner: hostile, PolicySource: say, PolicySHA256: say},
-		{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: 1000, Rekey: "plus_cosigned", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
+		{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: new(uint64(1000)), Rekey: "plus_cosigned", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
 		{Key: "vault.i", Selector: "I", KeyType: "t", Rekey: "spending_key", Cosigner: "W", CosignerNodes: []string{"c1", "c2"}, PolicySource: "own", PolicySHA256: digest},
 		{Key: "vault.j", Selector: "J", KeyType: "t", ProgramUnlisted: true, PolicySource: "own", PolicySHA256: digest},
 		{Key: "vault.k", Selector: "K", KeyType: "t", PolicySource: "own", PolicySHA256: digest},
@@ -93,9 +93,12 @@ func TestKeyHandoffTextIsOfKnownValues(t *testing.T) {
 	listed := strings.Join(many[:maxTextEntries], ", ")
 	for want, key := range map[string]KeyHandoff{
 		"": {},
-		"spends pay, axfer, asset_opt_in, fee at most 5 microAlgos; recipients " + a + ", " + b + "; rekeys never":                 {SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: 5, Recipients: []string{a, b}, Rekey: "refused"},
-		"spends pay, 1 left out as not recognised, fee at most 5 microAlgos; recipients " + b + ", 2 left out as not recognised":   {SpendEffects: []string{say, "pay"}, MaxFee: 5, Recipients: []string{"anyone", b, a + " " + say}},
-		"spends 2 left out as not recognised, fee at most 0 microAlgos; the node lists no recipients":                              {SpendEffects: []string{"PAY", ""}},
+		"spends pay, axfer, asset_opt_in, fee at most 5 microAlgos; recipients " + a + ", " + b + "; rekeys never":                 {SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: new(uint64(5)), Recipients: []string{a, b}, Rekey: "refused"},
+		"spends pay, 1 left out as not recognised, fee at most 5 microAlgos; recipients " + b + ", 2 left out as not recognised":   {SpendEffects: []string{say, "pay"}, MaxFee: new(uint64(5)), Recipients: []string{"anyone", b, a + " " + say}},
+		"spends 2 left out as not recognised, no fee limit; the node lists no recipients":                                          {SpendEffects: []string{"PAY", ""}},
+		"spends pay, keyreg, fee at most 0 microAlgos, 2010000 on a key registration; the node lists no recipients":                {SpendEffects: []string{"pay", "keyreg"}, MaxFee: new(uint64(0)), KeyregMaxFee: new(uint64(2_010_000))},
+		"spends pay, keyreg, fee at most 1000 microAlgos, no limit on a key registration; the node lists no recipients":            {SpendEffects: []string{"pay", "keyreg"}, MaxFee: new(uint64(1000))},
+		"spends keyreg, no fee limit, 2010000 microAlgos on a key registration; the node lists no recipients":                      {SpendEffects: []string{"keyreg"}, KeyregMaxFee: new(uint64(2_010_000))},
 		"recipients " + listed + ", 3 more that deployment status --json lists":                                                    {Recipients: many},
 		"recipients " + listed + ", 3 more that deployment status --json lists, 1 left out as not recognised":                      {Recipients: append([]string{say}, many...)},
 		"rekeys only to the 2 on its rekey-to list (" + a + ", 1 left out as not recognised)":                                      {Rekey: "only_these", RekeyTo: []string{a, say}},

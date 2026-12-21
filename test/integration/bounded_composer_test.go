@@ -240,7 +240,7 @@ func TestBoundedComposerExecutionAgreementLocalnet(t *testing.T) {
 			if test.mutate != nil {
 				test.mutate(&txn)
 			}
-			classification := txeffects.Classify(txn)
+			classification := classifyBounded2(txn)
 			if classification.Shape != test.wantShape {
 				t.Fatalf("classifier shape = %q, want %q", classification.Shape, test.wantShape)
 			}
@@ -306,7 +306,7 @@ func TestBoundedComposerExecutionAgreementLocalnet(t *testing.T) {
 				if mask&8 != 0 {
 					txn.AssetSender = other.Address
 				}
-				classification := txeffects.Classify(txn)
+				classification := classifyBounded2(txn)
 				wantShape := txeffects.ShapeDeniedEffect
 				if mask == 1 {
 					wantShape = txeffects.ShapePureRekey
@@ -342,7 +342,7 @@ func TestBoundedComposerExecutionAgreementLocalnet(t *testing.T) {
 	t.Run("pure rekey with the spending key", func(t *testing.T) {
 		txn := boundedPaymentTxn(t, mustSuggestedParams(t, network), account.address, account.address, 0, "bounded-pure-rekey")
 		txn.RekeyTo = target.Address
-		if got := txeffects.Classify(txn).Shape; got != txeffects.ShapePureRekey {
+		if got := classifyBounded2(txn).Shape; got != txeffects.ShapePureRekey {
 			t.Fatalf("classifier shape = %q, want pure rekey", got)
 		}
 		rawGroup, txid := account.signGroup(t, txn)
@@ -500,7 +500,7 @@ func newFixedAllowlistIntegrationProvider(profile *composeddsa.HostProfile) *com
 
 func boundedIntegrationProfile(allowed []txeffects.SpendEffect, rekey hostmeta.RekeySetting) *composeddsa.HostProfile {
 	return &composeddsa.HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: allowed, MaxFee: new(boundedIntegrationMaxFee)}, Rekey: rekey,
+		Contract: hostmeta.Bounded2Contract, Bounds: &composeddsa.ProfileBounds{SpendEffects: allowed, MaxFee: new(boundedIntegrationMaxFee)}, Rekey: rekey,
 	}
 }
 
@@ -539,4 +539,13 @@ func bestEffortCloseBoundedAsset(t *testing.T, network *harness.TestnetConfig, a
 	if _, err := network.WaitForConfirmation(txid, 10); err != nil {
 		t.Logf("cleanup: bounded asset close confirmation failed: %v", err)
 	}
+}
+
+// classifyBounded2 classifies txn under bounded2's manifest.
+func classifyBounded2(txn types.Transaction) txeffects.Classification {
+	manifest, err := txeffects.BoundedManifest(hostmeta.Bounded2Contract)
+	if err != nil {
+		panic(err)
+	}
+	return txeffects.Classify(manifest, txn)
 }

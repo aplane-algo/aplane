@@ -30,6 +30,7 @@ const (
 	SpendEffectPay        SpendEffect = "pay"
 	SpendEffectAxfer      SpendEffect = "axfer"
 	SpendEffectAssetOptIn SpendEffect = "asset_opt_in"
+	SpendEffectKeyreg     SpendEffect = "keyreg"
 )
 
 // TxField identifies an SDK transaction field inspected by the contract.
@@ -66,19 +67,40 @@ type ContractManifest struct {
 	KnownDeniedTypes []types.TxType
 }
 
+// boundedPredicates are the danger predicates both bounded contracts check,
+// in their frozen order.
+var boundedPredicates = []FieldPredicate{
+	{Effect: EffectRekey, Field: FieldRekeyTo, Test: TestAddressNonZero},
+	{Effect: EffectClose, Field: FieldCloseRemainderTo, Test: TestAddressNonZero},
+	{Effect: EffectAssetClose, Field: FieldAssetCloseTo, Test: TestAddressNonZero},
+	{Effect: EffectClawback, Field: FieldAssetSender, Test: TestAddressNonZero},
+}
+
 var boundedManifest = mustValidManifest(ContractManifest{
-	Contract:     hostmeta.BoundedContract,
+	Contract:     hostmeta.Bounded2Contract,
 	TEALVersion:  13,
 	SpendEffects: []SpendEffect{SpendEffectPay, SpendEffectAxfer, SpendEffectAssetOptIn},
-	Predicates: []FieldPredicate{
-		{Effect: EffectRekey, Field: FieldRekeyTo, Test: TestAddressNonZero},
-		{Effect: EffectClose, Field: FieldCloseRemainderTo, Test: TestAddressNonZero},
-		{Effect: EffectAssetClose, Field: FieldAssetCloseTo, Test: TestAddressNonZero},
-		{Effect: EffectClawback, Field: FieldAssetSender, Test: TestAddressNonZero},
-	},
+	Predicates:   boundedPredicates,
 	KnownDeniedTypes: []types.TxType{
 		"",
 		types.KeyRegistrationTx,
+		types.AssetConfigTx,
+		types.AssetFreezeTx,
+		types.ApplicationCallTx,
+		types.StateProofTx,
+		types.HeartbeatTx,
+	},
+})
+
+// bounded3Manifest is bounded2's with key registration a spend effect, last,
+// so a bounded2 subset keeps its canonical order.
+var bounded3Manifest = mustValidManifest(ContractManifest{
+	Contract:     hostmeta.Bounded3Contract,
+	TEALVersion:  13,
+	SpendEffects: []SpendEffect{SpendEffectPay, SpendEffectAxfer, SpendEffectAssetOptIn, SpendEffectKeyreg},
+	Predicates:   boundedPredicates,
+	KnownDeniedTypes: []types.TxType{
+		"",
 		types.AssetConfigTx,
 		types.AssetFreezeTx,
 		types.ApplicationCallTx,
@@ -179,9 +201,16 @@ func mustValidManifest(manifest ContractManifest) ContractManifest {
 	return manifest
 }
 
-// BoundedManifest returns a defensive copy of the bounded contract manifest.
-func BoundedManifest() ContractManifest {
-	return cloneManifest(boundedManifest)
+// BoundedManifest returns a defensive copy of a bounded contract's manifest.
+func BoundedManifest(contract string) (ContractManifest, error) {
+	switch contract {
+	case hostmeta.Bounded2Contract:
+		return cloneManifest(boundedManifest), nil
+	case hostmeta.Bounded3Contract:
+		return cloneManifest(bounded3Manifest), nil
+	default:
+		return ContractManifest{}, fmt.Errorf("%q is not a bounded contract", contract)
+	}
 }
 
 func cloneManifest(manifest ContractManifest) ContractManifest {
@@ -263,6 +292,8 @@ func transactionTypeForSpendEffect(effect SpendEffect) (types.TxType, bool) {
 		return types.PaymentTx, true
 	case SpendEffectAxfer, SpendEffectAssetOptIn:
 		return types.AssetTransferTx, true
+	case SpendEffectKeyreg:
+		return types.KeyRegistrationTx, true
 	default:
 		return "", false
 	}

@@ -42,7 +42,7 @@ func preparedAccount(policy, rekey string, cosigner bool, recipients int) Prepar
 			CosignerRequired: cosigner,
 			Bounds: &protocol.PreparedHostBounds{
 				SpendEffects: []string{"pay", "axfer", "asset_opt_in"},
-				MaxFee:       10_000,
+				MaxFee:       new(uint64(10_000)),
 				Layer3Policy: policy,
 
 				RecipientsParameter: boundary.ParameterRecipients,
@@ -136,7 +136,7 @@ func TestReviewShowsTheSignersWarnings(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			prepared := preparedAccount(hostmeta.Layer3PolicyFixedAllowlist, boundary.RekeySpendingKey, false, 2)
-			prepared.Host.Bounds.MaxFee = 0
+			prepared.Host.Bounds.MaxFee = new(uint64(0))
 			prepared.Warnings = test.warnings
 			m := Model{viewState: ViewGenerateReview, width: 80, height: 400, standalone: true, forms: formsState{review: &prepared}}
 			view := flatReview(m.renderGenerateReview())
@@ -260,7 +260,7 @@ func TestReviewWithAWarningFitsAt80x24(t *testing.T) {
 			for _, standalone := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/standalone=%v", test.name, warned.name, standalone), func(t *testing.T) {
 					prepared := preparedAccount(test.policy, test.rekey, test.cosigner, 2)
-					prepared.Host.Bounds.MaxFee = 0
+					prepared.Host.Bounds.MaxFee = new(uint64(0))
 					if test.rekeyTo > 0 {
 						targets := make([]string, test.rekeyTo)
 						for i := range targets {
@@ -1200,7 +1200,7 @@ func TestRekeyOnlyReviewsAndWarningsFitAt80x24(t *testing.T) {
 			prepared: func() PrepareGenerateResultMessage {
 				p := preparedAccount(hostmeta.Layer3PolicyNone, boundary.RekeySpendingKey, true, 0)
 				p.Parameters = map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny}
-				p.Host.Bounds.MaxFee = 0
+				p.Host.Bounds.MaxFee = new(uint64(0))
 				p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
 				return p
 			}(),

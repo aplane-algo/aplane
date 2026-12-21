@@ -417,7 +417,7 @@ func Parse(data []byte) (*Deployment, error) {
 		return nil, ps.err()
 	}
 	var doc fileDocument
-	if err := generictemplate.DecodeStrictYAML(data, &doc, generictemplate.RequireStringScalars("asset_id", boundary.ParameterMaxFee)); err != nil {
+	if err := generictemplate.DecodeStrictYAML(data, &doc, generictemplate.RequireStringScalars("asset_id", boundary.ParameterMaxFee, boundary.ParameterKeyregMaxFee)); err != nil {
 		ps.add("", CodeYAML, "%v", err)
 		return nil, ps.err()
 	}

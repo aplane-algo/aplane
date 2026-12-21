@@ -5,6 +5,7 @@ package plainhost
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,8 +18,9 @@ import (
 )
 
 // The bounds: a request with any of the boundary grammar's bounds parameters
-// selects a bounded2 shape over the plain host's base, the host rules beside
-// the overlays.
+// selects a bounded shape over the plain host's base, the host rules beside
+// the overlays: bounded3 when its transfer kinds include keyreg, otherwise
+// bounded2.
 const (
 	// AutoInlineMax is the largest list auto encodes inline. It is part of the
 	// grammar's meaning, so changing it changes the grammar fingerprint.
@@ -39,9 +41,10 @@ const (
 // boundsParameters are the parameters that select a shape.
 var boundsParameters = []string{
 	boundary.ParameterSpendEffects, boundary.ParameterRecipients, boundary.ParameterRecipientScope, boundary.ParameterListEncoding, boundary.ParameterMaxFee,
+	boundary.ParameterKeyregMaxFee,
 }
 
-// hasBounds reports whether a request asks for a bounded2 shape.
+// hasBounds reports whether a request asks for a bounded shape.
 func hasBounds(params map[string]string) bool {
 	for _, name := range boundsParameters {
 		if _, ok := params[name]; ok {
@@ -51,15 +54,21 @@ func hasBounds(params map[string]string) bool {
 	return false
 }
 
-// spendEffectOrder is the canonical order of a spend subset.
-var spendEffectOrder = []txeffects.SpendEffect{
+// transferOrder is the canonical order of a spend subset's transfers, which
+// keyreg follows (spendEffectOrder).
+var transferOrder = []txeffects.SpendEffect{
 	txeffects.SpendEffectPay,
 	txeffects.SpendEffectAxfer,
 	txeffects.SpendEffectAssetOptIn,
 }
 
-// Shape is one bounded2 account the grammar can select: the bounds, and the
-// overlay arrangement beside them.
+// spendEffectOrder is the canonical order of a spend subset: bounded3's
+// manifest order, which keeps a bounded2 subset's.
+var spendEffectOrder = append(slices.Clone(transferOrder), txeffects.SpendEffectKeyreg)
+
+// Shape is one bounded account the grammar can select: the bounds, and the
+// overlay arrangement beside them. Its contract follows its transfer kinds:
+// bounded3 with keyreg, bounded2 without.
 type Shape struct {
 	Arrangement
 	// Spend is a non-empty subset in canonical order.
@@ -79,6 +88,15 @@ func arrangementSetting(rekey string) hostmeta.RekeySetting {
 		return hostmeta.RekeySpendingKey
 	}
 	return hostmeta.RekeyRefused
+}
+
+// Contract is the shape's bounded contract: bounded3 exactly when it may
+// register keys.
+func (s Shape) Contract() string {
+	if slices.Contains(s.Spend, txeffects.SpendEffectKeyreg) {
+		return hostmeta.Bounded3Contract
+	}
+	return hostmeta.Bounded2Contract
 }
 
 // Policy names the shape's framework Layer 3 policy.
@@ -117,22 +135,32 @@ func (s Shape) Descriptor() string {
 	return desc
 }
 
-// Shapes enumerates every shape, in a stable order: inline and Merkle
-// allowlists, then limits-only. Within each, every overlay arrangement in
-// Arrangements order, and within that every transfer subset. The grammar is
-// every combination the contracts allow (ninth amendment): a refused rekey and
-// a refused account that can't send what it holds are shapes too. Which one
-// suits an account is the user's choice; the review says what it means.
+// Shapes enumerates every shape, in a stable order: every bounded2 shape, then
+// every bounded3 shape. Within each contract, inline and Merkle allowlists,
+// then limits-only; within each, every overlay arrangement in Arrangements
+// order, and within that every transfer subset, which on bounded3 is followed
+// by keyreg (keyreg alone included). The grammar is every combination the
+// contracts allow (ninth amendment): a refused rekey, a refused account that
+// can't send what it holds, and a list on an account that may only register
+// keys are shapes too. Which one suits an account is the user's choice; the
+// review says what it means.
 func Shapes() []Shape {
 	var shapes []Shape
-	family := func(encoding string, anyRecipient bool) {
+	family := func(encoding string, anyRecipient, keyreg bool) {
+		first := 1
+		if keyreg {
+			first = 0
+		}
 		for _, arrangement := range Arrangements() {
-			for mask := 1; mask < 1<<len(spendEffectOrder); mask++ {
+			for mask := first; mask < 1<<len(transferOrder); mask++ {
 				var spend []txeffects.SpendEffect
-				for bit, effect := range spendEffectOrder {
+				for bit, effect := range transferOrder {
 					if mask&(1<<bit) != 0 {
 						spend = append(spend, effect)
 					}
+				}
+				if keyreg {
+					spend = append(spend, txeffects.SpendEffectKeyreg)
 				}
 				shapes = append(shapes, Shape{
 					Arrangement: arrangement, Spend: spend, Encoding: encoding, AnyRecipient: anyRecipient,
@@ -140,17 +168,35 @@ func Shapes() []Shape {
 			}
 		}
 	}
-	for _, encoding := range []string{boundary.EncodingInline, boundary.EncodingMerkle} {
-		family(encoding, false)
+	for _, keyreg := range []bool{false, true} {
+		for _, encoding := range []string{boundary.EncodingInline, boundary.EncodingMerkle} {
+			family(encoding, false, keyreg)
+		}
+		family("", true, keyreg)
 	}
-	family("", true)
 	return shapes
+}
+
+// fees is the fee ceilings a shape is compiled with, each nil for none: a
+// bounded2 shape has its transfer ceiling alone, and a bounded3 shape either,
+// both or neither.
+type fees struct {
+	maxFee, keyregMaxFee *uint64
+}
+
+// standardFees is a shape's fee ceilings when its request names none: the
+// base's default on bounded2, and none on bounded3.
+func standardFees(shape Shape, defaultMaxFee uint64) fees {
+	if shape.Contract() == hostmeta.Bounded3Contract {
+		return fees{}
+	}
+	return fees{maxFee: &defaultMaxFee}
 }
 
 // shapeSpec expresses a shape in the expert template schema under the host's own
 // identity, so a shape gets every check an imported template gets and cannot
 // reach a composer state a template could not.
-func shapeSpec(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa.TemplateSpec, error) {
+func shapeSpec(plain Plain, base Base, shape Shape, ceilings fees) (*composeddsa.TemplateSpec, error) {
 	publisher, family, version, err := splitKeyType(plain.KeyType())
 	if err != nil {
 		return nil, err
@@ -162,9 +208,10 @@ func shapeSpec(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa
 		spend[i] = string(effect)
 	}
 	bounded := &generictemplate.BoundedAuthorizationSpec{
-		Contract:     hostmeta.BoundedContract,
+		Contract:     shape.Contract(),
 		SpendEffects: spend,
-		MaxFee:       &maxFee,
+		MaxFee:       hostmeta.CloneMaxFee(ceilings.maxFee),
+		KeyregMaxFee: hostmeta.CloneMaxFee(ceilings.keyregMaxFee),
 		Layer3:       &generictemplate.TransactionLayer3Spec{Policy: shape.Policy()},
 		Rekey:        shape.Rekey,
 	}
@@ -223,8 +270,8 @@ func shapeSpec(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa
 
 // newShapeComposer composes a shape over the host's base, under its identity and
 // salt style.
-func newShapeComposer(plain *composeddsa.ComposedDSA, base Base, shape Shape, maxFee uint64) (*composeddsa.ComposedDSA, error) {
-	spec, err := shapeSpec(plain, base, shape, maxFee)
+func newShapeComposer(plain *composeddsa.ComposedDSA, base Base, shape Shape, ceilings fees) (*composeddsa.ComposedDSA, error) {
+	spec, err := shapeSpec(plain, base, shape, ceilings)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +286,7 @@ func newShapeComposer(plain *composeddsa.ComposedDSA, base Base, shape Shape, ma
 		return nil, err
 	}
 	metadata := composer.HostMetadata()
-	if metadata == nil || metadata.Contract != hostmeta.BoundedContract ||
+	if metadata == nil || metadata.Contract != shape.Contract() ||
 		storedCosigner(metadata) != shape.Cosigner || storedCosignerScope(metadata) != shape.CosignerScope {
 		return nil, fmt.Errorf("the bounded program has no valid contract")
 	}

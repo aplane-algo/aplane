@@ -24,9 +24,9 @@ import (
 const (
 	// grammarRevision covers the host's grammar as a whole: 1 was the plain1
 	// arrangements alone, 2 adds the bounded shapes, 3 adds the rekey_only
-	// cosigner scope. It reaches only the grammar fingerprint, so no account's
-	// provenance depends on it.
-	grammarRevision = 3
+	// cosigner scope, 4 the bounded3 shapes and keyreg_max_fee. It reaches only
+	// the grammar fingerprint, so no account's provenance depends on it.
+	grammarRevision = 4
 	// arrangementResolverRevision covers how resolve turns an overlays request
 	// into values.
 	arrangementResolverRevision = 1
@@ -50,6 +50,10 @@ const (
 	// refuses a group of more than groupauth.MaxGroupSize; a cosigned account
 	// made before it hashes none, and reports a conflict.
 	cosignerRendererRevision = 1
+	// keyregRendererRevision covers bounded3's fee gate forms and key
+	// registration branch. Only bounded3 shapes hash it, so a change to it
+	// leaves every bounded2 account alone.
+	keyregRendererRevision = 1
 
 	boundaryDigestDomainV1 = "APLANE_HOST_BOUNDARY_V1"
 )
@@ -116,6 +120,10 @@ func shapeFingerprint(shape Shape, composer *composeddsa.ComposedDSA) string {
 		rendererRevision = limitsRendererRevision
 	}
 	listRevision, cosignerRevision := optionalRevisions(shape.Arrangement)
+	keyregRevision := 0
+	if shape.Contract() == hostmeta.Bounded3Contract {
+		keyregRevision = keyregRendererRevision
+	}
 	return lsigprovider.HashCompatibilitySpec(struct {
 		Schema                   string `json:"schema"`
 		Descriptor               string `json:"descriptor"`
@@ -124,6 +132,7 @@ func shapeFingerprint(shape Shape, composer *composeddsa.ComposedDSA) string {
 		RendererRevision         int    `json:"renderer_revision"`
 		ListRendererRevision     int    `json:"list_renderer_revision,omitempty"`
 		CosignerRendererRevision int    `json:"cosigner_renderer_revision,omitempty"`
+		KeyregRendererRevision   int    `json:"keyreg_renderer_revision,omitempty"`
 		Definition               string `json:"definition"`
 	}{
 		Schema:                   boundary.SchemaV1,
@@ -133,6 +142,7 @@ func shapeFingerprint(shape Shape, composer *composeddsa.ComposedDSA) string {
 		RendererRevision:         rendererRevision,
 		ListRendererRevision:     listRevision,
 		CosignerRendererRevision: cosignerRevision,
+		KeyregRendererRevision:   keyregRevision,
 		Definition:               composer.KeyType(),
 	})
 }

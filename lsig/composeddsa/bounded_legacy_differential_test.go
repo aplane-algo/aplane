@@ -8,6 +8,7 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 )
 
@@ -124,7 +125,7 @@ func boundedLockedAllowlistAllows(txn types.Transaction, allowed types.Address) 
 	if uint64(txn.Fee) > legacyDifferentialMaxFee {
 		return false
 	}
-	switch txeffects.Classify(txn).Shape {
+	switch classifyBounded2(txn).Shape {
 	case txeffects.ShapePureRekey:
 		return false
 	case txeffects.ShapePureSpend:
@@ -136,4 +137,13 @@ func boundedLockedAllowlistAllows(txn types.Transaction, allowed types.Address) 
 		}
 	}
 	return false
+}
+
+// classifyBounded2 classifies txn under bounded2's manifest.
+func classifyBounded2(txn types.Transaction) txeffects.Classification {
+	manifest, err := txeffects.BoundedManifest(hostmeta.Bounded2Contract)
+	if err != nil {
+		panic(err)
+	}
+	return txeffects.Classify(manifest, txn)
 }

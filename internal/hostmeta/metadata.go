@@ -14,15 +14,23 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 const (
-	// BoundedContract is the bounded account contract: the spending signature, a
+	// Bounded2Contract is the bounded account contract: the spending signature, a
 	// transaction envelope (fee ceiling, rekey setting, admitted spend types)
 	// and a Layer 3 policy. docs/ARCH_BOUNDED_DSA.md freezes it.
-	BoundedContract = "bounded2"
+	Bounded2Contract = "bounded2"
+	// Bounded3Contract is bounded2 that may also register keys: its spend
+	// effects always include keyreg, and its fee ceilings, one for key
+	// registrations and one for every other transaction, are each optional. A
+	// request whose transfer kinds include keyreg is bounded3 and one without
+	// is bounded2, so neither contract's accounts change with the other's.
+	Bounded3Contract = "bounded3"
 	// PlainContract is the plain host: the spending key and its overlays, with
 	// no host rules. Every transaction that doesn't rekey is a spend, of any
 	// type, closes and clawback included, and there is no fee ceiling. A
@@ -44,8 +52,11 @@ const (
 	SpendEffectPay                    = "pay"
 	SpendEffectAxfer                  = "axfer"
 	SpendEffectAssetOptIn             = "asset_opt_in"
-	CosignerContractV2                = "cosigner2"
-	CosignerPublicKeyParameter        = "cosigner_public_key"
+	// SpendEffectKeyreg is a key registration, online or offline. Only
+	// bounded3 takes it.
+	SpendEffectKeyreg          = "keyreg"
+	CosignerContractV2         = "cosigner2"
+	CosignerPublicKeyParameter = "cosigner_public_key"
 	// CosignerKeyTypeParameter records a plain host account's cosigner key
 	// type when it is not DefaultCosignerComponentKeyType. The signer fills it
 	// from the cosigner reference; an account without it has the default.
@@ -192,13 +203,19 @@ type RekeyList struct {
 }
 
 // Bounds is what a bounded host adds to a host account: the transaction kinds
-// it may spend, a fee ceiling, and a Layer 3 policy. They come together or not
-// at all, so a plain host's metadata carries no Bounds rather than empty ones.
+// it may spend, its fee ceilings, and a Layer 3 policy. They come together or
+// not at all, so a plain host's metadata carries no Bounds rather than empty
+// ones.
 type Bounds struct {
 	SpendEffects []string `json:"spend_effects"`
-	// MaxFee is the fee ceiling. It is a pointer so that a stored object
-	// without one is refused rather than read as a ceiling of zero.
-	MaxFee       *uint64 `json:"max_fee"`
+	// MaxFee is the fee ceiling on every transaction but a key registration:
+	// required on bounded2, optional on bounded3. Zero is a ceiling, so an
+	// absent one is nil, and bounded2 bounds without one are refused rather
+	// than read as zero.
+	MaxFee *uint64 `json:"max_fee,omitempty"`
+	// KeyregMaxFee is a bounded3 account's fee ceiling on a key registration,
+	// nil for none. bounded2 has none.
+	KeyregMaxFee *uint64 `json:"keyreg_max_fee,omitempty"`
 	Layer3Policy string  `json:"layer3_policy"`
 }
 
@@ -226,6 +243,7 @@ func cloneBounds(bounds *Bounds) *Bounds {
 	cloned := Bounds{
 		SpendEffects: slices.Clone(bounds.SpendEffects),
 		MaxFee:       CloneMaxFee(bounds.MaxFee),
+		KeyregMaxFee: CloneMaxFee(bounds.KeyregMaxFee),
 		Layer3Policy: bounds.Layer3Policy,
 	}
 	if cloned.SpendEffects == nil {
@@ -240,17 +258,18 @@ func equalBounds(a, b *Bounds) bool {
 	}
 	return slices.Equal(a.SpendEffects, b.SpendEffects) &&
 		EqualMaxFee(a.MaxFee, b.MaxFee) &&
+		EqualMaxFee(a.KeyregMaxFee, b.KeyregMaxFee) &&
 		a.Layer3Policy == b.Layer3Policy
 }
 
 // CheckBounds refuses a contract this package doesn't know, and bounds that
-// don't belong to the contract: the bounded host has them and the plain host
+// don't belong to the contract: the bounded hosts have them and the plain host
 // doesn't. It is the one place that ties a contract to having bounds.
 func CheckBounds(contract string, hasBounds bool) error {
 	switch contract {
-	case BoundedContract:
+	case Bounded2Contract, Bounded3Contract:
 		if !hasBounds {
-			return fmt.Errorf("%s requires bounds", BoundedContract)
+			return fmt.Errorf("%s requires bounds", contract)
 		}
 	case PlainContract:
 		if hasBounds {
@@ -262,13 +281,29 @@ func CheckBounds(contract string, hasBounds bool) error {
 	return nil
 }
 
-// FeeCeiling is the account's fee ceiling, or nil when it has none: a host
-// without bounds. The caller must not change the value it points to.
-func (metadata *Metadata) FeeCeiling() *uint64 {
-	if metadata == nil || metadata.Bounds == nil {
+// FeeCeilingFor is the account's fee ceiling on a transaction of txType, or
+// nil when it has none. See Bounds.FeeCeilingFor.
+func (metadata *Metadata) FeeCeilingFor(txType types.TxType) *uint64 {
+	if metadata == nil {
 		return nil
 	}
-	return metadata.Bounds.MaxFee
+	return metadata.Bounds.FeeCeilingFor(txType)
+}
+
+// FeeCeilingFor is the fee ceiling on a transaction of txType, or nil when
+// there is none: no bounds (a plain host), or a bounded3 account without that
+// ceiling. A key registration takes the keyreg ceiling where keyreg is a spend
+// effect, which is bounded3 alone; every other transaction, and a key
+// registration on bounded2, takes the transfer ceiling. The caller must not
+// change the value it points to.
+func (bounds *Bounds) FeeCeilingFor(txType types.TxType) *uint64 {
+	if bounds == nil {
+		return nil
+	}
+	if txType == types.KeyRegistrationTx && slices.Contains(bounds.SpendEffects, SpendEffectKeyreg) {
+		return bounds.KeyregMaxFee
+	}
+	return bounds.MaxFee
 }
 
 // Layer3Policy is the account's Layer 3 policy: its bounds', or none for a
@@ -364,7 +399,7 @@ func (metadata *Metadata) ValidateProfile() error {
 		return err
 	}
 	if metadata.Bounds != nil {
-		if err := metadata.Bounds.validate(); err != nil {
+		if err := metadata.Bounds.validate(metadata.Contract); err != nil {
 			return err
 		}
 	}
@@ -416,28 +451,43 @@ func (metadata *Metadata) ValidateProfile() error {
 	return nil
 }
 
-// validate checks a bounded host's own rules: a fee ceiling the wire can
-// carry, a known Layer 3 policy, and at least one spend effect.
-func (bounds *Bounds) validate() error {
-	if err := ValidateMaxFee(bounds.MaxFee); err != nil {
+// validate checks a bounded host's own rules under its contract: the fee
+// ceilings it takes, a known Layer 3 policy, and its spend effects.
+func (bounds *Bounds) validate(contract string) error {
+	if err := ValidateFeeCeilings(contract, bounds.MaxFee, bounds.KeyregMaxFee); err != nil {
 		return err
 	}
 	if !IsKnownLayer3Policy(bounds.Layer3Policy) {
-		return fmt.Errorf("unsupported %s layer3_policy %q", BoundedContract, bounds.Layer3Policy)
+		return fmt.Errorf("unsupported %s layer3_policy %q", contract, bounds.Layer3Policy)
 	}
-	return ValidateSpendEffects(bounds.SpendEffects)
+	return ValidateSpendEffects(contract, bounds.SpendEffects)
 }
 
-// ValidateMaxFee checks a bounded host's fee ceiling: it has one, and it is no
-// larger than the wire can carry. Storage, generation and the classifier all
-// use this one check, so bounds without a ceiling are refused everywhere and
-// never read as a ceiling of zero or as none.
-func ValidateMaxFee(fee *uint64) error {
-	if fee == nil {
-		return fmt.Errorf("%s requires max_fee", BoundedContract)
+// ValidateFeeCeilings checks a bounded contract's fee ceilings: bounded2 has a
+// transfer ceiling and no keyreg ceiling, bounded3 either, both or neither,
+// and each is no larger than the wire can carry. Storage, generation and the
+// classifier all use this one check, so bounded2 bounds without a ceiling are
+// refused everywhere and never read as a ceiling of zero or as none.
+func ValidateFeeCeilings(contract string, maxFee, keyregMaxFee *uint64) error {
+	switch contract {
+	case Bounded2Contract:
+		if maxFee == nil {
+			return fmt.Errorf("%s requires max_fee", contract)
+		}
+		if keyregMaxFee != nil {
+			return fmt.Errorf("%s has no keyreg_max_fee", contract)
+		}
+	case Bounded3Contract:
+	default:
+		return fmt.Errorf("unsupported bounded contract %q", contract)
 	}
-	if *fee > MaxFeeLimit {
-		return fmt.Errorf("max_fee %d is above %d, the largest value every client reads exactly", *fee, MaxFeeLimit)
+	for _, ceiling := range []struct {
+		name string
+		fee  *uint64
+	}{{"max_fee", maxFee}, {"keyreg_max_fee", keyregMaxFee}} {
+		if ceiling.fee != nil && *ceiling.fee > MaxFeeLimit {
+			return fmt.Errorf("%s %d is above %d, the largest value every client reads exactly", ceiling.name, *ceiling.fee, MaxFeeLimit)
+		}
 	}
 	return nil
 }
@@ -566,22 +616,29 @@ func validateCosignerMetadata(cosigner *CosignerAuthorization) error {
 	return nil
 }
 
-// ValidateSpendEffects enforces the bounded spend-effect rules: at
-// least one entry, known effects only, no duplicates. Both storage and
-// generation consume this single rule set.
-func ValidateSpendEffects(spendEffects []string) error {
+// ValidateSpendEffects enforces a bounded contract's spend-effect rules: at
+// least one entry, the contract's effects only, no duplicates, and keyreg
+// exactly when the contract is bounded3, so the contract always follows the
+// capability. Both storage and generation consume this single rule set.
+func ValidateSpendEffects(contract string, spendEffects []string) error {
 	if len(spendEffects) == 0 {
 		return fmt.Errorf("a bounded account requires at least one spend effect")
 	}
 	seen := make(map[string]struct{}, len(spendEffects))
 	for _, effect := range spendEffects {
-		if effect != SpendEffectPay && effect != SpendEffectAxfer && effect != SpendEffectAssetOptIn {
+		switch {
+		case effect == SpendEffectPay || effect == SpendEffectAxfer || effect == SpendEffectAssetOptIn:
+		case effect == SpendEffectKeyreg && contract == Bounded3Contract:
+		default:
 			return fmt.Errorf("unsupported spend effect %q", effect)
 		}
 		if _, exists := seen[effect]; exists {
 			return fmt.Errorf("duplicate spend effect %q", effect)
 		}
 		seen[effect] = struct{}{}
+	}
+	if _, keyreg := seen[SpendEffectKeyreg]; contract == Bounded3Contract && !keyreg {
+		return fmt.Errorf("%s requires the %s spend effect; without it the account is %s", Bounded3Contract, SpendEffectKeyreg, Bounded2Contract)
 	}
 	return nil
 }
@@ -611,8 +668,8 @@ func (metadata *Metadata) HasRecipientList() bool {
 // addresses the account lists: it refuses rekeys, or takes only listed ones, and
 // Layer 3 holds a recipient list. A listed rekey hands the whole account to a
 // listed address, whose key the boundary no longer binds. Fees are outside that:
-// each is capped per transaction, but repeated transactions can still spend the
-// balance on fees.
+// a ceiling, where the account has one, caps each transaction, but repeated
+// transactions can still spend the balance on fees.
 func (metadata *Metadata) Contained() bool {
 	return metadata.RefusesRekeys() && metadata.HasRecipientList()
 }

@@ -107,7 +107,16 @@ contribution; this also lets an explicit native-PQ sponsor preserve a
 LogicSig's compiled fee ceiling. LogicSig participants identified by resource
 planning follow, then any remaining mutable slots. Any remainder is assigned
 deterministically. A bounded slot is never raised above its compiled
-`max_fee`; a `plain1` account has none.
+ceiling for the transaction's type: `max_fee` on `bounded2`, and on `bounded3`
+`keyreg_max_fee` for a key registration and `max_fee` for anything else. A
+`plain1` account has none, and a `bounded3` account may have neither.
+
+An incentive-eligible key registration (one that goes online with a fee of at
+least 2,000,000 microAlgos) keeps that fee: the signer only adds to the
+client's fee, so the 2,000,000 stays on the registration and the charge goes on
+top, within the slot's ceiling. On a `bounded3` account a `keyreg_max_fee`
+below 2,000,000 plus the path's own fee can't pay for such a registration on
+its own, and generation warns about it.
 
 Foreign unsigned entries with `lsig_resources` contribute to resource and fee
 planning but are not mutated. Passthrough entries are immutable signed bytes.

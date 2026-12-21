@@ -438,7 +438,7 @@ func (c *ComposedDSA) CompatibilityFingerprint() string {
 // The suffix is a predicate fragment, not a standalone TEAL program, and must
 // not contain its own return instructions.
 func (c *ComposedDSA) GenerateTEAL(publicKey []byte, params map[string]string) (string, error) {
-	if err := c.checkHostGenerationSupport(); err != nil {
+	if err := c.CheckGenerationSupport(); err != nil {
 		return "", err
 	}
 	// The rekey-to list's root is the generator's, not a creation parameter.

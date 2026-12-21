@@ -524,7 +524,7 @@ func TestBuildKeyTypesServesRuntimeBoundedMetadata(t *testing.T) {
 	lsigprovider.Register(restTestDSAProvider{
 		keyType: keyType,
 		bounded: &composeddsa.HostProfile{
-			Contract: hostmeta.BoundedContract,
+			Contract: hostmeta.Bounded2Contract,
 			Bounds:   &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectAxfer, txeffects.SpendEffectPay}, MaxFee: new(uint64(2_000))},
 			Rekey:    hostmeta.RekeySpendingKey,
 		},
@@ -541,7 +541,7 @@ func TestBuildKeyTypesServesRuntimeBoundedMetadata(t *testing.T) {
 		t.Fatalf("bounded inventory = %#v", info)
 	}
 	bounded := info.Host
-	if bounded.Contract != hostmeta.BoundedContract || bounded.Bounds == nil || bounded.Bounds.MaxFee != 2_000 || len(bounded.DerivedArgs) != 0 || bounded.Bounds.Layer3Policy != hostmeta.Layer3PolicyCustom {
+	if bounded.Contract != hostmeta.Bounded2Contract || bounded.Bounds == nil || bounded.Bounds.MaxFee == nil || *bounded.Bounds.MaxFee != 2_000 || len(bounded.DerivedArgs) != 0 || bounded.Bounds.Layer3Policy != hostmeta.Layer3PolicyCustom {
 		t.Fatalf("host = %#v", bounded)
 	}
 	if got := strings.Join(bounded.Bounds.SpendEffects, ","); got != "pay,axfer" {
@@ -555,7 +555,7 @@ func TestBuildKeyTypesServesRuntimeBoundedMetadata(t *testing.T) {
 func TestBuildKeyTypesServesBoundedCosignerMetadata(t *testing.T) {
 	const keyType = "test.rest-bounded-cosigner.v1"
 	profile := &composeddsa.HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(2_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(2_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
@@ -584,7 +584,7 @@ func TestBuildKeyTypesServesBoundedCosignerMetadata(t *testing.T) {
 func TestHostInfoNestsTheBounds(t *testing.T) {
 	layout := hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}
 	bounded, err := json.Marshal(hostInfo(&hostmeta.Metadata{
-		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: layout, Rekey: hostmeta.RekeyRefused,
+		Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: layout, Rekey: hostmeta.RekeyRefused,
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(0)), Layer3Policy: hostmeta.Layer3PolicyNone},
 	}))
 	if err != nil {
@@ -614,7 +614,7 @@ func TestHostInfoNestsTheBounds(t *testing.T) {
 
 func TestBoundedInfoFromStoredIncludesInstanceMetadata(t *testing.T) {
 	metadata := &hostmeta.Metadata{
-		Contract:               hostmeta.BoundedContract,
+		Contract:               hostmeta.Bounded2Contract,
 		BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}},
 		ArgumentLayout:         hostmeta.BaseArgumentLayout(hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}),
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
@@ -768,7 +768,7 @@ func TestServiceKeyTypesForRuntimeUsesCosignerReferenceOptions(t *testing.T) {
 	// A fixed-contract cosigned template: its cosigner key becomes a selector.
 	const keyType = "test.rest-reference-options.v1"
 	lsigprovider.Register(restTestDSAProvider{keyType: keyType, bounded: &composeddsa.HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: witness.Falcon1024V1,
@@ -839,7 +839,7 @@ func TestServiceKeyTypesUsesCosignerReferenceForBoundedProvider(t *testing.T) {
 
 	const keyType = "test.rest-reference-bounded-cosigner.v1"
 	lsigprovider.Register(restTestDSAProvider{keyType: keyType, bounded: &composeddsa.HostProfile{
-		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+		Contract: hostmeta.Bounded2Contract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: witness.Falcon1024V1,

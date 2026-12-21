@@ -116,7 +116,7 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	}
 	dummyTxns := allTxns[evalCount:]
 
-	budgets, budgetErr := authorizationBudgets(sizing, snapshot, sizingItems, map[int]bool{}, sizingForeign, nil)
+	budgets, budgetErr := authorizationBudgets(sizing, originals, snapshot, sizingItems, map[int]bool{}, sizingForeign, nil)
 	if budgetErr != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(budgetErr)
 	}

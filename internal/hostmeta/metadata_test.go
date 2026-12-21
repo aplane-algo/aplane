@@ -12,12 +12,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 func TestMetadataValidateRejectsInvalidContracts(t *testing.T) {
 	base := Metadata{
-		Contract:               BoundedContract,
+		Contract:               Bounded2Contract,
 		BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{64}},
 		ArgumentLayout:         BaseArgumentLayout(SignatureArgLayout{Count: 1, MaxSizes: []int{64}}),
 		Bounds:                 &Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: Layer3PolicyCustom},
@@ -39,6 +40,15 @@ func TestMetadataValidateRejectsInvalidContracts(t *testing.T) {
 		{name: "Merkle policy without proof", mutate: func(m *Metadata) { m.Bounds.Layer3Policy = Layer3PolicyMerkleAllowlist }, want: "exactly one"},
 		{name: "missing rekey setting", mutate: func(m *Metadata) { m.Rekey = "" }, want: `unsupported rekey setting ""`},
 		{name: "unknown rekey setting", mutate: func(m *Metadata) { m.Rekey = "admin_key" }, want: `unsupported rekey setting "admin_key"`},
+		// The contract follows the capability: keyreg is bounded3's alone, and
+		// bounded3 always has it.
+		{name: "bounded2 with keyreg", mutate: func(m *Metadata) { m.Bounds.SpendEffects = []string{"pay", "keyreg"} }, want: `unsupported spend effect "keyreg"`},
+		{name: "bounded2 with a keyreg ceiling", mutate: func(m *Metadata) { m.Bounds.KeyregMaxFee = new(uint64(2_000_000)) }, want: "bounded2 has no keyreg_max_fee"},
+		{name: "bounded3 without keyreg", mutate: func(m *Metadata) { m.Contract = Bounded3Contract }, want: "bounded3 requires the keyreg spend effect"},
+		{name: "bounded3 keyreg ceiling above the wire limit", mutate: func(m *Metadata) {
+			m.Contract, m.Bounds.SpendEffects, m.Bounds.KeyregMaxFee = Bounded3Contract, []string{"keyreg"}, new(uint64(9007199254740992))
+		}, want: "keyreg_max_fee 9007199254740992 is above"},
+		{name: "unknown bounded contract", mutate: func(m *Metadata) { m.Contract = "bounded4" }, want: "bounded4"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,7 +66,7 @@ func TestMetadataValidateRejectsInvalidContracts(t *testing.T) {
 // its ALGO or an asset it opts into.
 func TestMetadataValidateAcceptsTheUsersChoice(t *testing.T) {
 	base := Metadata{
-		Contract:               BoundedContract,
+		Contract:               Bounded2Contract,
 		BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{64}},
 		ArgumentLayout:         BaseArgumentLayout(SignatureArgLayout{Count: 1, MaxSizes: []int{64}}),
 		Bounds:                 &Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: Layer3PolicyCustom},
@@ -71,6 +81,19 @@ func TestMetadataValidateAcceptsTheUsersChoice(t *testing.T) {
 		"fee ceiling of 20,000":    func(m *Metadata) { m.Bounds.MaxFee = new(uint64(20_000)) },
 		"largest fee ceiling":      func(m *Metadata) { m.Bounds.MaxFee = new(uint64(9007199254740991)) },
 		"zero fee ceiling":         func(m *Metadata) { m.Bounds.MaxFee = new(uint64(0)) },
+		// bounded3's ceilings are each optional, and keyreg alone is a choice.
+		"bounded3 with no ceiling": func(m *Metadata) {
+			m.Contract, m.Bounds.SpendEffects, m.Bounds.MaxFee = Bounded3Contract, []string{"pay", "keyreg"}, nil
+		},
+		"bounded3 with a transfer ceiling": func(m *Metadata) {
+			m.Contract, m.Bounds.SpendEffects = Bounded3Contract, []string{"pay", "axfer", "asset_opt_in", "keyreg"}
+		},
+		"bounded3 with a keyreg ceiling": func(m *Metadata) {
+			m.Contract, m.Bounds.SpendEffects, m.Bounds.MaxFee, m.Bounds.KeyregMaxFee = Bounded3Contract, []string{"keyreg"}, nil, new(uint64(0))
+		},
+		"bounded3 with both ceilings": func(m *Metadata) {
+			m.Contract, m.Bounds.SpendEffects, m.Bounds.KeyregMaxFee = Bounded3Contract, []string{"axfer", "keyreg"}, new(uint64(2_010_000))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			metadata := Clone(&base)
@@ -94,7 +117,7 @@ func TestMetadataValidateCombinedLayer3Policies(t *testing.T) {
 			})
 		}
 		return &Metadata{
-			Contract: BoundedContract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
+			Contract: Bounded2Contract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
 			Bounds: &Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: policy}, Rekey: RekeyRefused, DerivedArgs: derived,
 		}
 	}
@@ -138,7 +161,7 @@ func TestMetadataValidateCombinedLayer3Policies(t *testing.T) {
 
 func TestMetadataArgumentLayoutPathSizes(t *testing.T) {
 	metadata := &Metadata{
-		Contract:               BoundedContract,
+		Contract:               Bounded2Contract,
 		BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{64}},
 		Bounds:                 &Bounds{SpendEffects: []string{SpendEffectPay}, MaxFee: new(uint64(2_000)), Layer3Policy: Layer3PolicyCustom},
 		Rekey:                  RekeySpendingKey,
@@ -172,7 +195,7 @@ func TestMetadataValidateCosignerAuthorization(t *testing.T) {
 		t.Fatalf("witness.ID() error = %v", err)
 	}
 	metadata := &Metadata{
-		Contract:               BoundedContract,
+		Contract:               Bounded2Contract,
 		BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{1280}},
 		Bounds:                 &Bounds{SpendEffects: []string{SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: Layer3PolicyCustom},
 		Rekey:                  RekeyRefused,
@@ -280,7 +303,7 @@ func TestMetadataValidateCosignerAuthorization(t *testing.T) {
 func TestMetadataEqual(t *testing.T) {
 	base := func() *Metadata {
 		return &Metadata{
-			Contract:               BoundedContract,
+			Contract:               Bounded2Contract,
 			BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{1280}},
 			ArgumentLayout:         BaseArgumentLayout(SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}),
 			Bounds:                 &Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(5000)), Layer3Policy: Layer3PolicyCustom},
@@ -306,6 +329,18 @@ func TestMetadataEqual(t *testing.T) {
 	if base().Equal(changed) {
 		t.Fatal("MaxFee change not detected")
 	}
+	// bounded3's keyreg ceiling: a set one differs from none, and from another.
+	keyreg := func(fee *uint64) *Metadata {
+		m := base()
+		m.Contract, m.Bounds.SpendEffects, m.Bounds.KeyregMaxFee = Bounded3Contract, []string{"pay", "keyreg"}, fee
+		return m
+	}
+	if !keyreg(new(uint64(2_010_000))).Equal(keyreg(new(uint64(2_010_000)))) {
+		t.Fatal("identical keyreg ceilings compare unequal")
+	}
+	if keyreg(nil).Equal(keyreg(new(uint64(0)))) || keyreg(new(uint64(2_010_000))).Equal(keyreg(new(uint64(2_010_001)))) {
+		t.Fatal("KeyregMaxFee change not detected")
+	}
 	changed = base()
 	changed.Bounds.SpendEffects = []string{"axfer"}
 	if base().Equal(changed) {
@@ -328,6 +363,18 @@ func TestMetadataEqual(t *testing.T) {
 	*copied.Bounds.MaxFee = 1
 	if original.Bounds.SpendEffects[0] != "pay" || *original.Bounds.MaxFee != 5000 {
 		t.Fatal("a clone shares its bounds with the original")
+	}
+	original = keyreg(new(uint64(2_010_000)))
+	copied = Clone(original)
+	if copied.Bounds.KeyregMaxFee == nil || *copied.Bounds.KeyregMaxFee != 2_010_000 {
+		t.Fatalf("a clone's keyreg ceiling = %v, want 2010000", copied.Bounds.KeyregMaxFee)
+	}
+	*copied.Bounds.KeyregMaxFee = 1
+	if *original.Bounds.KeyregMaxFee != 2_010_000 {
+		t.Fatal("a clone shares its keyreg ceiling with the original")
+	}
+	if Clone(keyreg(nil)).Bounds.KeyregMaxFee != nil {
+		t.Fatal("a clone gains a keyreg ceiling")
 	}
 	changed = base()
 	changed.Rekey = RekeyRefused
@@ -354,7 +401,7 @@ func TestMetadataEqualCoversAllFields(t *testing.T) {
 	if n := reflect.TypeOf(Metadata{}).NumField(); n != 9 {
 		t.Fatalf("Metadata has %d fields; update Equal and this count together", n)
 	}
-	if n := reflect.TypeOf(Bounds{}).NumField(); n != 3 {
+	if n := reflect.TypeOf(Bounds{}).NumField(); n != 4 {
 		t.Fatalf("Bounds has %d fields; update equalBounds, CloneBounds and this count together", n)
 	}
 }
@@ -367,7 +414,7 @@ func listMetadata() *Metadata {
 		Paths: ArgumentPathMask{Spend: ArgForbidden, SpendingRekey: ArgForbidden, ListedRekey: ArgRequired},
 	})
 	return &Metadata{
-		Contract: BoundedContract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
+		Contract: Bounded2Contract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
 		Bounds: &Bounds{SpendEffects: []string{"axfer"}, MaxFee: new(uint64(1_000)), Layer3Policy: Layer3PolicyCustom}, Rekey: RekeyRefused,
 		RekeyList:   &RekeyList{Contract: RekeyListContractV1, Depth: 4, RootHex: strings.Repeat("ab", 32)},
 		DerivedArgs: []DerivedArg{{Name: "rekey_list_proof", Kind: DerivedArgRekeyListProof, Parameter: RekeyListEntriesParameter, MaxSize: RekeyListProofSize}},
@@ -576,7 +623,7 @@ func TestMetadataValidatePlainHost(t *testing.T) {
 	}
 	// The bounded contract is the one that needs them, whole.
 	bounded := plain()
-	bounded.Contract = BoundedContract
+	bounded.Contract = Bounded2Contract
 	if err := bounded.ValidateProfile(); err == nil || !strings.Contains(err.Error(), "bounded2 requires bounds") {
 		t.Fatalf("bounded without bounds: ValidateProfile() error = %v", err)
 	}
@@ -629,7 +676,7 @@ func TestNetworkLimitsRefuseArgumentsTheNetworkRefuses(t *testing.T) {
 	base := func(signatureSize int) *Metadata {
 		layout := SignatureArgLayout{Count: 1, MaxSizes: []int{signatureSize}}
 		return &Metadata{
-			Contract: BoundedContract, BaseSignatureArgLayout: layout, ArgumentLayout: BaseArgumentLayout(layout),
+			Contract: Bounded2Contract, BaseSignatureArgLayout: layout, ArgumentLayout: BaseArgumentLayout(layout),
 			Bounds: &Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: Layer3PolicyCustom}, Rekey: RekeyRefused,
 		}
 	}
@@ -676,5 +723,40 @@ func TestNetworkLimitsRefuseArgumentsTheNetworkRefuses(t *testing.T) {
 				t.Fatalf("ValidateNetworkLimits() error = %v, want %q", err, test.wantErr)
 			}
 		})
+	}
+}
+
+// A key registration takes the keyreg ceiling on bounded3, and every other
+// transaction, and every transaction on bounded2, the transfer ceiling. An
+// absent ceiling is nil, never 0.
+func TestFeeCeilingForIsPerType(t *testing.T) {
+	transfer, keyreg := uint64(10_000), uint64(2_010_000)
+	tests := []struct {
+		name                string
+		bounds              *Bounds
+		wantPay, wantKeyreg *uint64
+	}{
+		{"plain host", nil, nil, nil},
+		{"bounded2", &Bounds{SpendEffects: []string{"pay"}, MaxFee: &transfer}, &transfer, &transfer},
+		{"bounded3, neither", &Bounds{SpendEffects: []string{"pay", "keyreg"}}, nil, nil},
+		{"bounded3, transfer only", &Bounds{SpendEffects: []string{"pay", "keyreg"}, MaxFee: &transfer}, &transfer, nil},
+		{"bounded3, keyreg only", &Bounds{SpendEffects: []string{"pay", "keyreg"}, KeyregMaxFee: &keyreg}, nil, &keyreg},
+		{"bounded3, both", &Bounds{SpendEffects: []string{"pay", "keyreg"}, MaxFee: &transfer, KeyregMaxFee: &keyreg}, &transfer, &keyreg},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			metadata := &Metadata{Bounds: test.bounds}
+			for txType, want := range map[types.TxType]*uint64{
+				types.PaymentTx: test.wantPay, types.AssetTransferTx: test.wantPay, types.KeyRegistrationTx: test.wantKeyreg,
+			} {
+				if got := metadata.FeeCeilingFor(txType); !EqualMaxFee(got, want) {
+					t.Errorf("%s: FeeCeilingFor = %v, want %v", txType, got, want)
+				}
+			}
+		})
+	}
+	var none *Metadata
+	if none.FeeCeilingFor(types.PaymentTx) != nil {
+		t.Fatal("nil metadata has a ceiling")
 	}
 }

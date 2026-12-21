@@ -6,11 +6,13 @@ package boundary
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/aplane-algo/aplane/internal/fsutil"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 )
 
@@ -28,10 +30,11 @@ type File struct {
 	// that a missing list is still an error rather than an open account.
 	RecipientScope *string `yaml:"recipient_scope"`
 	Encoding       *string `yaml:"encoding"`
-	// MaxFee is text, in canonical decimal once parsed; a file may write it as a
-	// number.
-	MaxFee *string `yaml:"max_fee"`
-	Rekey  *struct {
+	// MaxFee and KeyregMaxFee are text, in canonical decimal once parsed; a
+	// file may write them as numbers.
+	MaxFee       *string `yaml:"max_fee"`
+	KeyregMaxFee *string `yaml:"keyreg_max_fee"`
+	Rekey        *struct {
 		Authority string `yaml:"authority"`
 		// To is the rekey-to list, with authority only_these or plus_cosigned.
 		To []string `yaml:"to"`
@@ -47,7 +50,7 @@ func DecodeFile(data []byte) (*File, error) {
 		return nil, fmt.Errorf("boundary file exceeds %d bytes", MaxFileBytes)
 	}
 	var file File
-	if err := generictemplate.DecodeStrictYAML(data, &file, generictemplate.RequireStringScalars(ParameterMaxFee)); err != nil {
+	if err := generictemplate.DecodeStrictYAML(data, &file, generictemplate.RequireStringScalars(ParameterMaxFee, ParameterKeyregMaxFee)); err != nil {
 		return nil, fmt.Errorf("boundary file: %w", err)
 	}
 	if file.Schema != SchemaV1 {
@@ -79,6 +82,7 @@ func ParseFile(data []byte) (*File, error) {
 			{"recipient_scope", file.RecipientScope != nil},
 			{"encoding", file.Encoding != nil},
 			{"max_fee", file.MaxFee != nil},
+			{"keyreg_max_fee", file.KeyregMaxFee != nil},
 		} {
 			if field.set {
 				return nil, fmt.Errorf("boundary file: %s needs spend, the transfer kinds the account may make", field.name)
@@ -141,17 +145,26 @@ func ParseFile(data []byte) (*File, error) {
 			return nil, fmt.Errorf("boundary file: %s must be %s or %s", ParameterCosignerScope, CosignerScopeAll, CosignerScopeRekeyOnly)
 		}
 	}
-	if file.MaxFee != nil {
-		if strings.TrimSpace(*file.MaxFee) == "" {
-			return nil, fmt.Errorf("boundary file: max_fee is empty")
+	if file.KeyregMaxFee != nil && !slices.Contains(file.Spend, hostmeta.SpendEffectKeyreg) {
+		return nil, fmt.Errorf("boundary file: keyreg_max_fee needs keyreg in spend")
+	}
+	for _, ceiling := range []struct {
+		name  string
+		value *string
+	}{{ParameterMaxFee, file.MaxFee}, {ParameterKeyregMaxFee, file.KeyregMaxFee}} {
+		if ceiling.value == nil {
+			continue
+		}
+		if strings.TrimSpace(*ceiling.value) == "" {
+			return nil, fmt.Errorf("boundary file: %s is empty", ceiling.name)
 		}
 		// Checked here too, so a local preview never shows a value the signer
 		// would refuse or read differently.
-		fee, err := ParseMaxFee(*file.MaxFee)
+		fee, err := ParseFeeCeiling(ceiling.name, *ceiling.value)
 		if err != nil {
 			return nil, fmt.Errorf("boundary file: %w", err)
 		}
-		*file.MaxFee = strconv.FormatUint(fee, 10)
+		*ceiling.value = strconv.FormatUint(fee, 10)
 	}
 	if file.Encoding != nil && *file.Encoding == "" {
 		return nil, fmt.Errorf("boundary file: encoding is empty")
@@ -198,6 +211,9 @@ func (f *File) CreationParameters() map[string]string {
 	}
 	if f.MaxFee != nil {
 		params[ParameterMaxFee] = *f.MaxFee
+	}
+	if f.KeyregMaxFee != nil {
+		params[ParameterKeyregMaxFee] = *f.KeyregMaxFee
 	}
 	if f.Cosigner != nil {
 		params[ParameterCosigner] = *f.Cosigner

@@ -427,6 +427,7 @@ type HostCosignerInfo struct {
 // The contracts of a host account.
 const (
 	HostContractBounded2 = "bounded2"
+	HostContractBounded3 = "bounded3"
 	HostContractPlain1   = "plain1"
 )
 
@@ -434,16 +435,22 @@ const (
 // host has none.
 type HostBoundsInfo struct {
 	SpendEffects []string `json:"spend_effects"`
-	MaxFee       uint64   `json:"max_fee"`
-	Layer3Policy string   `json:"layer3_policy"`
+	// MaxFee caps a transaction's fee: on bounded3, every transaction's but a
+	// key registration's. bounded2 always has it; on bounded3 it is absent
+	// for no ceiling.
+	MaxFee *uint64 `json:"max_fee,omitempty"`
+	// KeyregMaxFee caps a bounded3 key registration's fee, absent for no
+	// ceiling.
+	KeyregMaxFee *uint64 `json:"keyreg_max_fee,omitempty"`
+	Layer3Policy string  `json:"layer3_policy"`
 }
 
 // HostInfo is the public, non-secret projection of a host account's signing
 // contract, shared by /keytypes and /keys. Instance-only fields are omitted
 // from /keytypes until a concrete LogicSig has been generated.
 //
-// Contract is HostContractBounded2 for a bounded host, which has Bounds, or
-// HostContractPlain1 for a plain host, which has none.
+// Contract is HostContractBounded2 or HostContractBounded3 for a bounded host,
+// which has Bounds, or HostContractPlain1 for a plain host, which has none.
 type HostInfo struct {
 	Contract               string                 `json:"contract"`
 	BaseSignatureArgLayout HostSignatureArgLayout `json:"base_signature_arg_layout"`

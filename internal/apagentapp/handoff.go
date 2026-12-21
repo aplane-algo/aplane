@@ -30,11 +30,13 @@ type KeyHandoff struct {
 	Selector string `json:"selector"`
 	KeyType  string `json:"key_type"`
 	// What an account's program allows, when it is a host: the transfer
-	// kinds and the highest fee of a bounded one, its recipients, and its
+	// kinds and the highest fees of a bounded one, its recipients, and its
 	// rekey authority as a boundary file has it. A node gives two of those as
-	// refused or spending_key beside a list.
+	// refused or spending_key beside a list. A bounded3 account may have
+	// either fee ceiling, both or neither.
 	SpendEffects []string `json:"spend_effects,omitempty"`
-	MaxFee       uint64   `json:"max_fee,omitempty"`
+	MaxFee       *uint64  `json:"max_fee,omitempty"`
+	KeyregMaxFee *uint64  `json:"keyreg_max_fee,omitempty"`
 	Recipients   []string `json:"recipients,omitempty"`
 	Rekey        string   `json:"rekey,omitempty"`
 	// RekeyTo is the account's rekey-to list, as the file has it: the node
@@ -171,7 +173,8 @@ func (p *planner) keyHandoff(key *deployment.Key) KeyHandoff {
 		}
 	}
 	if row.Host.Bounds != nil {
-		handoff.SpendEffects, handoff.MaxFee = row.Host.Bounds.SpendEffects, row.Host.Bounds.MaxFee
+		bounds := row.Host.Bounds
+		handoff.SpendEffects, handoff.MaxFee, handoff.KeyregMaxFee = bounds.SpendEffects, bounds.MaxFee, bounds.KeyregMaxFee
 	}
 	if row.Host.Cosigner != nil {
 		handoff.Cosigner = row.Host.Cosigner.ComponentKeyID

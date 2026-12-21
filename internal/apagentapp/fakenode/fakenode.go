@@ -263,7 +263,8 @@ func (n *Node) hostOf(req signerapi.AdminGenerateRequest) *signerapi.HostInfo {
 		host.Cosigner = &signerapi.HostCosignerInfo{ComponentKeyID: id}
 	}
 	if effects := req.Parameters[boundary.ParameterSpendEffects]; effects != "" && host != nil {
-		host.Bounds = &signerapi.HostBoundsInfo{SpendEffects: strings.Split(effects, ","), MaxFee: 50_000}
+		maxFee := uint64(50_000)
+		host.Bounds = &signerapi.HostBoundsInfo{SpendEffects: strings.Split(effects, ","), MaxFee: &maxFee}
 	}
 	return host
 }
@@ -792,7 +793,11 @@ func writeJSON(w http.ResponseWriter, value any) {
 }
 
 func writeError(w http.ResponseWriter, status int, code string) {
+	writeErrorMessage(w, status, code, "fake node: "+code)
+}
+
+func writeErrorMessage(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(signerapi.ErrorResponse{Error: "fake node: " + code, Code: code})
+	_ = json.NewEncoder(w).Encode(signerapi.ErrorResponse{Error: message, Code: code})
 }

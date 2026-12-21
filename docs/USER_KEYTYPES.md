@@ -779,11 +779,12 @@ These addresses are illustrations, not funding destinations.
 | Field | Meaning |
 |---|---|
 | `schema` | Required. Must be `aplane.boundary.v1`. |
-| `spend` | Any of `pay`, `axfer`, `asset_opt_in`. Leave it out for an account without bounds: the file then describes the overlays alone, and may not set `recipients`, `recipient_scope`, `encoding`, or `max_fee`. An empty list is refused. |
+| `spend` | Any of `pay`, `axfer`, `asset_opt_in`, `keyreg`. `keyreg` lets the account register participation keys, online or offline; a registration that gives up participation for good is always refused. For now an account with `keyreg` can't have a cosigner. Leave `spend` out for an account without bounds: the file then describes the overlays alone, and may not set `recipients`, `recipient_scope`, `encoding`, `max_fee` or `keyreg_max_fee`. An empty list is refused. |
 | `recipients` | With `spend`, required unless `recipient_scope: any` is set. 1 to 65,536 distinct nonzero addresses, written literally: aliases and sets are not expanded. |
 | `recipient_scope` | Optional. Left out or written as `listed`, the file needs a list. `any` makes a limits-only account: no list, and it can't be combined with `recipients` or `encoding`. Leaving out the list never means `any`: you must write it. |
 | `encoding` | Optional, and needs a list. `auto` (the default) is inline through 10 recipients and Merkle above that. `inline` accepts at most 30. |
-| `max_fee` | Optional, and needs `spend`. The most the account may pay in fees on one transaction: a whole number of microAlgos in plain decimal (no sign or leading zero), at most 9,007,199,254,740,991, written as a number or a string. Left out, it is the key type's default: 10,000 on `aplane.falcon1024.v1` and `aplane.ed25519.v1`, 50,000 on the SLH-DSA and leanSPHINCS hosts, v1 and v2. Writing the default makes the same account as leaving it out. Any value is accepted, 0 included. Below what one of its transactions costs on its own, the account needs a group that shares the cost or another account to pay; the apadmin review warns about that. |
+| `max_fee` | Optional, and needs `spend`. The most the account may pay in fees on one transaction: a whole number of microAlgos in plain decimal (no sign or leading zero), at most 9,007,199,254,740,991, written as a number or a string. Left out, it is the key type's default: 10,000 on `aplane.falcon1024.v1` and `aplane.ed25519.v1`, 50,000 on the SLH-DSA and leanSPHINCS hosts, v1 and v2. Writing the default makes the same account as leaving it out. With `keyreg` in `spend` it caps every transaction but a key registration, and left out there is no limit. Any value is accepted, 0 included. Below what one of its transactions costs on its own, the account needs a group that shares the cost or another account to pay; the apadmin review warns about that. |
+| `keyreg_max_fee` | Optional, and needs `keyreg` in `spend`. The most the account may pay in fees on one key registration, written as `max_fee` is. Left out, there is no limit. An incentive-eligible registration pays at least 2,000,000 microAlgos, so a lower limit, plus what the registration costs on its own, draws a warning in the apadmin review. |
 | `rekey.authority` | Required. `refused` (never rekeyed), `spending_key` (the spending key can rekey, to any address; with a cosigner, only together with the cosigner, to a target the cosigner's policy allows), `only_these` (the spending key alone can rekey, but only to an address in `rekey.to`; a cosigner is not asked), or `plus_cosigned` (needs a cosigner: the spending key alone to an address in `rekey.to`, or the spending key and the cosigner to any other target the cosigner's policy allows). |
 | `rekey.to` | Required with `only_these` and `plus_cosigned`, and refused with `refused` and `spending_key`. 1 to 16 distinct nonzero addresses, written literally. See [Rekey-to lists](#rekey-to-lists). |
 | `cosigner` | Optional. A cosigner reference name on the signer, or a Witness Key ID. `plus_cosigned` needs one. |
@@ -812,7 +813,7 @@ transaction at a time. It still can't close, clawback, or pay more than its fee 
 per transaction.
 
 Unknown fields, duplicate keys, YAML aliases, and non-string values are refused
-(`max_fee` alone may be a number), and the file has no way to carry TEAL or a template.
+(`max_fee` and `keyreg_max_fee` alone may be numbers), and the file has no way to carry TEAL or a template.
 
 The fee limit is compiled into the account's program. A limit other than the key type's
 default is the same arrangement of rules with that value, and it has its own fingerprint and boundary
@@ -901,7 +902,8 @@ generate aplane.ed25519.v1 spend_effects=pay,axfer rekey_authority=refused recip
 With `--boundary`, apshell shows a local summary and asks before creating the account.
 The summary lists the fee limit and a rekey-to list's addresses; for a file without `spend` it says "Bounds: none".
 A file without `max_fee` shows the key type's default, such as `50000 (default)`, or
-"the key type's default" when this apshell doesn't carry the key type. On
+"the key type's default" when this apshell doesn't carry the key type; with `keyreg`
+in `spend` it shows each limit the file sets, and "none" for one it leaves out. On
 a cosigned account it says the cosigner is not asked for a listed address, and names
 who can make any other rekey. The
 signer has not seen that summary, so a cosigner name in it is unresolved, and editing

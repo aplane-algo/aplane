@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 )
 
 func TestBoundedManifestValidAndDefensive(t *testing.T) {
-	manifest := BoundedManifest()
+	manifest := mustBoundedManifest(t, hostmeta.Bounded2Contract)
 	if err := manifest.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
@@ -20,7 +21,7 @@ func TestBoundedManifestValidAndDefensive(t *testing.T) {
 	manifest.Predicates[0].Field = FieldAssetSender
 	manifest.KnownDeniedTypes[0] = types.PaymentTx
 
-	fresh := BoundedManifest()
+	fresh := mustBoundedManifest(t, hostmeta.Bounded2Contract)
 	if fresh.SpendEffects[0] != SpendEffectPay {
 		t.Fatal("spend effects share mutable backing storage")
 	}
@@ -44,7 +45,7 @@ func TestManifestRejectsUnknownContractVocabulary(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			manifest := BoundedManifest()
+			manifest := mustBoundedManifest(t, hostmeta.Bounded2Contract)
 			test.mutate(&manifest)
 			if err := manifest.Validate(); err == nil {
 				t.Fatal("Validate() accepted unknown contract vocabulary")
@@ -106,7 +107,7 @@ func TestInspectClassifiesEveryEffectCombination(t *testing.T) {
 			want = append(want, EffectClawback)
 		}
 
-		got := Classify(txn)
+		got := Classify(boundedManifest, txn)
 		if !reflect.DeepEqual(got.Facts.Effects(), want) {
 			t.Fatalf("mask %04b effects = %v, want %v", mask, got.Facts.Effects(), want)
 		}
@@ -153,7 +154,7 @@ func TestClassifyBounded1Shapes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Classify(tt.txn)
+			got := Classify(boundedManifest, tt.txn)
 			if got.Shape != tt.want {
 				t.Fatalf("Classify().Shape = %q, want %q", got.Shape, tt.want)
 			}
@@ -174,7 +175,7 @@ func TestSameSenderAssetSenderRemainsConservativeFact(t *testing.T) {
 		Header:                 types.Header{Sender: sender},
 		AssetTransferTxnFields: types.AssetTransferTxnFields{AssetSender: sender},
 	}
-	got := Classify(txn)
+	got := Classify(boundedManifest, txn)
 	if !got.Facts.Has(EffectClawback) {
 		t.Fatal("same-sender AssetSender was not classified as a bounded danger effect")
 	}
@@ -196,4 +197,13 @@ func withReceiver(txn types.Transaction, receiver types.Address) types.Transacti
 func withType(txn types.Transaction, txType types.TxType) types.Transaction {
 	txn.Type = txType
 	return txn
+}
+
+func mustBoundedManifest(t *testing.T, contract string) ContractManifest {
+	t.Helper()
+	manifest, err := BoundedManifest(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manifest
 }

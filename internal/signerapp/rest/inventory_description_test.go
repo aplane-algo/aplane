@@ -6,10 +6,12 @@ package rest
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
@@ -219,5 +221,32 @@ func assertNoLineBreak(t *testing.T, listing string, value any) {
 	}
 	if bytes.Contains(data, []byte(`\n`)) {
 		t.Fatalf("%s serves a line break: %s", listing, data)
+	}
+}
+
+// /keys carries each fee ceiling an account has, and leaves out one it has
+// not: a bounded3 account without a transfer ceiling has no max_fee, not 0,
+// and a bounded2 ceiling of 0 stays 0.
+func TestHostInfoCarriesEachFeeCeiling(t *testing.T) {
+	for name, test := range map[string]struct {
+		bounds hostmeta.Bounds
+		want   string
+	}{
+		"keyreg only":   {hostmeta.Bounds{SpendEffects: []string{"pay", "keyreg"}, KeyregMaxFee: new(uint64(2_010_000))}, `"keyreg_max_fee":2010000`},
+		"both":          {hostmeta.Bounds{SpendEffects: []string{"pay", "keyreg"}, MaxFee: new(uint64(10_000)), KeyregMaxFee: new(uint64(2_010_000))}, `"max_fee":10000,"keyreg_max_fee":2010000`},
+		"neither":       {hostmeta.Bounds{SpendEffects: []string{"pay", "keyreg"}}, `"spend_effects":["pay","keyreg"],"layer3_policy"`},
+		"bounded2 at 0": {hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(0))}, `"max_fee":0`},
+	} {
+		info := hostInfo(&hostmeta.Metadata{Contract: hostmeta.Bounded3Contract, Bounds: &test.bounds})
+		data, err := json.Marshal(info.Bounds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), test.want) || !hostmeta.EqualMaxFee(info.Bounds.MaxFee, test.bounds.MaxFee) || !hostmeta.EqualMaxFee(info.Bounds.KeyregMaxFee, test.bounds.KeyregMaxFee) {
+			t.Fatalf("%s: bounds %s, want %s", name, data, test.want)
+		}
+		if test.bounds.MaxFee == nil && strings.Contains(string(data), `"max_fee"`) {
+			t.Fatalf("%s: an absent transfer ceiling is on the wire: %s", name, data)
+		}
 	}
 }

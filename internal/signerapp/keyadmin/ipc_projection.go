@@ -74,13 +74,11 @@ func HostProfile(keyType, fingerprint string, metadata *hostmeta.Metadata) *admi
 	if bounds := metadata.Bounds; bounds != nil {
 		profile.Bounds = &adminproto.PreparedHostBounds{
 			SpendEffects: append([]string{}, bounds.SpendEffects...),
+			MaxFee:       hostmeta.CloneMaxFee(bounds.MaxFee),
+			KeyregMaxFee: hostmeta.CloneMaxFee(bounds.KeyregMaxFee),
 			Layer3Policy: bounds.Layer3Policy,
 
 			RecipientsParameter: lsigprovider.RecipientListParameter(keyType, fingerprint, metadata),
-		}
-		// Valid metadata always has a ceiling; without one this shows 0.
-		if bounds.MaxFee != nil {
-			profile.Bounds.MaxFee = *bounds.MaxFee
 		}
 	}
 	if metadata.Cosigner != nil {

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ import (
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
 
-// boundsRequest is the plain host request for a bounded2 shape.
+// boundsRequest is the plain host request for a bounded shape.
 func boundsRequest(shape plainhost.Shape, recipients []string, cosignerKey []byte, rekeyTo []string) map[string]string {
 	spend := make([]string, len(shape.Spend))
 	for i, effect := range shape.Spend {
@@ -65,17 +66,25 @@ func boundsRequest(shape plainhost.Shape, recipients []string, cosignerKey []byt
 	return params
 }
 
-// newBoundsAccount generates a bounded2 account on the plain host's base as the
+// newBoundsAccount generates a bounded account on the plain host's base as the
 // signer does, with a Falcon-1024 or Ed25519 spending key to match and a
 // cosigner of the shape's type, Falcon-1024 when it names none. A shape with a
 // rekey-to list (only these, plus cosigned) lists rekeyTo; key generation
 // commits to the list's root.
 func newBoundsAccount(t *testing.T, provider *plainhost.Provider, shape plainhost.Shape, recipients []string, rekeyTo []string) corridorExecutionAccount {
 	t.Helper()
+	return newBoundsAccountWith(t, provider, shape, recipients, rekeyTo, nil)
+}
+
+// newBoundsAccountWith is newBoundsAccount with more creation parameters, such
+// as fee ceilings.
+func newBoundsAccountWith(t *testing.T, provider *plainhost.Provider, shape plainhost.Shape, recipients []string, rekeyTo []string, extra map[string]string) corridorExecutionAccount {
+	t.Helper()
 	spendingPublic, spendingPrivate, edKey := newSpendingKey(t, provider.KeyType())
 	cosignerKeyType := cmp.Or(shape.Cosigner, witness.Falcon1024V1)
 	cosignerPublic, cosignerPrivate := newTestCosignerKey(t, cosignerKeyType)
 	params := boundsRequest(shape, recipients, cosignerPublic, rekeyTo)
+	maps.Copy(params, extra)
 	instance, err := provider.ResolveInstance(params)
 	if err != nil {
 		t.Fatalf("resolve instance: %v", err)
@@ -92,8 +101,8 @@ func newBoundsAccount(t *testing.T, provider *plainhost.Provider, shape plainhos
 	if err != nil {
 		t.Fatalf("build metadata: %v", err)
 	}
-	if metadata == nil || metadata.Contract != hostmeta.BoundedContract {
-		t.Fatalf("%s metadata = %+v, want the bounded contract", shape.Descriptor(), metadata)
+	if metadata == nil || metadata.Contract != shape.Contract() {
+		t.Fatalf("%s metadata = %+v, want contract %s", shape.Descriptor(), metadata, shape.Contract())
 	}
 	account := corridorExecutionAccount{
 		address:            derived.Address.String(),
@@ -211,17 +220,18 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 	}
 	var cases []shapeCase
 	falconProvider := plainHostProvider(t, network, plainFalconKeyType)
+	// bounded3 runs in bounded_keyreg_test.go.
 	for _, shape := range plainhost.Shapes() {
 		// An Ed25519 cosigner's check is the same whatever the transfer kinds,
 		// so each of its rekey settings runs once per policy, with them all.
-		if shape.Cosigner == witness.Ed25519V1 && len(shape.Spend) != 3 {
+		if shape.Contract() != hostmeta.Bounded2Contract || shape.Cosigner == witness.Ed25519V1 && len(shape.Spend) != 3 {
 			continue
 		}
 		cases = append(cases, shapeCase{falconProvider, shape})
 	}
 	edProvider := plainHostProvider(t, network, plainEd25519KeyType)
 	for _, shape := range plainhost.Shapes() {
-		if shape.Encoding == boundary.EncodingInline && len(shape.Spend) == 3 {
+		if shape.Contract() == hostmeta.Bounded2Contract && shape.Encoding == boundary.EncodingInline && len(shape.Spend) == 3 {
 			cases = append(cases, shapeCase{edProvider, shape})
 		}
 	}
@@ -552,7 +562,7 @@ type boundsFamily struct {
 func boundsFamilies() []boundsFamily {
 	var families []boundsFamily
 	for _, shape := range plainhost.Shapes() {
-		if len(shape.Spend) != 3 {
+		if shape.Contract() != hostmeta.Bounded2Contract || len(shape.Spend) != 3 {
 			continue
 		}
 		recipients := 0
@@ -568,8 +578,8 @@ func boundsFamilies() []boundsFamily {
 }
 
 // BuildHostMetadata runs the generation backstop, so each account
-// here, every Falcon-1024 plain host shape, passed the production solver at its
-// list size. The simulation then shows the declared opcode ceilings hold on the
+// here, every Falcon-1024 plain host shape generated today (all but a cosigned
+// bounded3 one), passed the production solver at its list size. The simulation then shows the declared opcode ceilings hold on the
 // costliest path.
 func TestBoundedGeneralResourceMatrix(t *testing.T) {
 	network, err := harness.NewTestnetConfig()
@@ -601,9 +611,17 @@ func TestBoundedGeneralResourceMatrix(t *testing.T) {
 	// list shows generation still fits.
 	fullRekeyTo := addresses(rekeylist.MaxEntries)
 	for _, shape := range plainhost.Shapes() {
+		bounded3 := shape.Contract() == hostmeta.Bounded3Contract
+		if bounded3 && shape.Cosigner != "" {
+			continue // a cosigned bounded3 account isn't generated yet
+		}
 		account := newBoundsAccount(t, provider, shape, longest[shape.Encoding], fullRekeyTo)
-		if account.metadata.FeeCeiling() == nil || *account.metadata.FeeCeiling() != boundary.DefaultMaxFee {
-			t.Fatalf("%s MaxFee = %v", shape.Descriptor(), account.metadata.FeeCeiling())
+		// bounded2 takes the default transfer ceiling, and bounded3 none.
+		if fee := account.metadata.FeeCeilingFor(types.PaymentTx); bounded3 != (fee == nil) || fee != nil && *fee != boundary.DefaultMaxFee {
+			t.Fatalf("%s MaxFee = %v", shape.Descriptor(), fee)
+		}
+		if bounded3 && account.metadata.FeeCeilingFor(types.KeyRegistrationTx) != nil {
+			t.Fatalf("%s has a keyreg ceiling by default", shape.Descriptor())
 		}
 		t.Logf("%s: %d program bytes", shape.Descriptor(), len(account.bytecode))
 	}
@@ -919,10 +937,10 @@ func TestBoundsFeeCeilingThroughSigner(t *testing.T) {
 			if key.Address != account {
 				continue
 			}
-			if key.Host == nil || key.Host.Bounds == nil {
+			if key.Host == nil || key.Host.Bounds == nil || key.Host.Bounds.MaxFee == nil {
 				t.Fatalf("inventory for %s has no fee ceiling: %#v", account, key.Host)
 			}
-			return key.Host.Bounds.MaxFee
+			return *key.Host.Bounds.MaxFee
 		}
 		t.Fatalf("inventory has no %s", account)
 		return 0
