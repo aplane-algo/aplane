@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | recover [restored] | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off | model [<name> [--any]]"
+const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | recover [restored] | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off | model [<name> [--any] | --find <text>]"
 
 // execute runs a zs command. The host runs a provider's commands only for a
 // person at the prompt, never for a model or a script.
@@ -45,7 +45,9 @@ func (s *server) execute(params executeParams) executeResult {
 	case len(args) == 2 && args[0] == "tee":
 		return s.proposeSettings(params, teeEdit(args[1]))
 	case len(args) == 1 && args[0] == "model":
-		return s.listModels()
+		return s.listModels("")
+	case len(args) == 3 && args[0] == "model" && args[1] == "--find":
+		return s.listModels(args[2])
 	case len(args) == 2 && args[0] == "model":
 		return s.setModel(params, args[1], false)
 	case len(args) == 3 && args[0] == "model" && args[2] == "--any":
@@ -90,7 +92,7 @@ func (p *pluginState) statusText(view payerView) string {
 		"Routing:     relay required, TEE attestation " + tee,
 		fmt.Sprintf("Spend caps:  %s USDC per ask, %s USDC per UTC day", formatUSDC(s.PerAskLimit), formatUSDC(s.DailyLimit)),
 		fmt.Sprintf("Settings:    revision %d", s.Revision),
-		p.ledgerText(),
+		p.ledgerText(view.closed()),
 		view.text(),
 	}, "\n")
 }
@@ -98,9 +100,12 @@ func (p *pluginState) statusText(view payerView) string {
 // text renders a read of the payer, saying which parts are unknown.
 func (v payerView) text() string {
 	lines := []string{}
-	if v.AccountErr != nil {
+	switch {
+	case v.AccountErr != nil:
 		lines = append(lines, "ALGO:        unknown: "+v.AccountErr.Error(), "USDC:        unknown")
-	} else {
+	case v.closed():
+		lines = append(lines, "Account:     closed, as zs withdraw all leaves it, or never funded: it holds nothing")
+	default:
 		lines = append(lines, fmt.Sprintf("ALGO:        %s, %s of it held as minimum balance",
 			formatMicro(v.Account.MicroAlgos, 1), formatMicro(max(v.Account.MinBalance, baseMinBalance), 1)))
 		switch {
@@ -133,11 +138,16 @@ func (v payerView) text() string {
 }
 
 // ledgerText is what the spend ledger counts against today's cap, and
-// whether it admits spending.
-func (p *pluginState) ledgerText() string {
+// whether it admits spending. A closed payer's tickets can no longer
+// settle: the ledger keeps them until their rounds pass.
+func (p *pluginState) ledgerText(closed bool) string {
 	sum := p.spend.summary()
 	text := fmt.Sprintf("Today:       %s USDC counted against the daily cap", formatUSDC(sum.DayUsed))
 	switch {
+	case closed && sum.Unresolved == 1:
+		text += ", 1 ticket kept in the ledger until its rounds pass"
+	case closed && sum.Unresolved > 1:
+		text += fmt.Sprintf(", %d tickets kept in the ledger until their rounds pass", sum.Unresolved)
 	case sum.Unresolved == 1:
 		text += ", 1 ticket at its ceiling until settled"
 	case sum.Unresolved > 1:

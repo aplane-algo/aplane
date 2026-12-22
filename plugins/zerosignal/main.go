@@ -71,8 +71,8 @@ type server struct {
 	// before its first paid admission.
 	slotsChecked bool
 	// balance is the payer's balance as providerStatus last read it, on the
-	// serving goroutine; balanceStale says a paid turn ended since, so the
-	// next status reads it again.
+	// serving goroutine; balanceStale says a turn ended since, which may
+	// have moved the payer's USDC, so the next status reads it again.
 	balance      readBalance
 	balanceStale atomic.Bool
 	// turns counts turn goroutines until each has written its answer.
@@ -302,12 +302,10 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 // goes out, and the turn ends, under the lock a cancel and the next round
 // take: a cancel finds the turn running until its answer is written, so it
 // never answers already_finished ahead of it, and the host's next round
-// never finds it still running. A paid turn has the next status read the
-// payer's balance again.
+// never finds it still running. The next status reads the payer's balance
+// again.
 func (s *server) answerTurn(id json.RawMessage, turn *runningTurn, result completeResult) {
-	if paid(result) {
-		s.balanceStale.Store(true)
-	}
+	s.balanceStale.Store(true)
 	s.mu.Lock()
 	_ = s.write(&response{JSONRPC: jsonrpcVersion, ID: id, Result: result})
 	s.running = nil

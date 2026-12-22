@@ -27,7 +27,9 @@ on` a plugin older than the nodes' release finds no attested node. Check it with
   checking its genesis hash, the payer's ALGO and USDC, its ticket pool,
   and how much ALGO it lacks for one ticket slot. A part that could not be
   read shows as unknown, never as zero. Frozen USDC is shown as frozen:
-  none of it can be spent on asks.
+  none of it can be spent on asks. A payer `zs withdraw all` closed, or
+  never funded, shows its account as closed, and its tickets as kept in
+  the ledger until their rounds pass.
 
 One ticket slot needs, in the payer's account, the minimum balance with
 the USDC and escrow opt-ins (0.471 ALGO), and a fee reserve of 0.1 ALGO;
@@ -71,16 +73,22 @@ fees can spend no more.
   six decimals; the per-ask cap may not exceed the daily one.
 - `zs tee on|off`: require TEE attestation for each turn, or not. A new
   payer starts with it off.
-- `zs model`: the models the nodes serve now, from the SDK's node discovery
-  (the client opens for it, as for a turn, unless a turn runs), each with
-  how many non-staging nodes serve it and the context window and largest
-  output the nodes declare, if they do, the one set marked. Operators name
-  the models, so a name no setting takes is shown quoted, its unprintable
-  characters escaped.
+- `zs model [--find <text>]`: the models the nodes serve now that answer
+  in text, from the SDK's node discovery (the client opens for it, as for
+  a turn, unless a turn runs), each with how many non-staging nodes serve
+  it and the context window and largest output the nodes declare, if they
+  do, the one set marked. A model answers in text when its declared
+  outputs include text or it declares none, the SDK's own rule; one whose
+  outputs are undeclared is marked so, and those that answer only in other
+  forms, such as images, are counted, not listed. At most 30 are listed,
+  with how many more there are; `--find` lists those whose names contain
+  the text, in any case. Operators name the models, so a name no setting
+  takes is shown quoted, its unprintable characters escaped.
 - `zs model <name> [--any]`: use another model, a settings change like
-  `zs cap`. It takes only a model a node serves now, unless `--any` is
-  given for one that is offline for the moment; the confirmation says how
-  many nodes serve it, or that none does.
+  `zs cap`. A name no setting takes is refused first. It takes only a
+  model a node serves now that answers in text, unless `--any` is given
+  for one that is offline for the moment; the confirmation says how many
+  nodes serve it, or that none does.
 
 The host runs a provider's commands only for a person at the prompt. A
 settings command answers with a `confirm`: the status the change would
@@ -173,21 +181,24 @@ hold or a block refuses a turn before anything is read.
 
 ## Provider status
 
-The host asks for `providerStatus` before each ask or chat turn. Besides
-the settings, it reports `spent_today`, what the spend ledger counts
-against today's cap, and `balance`, the payer's USDC (0 when frozen or not
-opted in). The balance is read from mainnet through the SDK's default algod
+The host asks for `providerStatus` before each ask or chat turn, and for
+`apdeploy chat`'s `/balance`. Besides the settings, it reports `balance`,
+the payer's USDC (0 when frozen or not opted in), which the host only
+shows. The balance is read from mainnet through the SDK's default algod
 endpoint, bounded to 5 seconds, once a minute at most and again after any
-turn that reserved or was charged something; a read that fails leaves it
-out. So a status costs no network read when the last one is recent.
+turn; a read that fails leaves it out, and the host shows it as unknown. So
+a status costs no network read when the last one is recent. The status
+reports nothing of what asks spent: the spend caps bound it, and
+`zs status` shows the ledger.
 
-A pending turn's billing carries `total_debit`, the debit the payer's
-settle at the receipt takes once it lands (the charge plus the protocol
-fee at the rates the ticket's box fixed), whenever the box was read before
-the settle. Until the settle is seen to land the ledger keeps the ticket
-at its ceiling: on chain only the ceiling bounds the debit until then, as
-the operator's own claim can lapse into payment and a frozen ticket goes
-to arbitration.
+A turn's billing says only that it was paid in USDC, its receipt verified,
+and whether its settle was seen to land (`confirmed`) or not yet
+(`pending`); a failure carries none. Until the settle is seen to land the
+ledger keeps the ticket at its ceiling: on chain only the ceiling bounds
+the debit until then, as the operator's own claim can lapse into payment
+and a frozen ticket goes to arbitration. Once it lands, the ledger lowers
+the ticket to the charge plus the protocol fee at the rates the ticket's
+box fixed.
 
 ## Model turns
 

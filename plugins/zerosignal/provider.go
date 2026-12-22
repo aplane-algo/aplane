@@ -11,7 +11,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/TxnLab/zerosignal/go/algod"
@@ -138,7 +137,6 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 		o.record(event)
 		p.readSnapshot(ctx, o, event)
 	}
-	reserved := guard.turnReserved(params.AskID, params.Round)
 	cancelled := ctx.Err() != nil
 	if failure := o.receiptFailure(); failure != nil {
 		// A stream that failed says why no receipt verified, unless the
@@ -146,7 +144,6 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 		if o.err != nil && failure.Kind != failureRecoveryRequired {
 			failure = streamFailure(o.err, cancelled)
 		}
-		failure.Billing = o.billing(reserved, 0)
 		return completeResult{Failure: failure}
 	}
 	// A verified receipt is paid for whatever its content and however the
@@ -164,28 +161,18 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 		// Cancelled before the settle was seen: what it came to is unknown,
 		// and the SDK still holds it.
 		return completeResult{Failure: &providerFailure{Kind: failureCancelled, Code: "settle_unseen",
-			Message: "the turn was cancelled before its settle was seen", Billing: o.billing(reserved, 0)}}
+			Message: "the turn was cancelled before its settle was seen"}}
 	}
 	if failure := settleFailure(settlement, err); failure != nil {
-		failure.Billing = o.billing(reserved, settlement.NetworkFees)
 		return completeResult{Failure: failure}
 	}
-	billing := o.billing(reserved, settlement.NetworkFees)
-	billing.Settlement = settlementPending
-	// The debit the payer's settle at the receipt takes once it lands; until
-	// it does the ticket may still cost up to its ceiling, which the
-	// pending settlement says.
-	if o.snapshot != nil && o.receipt != nil {
-		if debit, err := settledDebit(o.receipt.Receipt.AmountCharged, o.snapshot.FeeBps, o.snapshot.DiscountBps); err == nil {
-			billing.TotalDebit = strconv.FormatUint(debit, 10)
-		}
-	}
-	if debit, ok := p.confirmSettle(ctx, o, settlement.TxID); ok {
+	// The ledger keeps the ticket at its ceiling until its settle is seen
+	// to land.
+	billing := &providerBilling{Asset: payerAsset, Decimals: payerDecimals, Receipt: receiptVerified, Settlement: settlementPending}
+	if p.confirmSettle(ctx, o, settlement.TxID) {
 		billing.Settlement = settlementConfirmed
-		billing.TotalDebit = strconv.FormatUint(debit, 10)
 	}
 	if rejected != nil {
-		rejected.Billing = billing
 		return completeResult{Failure: rejected}
 	}
 	return completeResult{Response: resp, Billing: billing}
@@ -245,12 +232,12 @@ func (p *provider) readSnapshot(ctx context.Context, o *turnOutcome, event zs.Ev
 // lands. Before expiry nothing else deletes the box but the escrow admin
 // resolving a frozen ticket, so a box ever seen frozen proves nothing.
 // Anything less certain leaves the ticket at its ceiling.
-func (p *provider) confirmSettle(ctx context.Context, o *turnOutcome, txID string) (uint64, bool) {
+func (p *provider) confirmSettle(ctx context.Context, o *turnOutcome, txID string) bool {
 	raw, err := base64.StdEncoding.DecodeString(o.ticketID)
 	snapshot := o.snapshot
 	if err != nil || snapshot == nil || o.settled == nil || !o.settled.Atomic || o.settled.TicketID != o.ticketID ||
 		snapshot.ExpiresAt > math.MaxInt64 {
-		return 0, false
+		return false
 	}
 	// The box must be seen gone by a read that ends before the expiry its
 	// box recorded, allowing for this clock's skew from the chain's.
@@ -260,18 +247,17 @@ func (p *provider) confirmSettle(ctx context.Context, o *turnOutcome, txID strin
 		record, err := p.chain.ReadTicketBox(ctx, raw)
 		switch {
 		case p.now().After(before):
-			return 0, false
+			return false
 		case err == nil && record == nil:
-			debit, err := p.state.spend.resolveSettled(o.ticketID, snapshot.FeeBps, snapshot.DiscountBps, "settle "+txID)
-			return debit, err == nil
+			return p.state.spend.resolveSettled(o.ticketID, snapshot.FeeBps, snapshot.DiscountBps, "settle "+txID) == nil
 		case err == nil && record.Status == escrow.StatusFrozen:
-			return 0, false
+			return false
 		case p.now().After(deadline):
-			return 0, false
+			return false
 		}
 		select {
 		case <-ctx.Done():
-			return 0, false
+			return false
 		case <-time.After(p.poll):
 		}
 	}

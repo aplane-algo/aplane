@@ -187,7 +187,6 @@ type providerPayer struct {
 	StatusCommand  string `json:"status_command"`
 	RecoverCommand string `json:"recover_command"`
 	Balance        string `json:"balance,omitempty"`
-	SpentToday     string `json:"spent_today,omitempty"`
 }
 
 type completeParams struct {
@@ -205,10 +204,9 @@ type completeResult struct {
 }
 
 type providerFailure struct {
-	Kind    string           `json:"kind"`
-	Code    string           `json:"code,omitempty"`
-	Message string           `json:"message"`
-	Billing *providerBilling `json:"billing,omitempty"`
+	Kind    string `json:"kind"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
 }
 
 // The failure kinds the host knows.
@@ -283,20 +281,10 @@ type chatUsage struct {
 }
 
 type providerBilling struct {
-	Asset          string          `json:"asset"`
-	Decimals       uint64          `json:"decimals"`
-	Reserved       string          `json:"reserved,omitempty"`
-	OperatorCharge string          `json:"operator_charge,omitempty"`
-	TotalDebit     string          `json:"total_debit,omitempty"`
-	Receipt        string          `json:"receipt,omitempty"`
-	Settlement     string          `json:"settlement,omitempty"`
-	NetworkFee     *providerAmount `json:"network_fee,omitempty"`
-}
-
-type providerAmount struct {
-	Asset    string `json:"asset"`
-	Decimals uint64 `json:"decimals"`
-	Amount   string `json:"amount"`
+	Asset      string `json:"asset"`
+	Decimals   uint64 `json:"decimals"`
+	Receipt    string `json:"receipt,omitempty"`
+	Settlement string `json:"settlement,omitempty"`
 }
 
 type cancelCompleteParams struct {

@@ -25,7 +25,9 @@ type fakeChat struct {
 	agreed  *apdeployapp.ChatConsent
 	turn    *apdeployapp.ChatTurn
 	err     error
-	spend   apdeployapp.ChatSpend
+	// payer and payerErr are what the provider's status gives.
+	payer    *jsonrpc.ProviderPayer
+	payerErr error
 }
 
 func (f *fakeChat) Consent(context.Context) (*apdeployapp.ChatConsent, error) { return f.consent, nil }
@@ -33,8 +35,8 @@ func (f *fakeChat) Agree(consent *apdeployapp.ChatConsent)                    { 
 func (f *fakeChat) Send(context.Context, string, func(modelask.Event)) (*apdeployapp.ChatTurn, error) {
 	return f.turn, f.err
 }
-func (f *fakeChat) Spend() apdeployapp.ChatSpend { return f.spend }
-func (f *fakeChat) ContextUsed() int             { return 12 }
+func (f *fakeChat) Payer(context.Context) (*jsonrpc.ProviderPayer, error) { return f.payer, f.payerErr }
+func (f *fakeChat) ContextUsed() int                                      { return 12 }
 func (f *fakeChat) DeploymentStatus(context.Context, string) (apdeployapp.DeploymentStatus, error) {
 	return apdeployapp.DeploymentStatus{}, errors.New("no deployment.yaml")
 }
@@ -50,7 +52,6 @@ func testConsent(payer *jsonrpc.ProviderPayer, tee bool) *apdeployapp.ChatConsen
 			{Node: "finance-signer", Code: apdeployapp.NodeOK, NodeRole: "signer" + hostileText, AgentChanges: "review"},
 			{Node: "finance-cosigner", Code: apdeployapp.NodeUnavailable},
 		},
-		Cap: 1_000_000,
 	}
 }
 
@@ -66,12 +67,12 @@ func requireNoControl(t *testing.T, what, text string) {
 	}
 }
 
-// A metered provider's consent shows its payer, its limits and the cap,
-// and warns once that other providers were passed over; everything a node
+// A metered provider's consent shows its payer, its limits and its
+// balance, and warns once that other providers were passed over; everything a node
 // or the provider wrote is escaped.
 func TestChatConsentShowsWhatThePersonAgreesTo(t *testing.T) {
 	payer := testPayer()
-	payer.Balance, payer.SpentToday = "2500000", "120000"
+	payer.Balance = "2500000"
 	chat := &fakeChat{consent: testConsent(payer, false)}
 	session := newChatSession(chat, "model-a", []string{"model-b"})
 	consent, err := session.Consent(t.Context())
@@ -82,12 +83,12 @@ func TestChatConsentShowsWhatThePersonAgreesTo(t *testing.T) {
 		"Several model provider plugins are enabled: using model-a, the first in plugins.yaml, and not model-b.",
 		"model provider model-a",
 		"payer      PAYER on mainnet, which the provider lets spend 0.5 USDC a turn and 5 USDC a day\n" +
-			"             which holds 2.5 USDC, and today's asks count 0.12 USDC of its daily limit\n",
-		"this chat  ends once its turns cost 1 USDC",
+			"  balance    2.5 USDC, as the provider last read it\n",
+		"/balance shows what the payer holds",
 		"finance-signer  signer",
 		"finance-cosigner  unavailable",
 		"does not require TEE attestation",
-		"The provider's command zs status, in apshell",
+		"the provider's command zs status, in\napshell, shows more",
 	} {
 		if !strings.Contains(consent.Text, want) {
 			t.Errorf("the consent lacks %q:\n%s", want, consent.Text)
@@ -109,77 +110,48 @@ func TestChatConsentShowsWhatThePersonAgreesTo(t *testing.T) {
 	requireNoControl(t, "the header", left+right)
 }
 
-// A provider without a payer shows no spend: the consent says so, the
-// status line has none, and the consent says nothing of payments.
-func TestChatWithoutAPayerShowsNoSpend(t *testing.T) {
-	chat := &fakeChat{consent: testConsent(nil, true), turn: &apdeployapp.ChatTurn{Result: &modelask.Result{End: modelask.Answered}}}
+// /balance reads the provider's status and shows the payer's balance as
+// the provider last read it, or that it is unknown, or that there is no
+// payer; the status line shows no money, and the consent without a payer
+// names none.
+func TestChatShowsTheBalanceOnDemand(t *testing.T) {
+	payer := testPayer()
+	payer.Balance = "2500000"
+	chat := &fakeChat{consent: testConsent(testPayer(), true), turn: &apdeployapp.ChatTurn{Result: &modelask.Result{End: modelask.Answered}}, payer: payer}
 	session := newChatSession(chat, "model-a", nil)
-	consent, err := session.Consent(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(consent.Text, "payer      none named, so this chat counts no spend") ||
-		strings.Contains(consent.Text, "ends once") || strings.Contains(consent.Text, "TEE attestation, so") || strings.Contains(consent.Text, "pay") && !strings.Contains(consent.Text, "payer      none") {
+	consent, _ := session.Consent(t.Context())
+	if !strings.Contains(consent.Text, "  balance    unknown: the provider could not read it\n") {
 		t.Fatalf("the consent:\n%s", consent.Text)
 	}
 	consent.Agree()
 	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := session.StatusLine(5); got != "context 12%" {
+	if got := session.StatusLine(); got != "context 12%" {
 		t.Fatalf("StatusLine() = %q, want the context alone", got)
 	}
-	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "names no payer") {
-		t.Fatalf("/cost = %q", got)
+	balance := session.Commands()[1]
+	if got := balance.Run(t.Context(), ""); balance.Name != "/balance" ||
+		got != "The payer PAYER on mainnet: balance 2.5 USDC, as the provider last read it. The provider lets it spend 0.5 USDC a turn and 5 USDC a day." {
+		t.Fatalf("%s = %q", balance.Name, got)
+	}
+	payer.Balance = "-1"
+	if got := balance.Run(t.Context(), ""); !strings.Contains(got, "balance unknown: the provider could not read it.") {
+		t.Fatalf("/balance with a balance not read = %q", got)
+	}
+	chat.payerErr = errors.New("plugin exited")
+	if got := balance.Run(t.Context(), ""); got != "The provider's status could not be read: plugin exited" {
+		t.Fatalf("/balance when the status fails = %q", got)
 	}
 
-	chat = &fakeChat{consent: testConsent(testPayer(), true), turn: chat.turn, spend: apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000, Charged: 250000}, Cap: 1_000_000}}
+	chat = &fakeChat{consent: testConsent(nil, true)}
 	session = newChatSession(chat, "model-a", nil)
 	consent, _ = session.Consent(t.Context())
-	consent.Agree()
-	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
-		t.Fatal(err)
+	if !strings.Contains(consent.Text, "payer      none named\n") || strings.Contains(consent.Text, "balance") {
+		t.Fatalf("the consent without a payer:\n%s", consent.Text)
 	}
-	if got := session.StatusLine(1500); got != "turn 0.0015 · session 0.25 / 1 USDC · context 12%" {
-		t.Fatalf("StatusLine() = %q", got)
-	}
-
-	// A turn not yet settled counts its reserve, and the status line and
-	// /cost say what its receipt charged beside it.
-	chat.spend.Spend = modelask.Spend{Amount: 229000, Charged: 57500, Unsettled: true}
-	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := session.StatusLine(229000); got != "turn 0.229 · session 0.229 / 1 USDC (0.0575 charged, the rest reserved until settled) · context 12%" {
-		t.Fatalf("StatusLine() = %q", got)
-	}
-	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "This chat counts 0.229 USDC against its cap of 1 USDC. Its turns' receipts charged 0.0575 USDC; the other 0.1715 USDC is still reserved") {
-		t.Fatalf("/cost = %q", got)
-	}
-
-	// A turn that failed before its cost was known makes the spend an
-	// estimate, which the status line and /cost say.
-	chat.spend.Spend = modelask.Spend{Amount: 500000, Unsettled: true, Estimated: true}
-	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := session.StatusLine(500000); got != "turn 0.5 · session 0.5 / 1 USDC (an estimate: /cost says why) · context 12%" {
-		t.Fatalf("StatusLine() = %q", got)
-	}
-	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "counted at the payer's per-ask limit, so this is an estimate") {
-		t.Fatalf("/cost = %q", got)
-	}
-
-	// What the payer holds and has spent today, once the provider says.
-	chat.spend = apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000, Charged: 250000}, Cap: 1_000_000, Balance: "2500000", SpentToday: "120000"}
-	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := session.StatusLine(0); got != "turn 0 · session 0.25 / 1 USDC · payer held 2.5 at the last read · context 12%" {
-		t.Fatalf("StatusLine() = %q", got)
-	}
-	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "It holds 2.5 USDC, and today's asks count 0.12 USDC of its daily limit, as the provider last said.") {
-		t.Fatalf("/cost = %q", got)
+	if got := session.Commands()[1].Run(t.Context(), ""); got != "The provider names no payer." {
+		t.Fatalf("/balance without a payer = %q", got)
 	}
 }
 
@@ -195,21 +167,19 @@ func TestChatTurnsAsTheyAreShown(t *testing.T) {
 	chat.turn = &apdeployapp.ChatTurn{
 		Result:       &modelask.Result{End: modelask.ProviderFailed, Failure: &jsonrpc.ProviderFailure{Kind: "busy", Message: hostileText}},
 		ScopeChanged: &apdeployapp.ChatScopeChangedError{},
-		Ended:        apdeployapp.ErrChatSpent,
+		Ended:        apdeployapp.ErrChatTooLarge,
 	}
 	turn, err := session.Send(t.Context(), "Hi", nil)
-	if err != nil || len(turn.Notices) != 2 || !strings.HasPrefix(turn.Notices[0], "model-a failed (busy)") || !strings.Contains(turn.Ended, "spent its cap") {
+	if err != nil || len(turn.Notices) != 2 || !strings.HasPrefix(turn.Notices[0], "model-a failed (busy)") || !strings.Contains(turn.Ended, "too large to send") {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
 	requireNoControl(t, "the notices", strings.Join(turn.Notices, "\n"))
 
-	// A failure whose billing could not be counted is still the failure;
-	// a message the model never answered is said to be dropped.
+	// A message the model never answered is said to be dropped.
 	chat.turn = &apdeployapp.ChatTurn{Dropped: true, Result: &modelask.Result{End: modelask.ProviderFailed,
-		Failure:    &jsonrpc.ProviderFailure{Kind: "recovery_required", Message: "settle failed"},
-		BillingErr: errors.New("the turn was billed in ALGO, not the payer's USDC")}}
+		Failure: &jsonrpc.ProviderFailure{Kind: "recovery_required", Message: "settle failed"}}}
 	turn, err = session.Send(t.Context(), "Hi", nil)
-	if err != nil || len(turn.Notices) != 2 || !strings.HasPrefix(turn.Notices[0], "model-a failed (recovery_required): settle failed Its billing could not be counted: the turn was billed in ALGO") ||
+	if err != nil || len(turn.Notices) != 2 || turn.Notices[0] != "model-a failed (recovery_required): settle failed" ||
 		!strings.Contains(turn.Notices[1], "keeps nothing of it") || turn.Ended != "" {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
@@ -266,14 +236,9 @@ func TestChatCallsAsTheyAreShown(t *testing.T) {
 	if refused.Outcome != "arguments refused" || !strings.Contains(refused.Detail, "its arguments do not match") {
 		t.Fatalf("a refused call = %+v", refused)
 	}
-	over := session.Call(modelask.CallStarted{ID: "5", Name: "node_status", OverBudget: true},
-		&modelask.CallFinished{ID: "5", Name: "node_status", Result: toolResult(t, "the turn's 48 tool calls are spent", true)})
-	if over.Outcome != "not run: the turn's calls are spent" {
-		t.Fatalf("a call over the budget = %+v", over)
-	}
 }
 
-// Saving and the spend still work once the session has ended; nothing
+// Saving and the balance still work once the session has ended; nothing
 // else does.
 func TestChatSavesAfterItEnds(t *testing.T) {
 	var after []string
@@ -282,7 +247,7 @@ func TestChatSavesAfterItEnds(t *testing.T) {
 			after = append(after, command.Name)
 		}
 	}
-	if !slices.Equal(after, []string{"/cost", "/save"}) {
+	if !slices.Equal(after, []string{"/balance", "/save"}) {
 		t.Fatalf("commands after the end = %q", after)
 	}
 }

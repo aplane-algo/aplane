@@ -135,8 +135,10 @@ func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) s
 		asset := termsafe.Line(p.Asset)
 		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s an ask and %s %s a day\n",
 			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
-		if funds := modelask.PayerFundsText(p); funds != "" {
-			payer += "           which " + funds + "\n"
+		if balance, ok := modelask.BalanceText(p); ok {
+			payer += "           which holds " + balance + ", as the provider last read it\n"
+		} else {
+			payer += "           whose balance is unknown: the provider could not read it\n"
 		}
 		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on. `%s` shows what it has spent,\nand `%s` recovers unfinished payments.\n",
 			termsafe.Line(p.Network), termsafe.Line(p.StatusCommand), termsafe.Line(p.RecoverCommand))
@@ -191,9 +193,6 @@ func renderAskResult(w io.Writer, provider string, result *modelask.Result) erro
 		}
 	case modelask.ProviderFailed:
 		text = fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
-		if result.BillingErr != nil {
-			text += " Its billing could not be counted: " + termsafe.Line(result.BillingErr.Error())
-		}
 	case modelask.ProviderError:
 		text = fmt.Sprintf("%s failed: %s", termsafe.Line(provider), termsafe.Line(result.Err.Error()))
 	case modelask.InvalidReply:

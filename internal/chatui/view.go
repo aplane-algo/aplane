@@ -63,7 +63,7 @@ func (w *window) header(width int) string {
 // session.
 func (w *window) statusLine(width int) string {
 	parts := []string{w.activity}
-	if status := w.session.StatusLine(w.turnCost); status != "" && w.state != windowConsent {
+	if status := w.session.StatusLine(); status != "" && w.state != windowConsent {
 		parts = append(parts, status)
 	}
 	if w.transcriptKeys {

@@ -4,18 +4,12 @@
 package modelask
 
 // Event is what an ask tells its host's Observe as it goes: RoundStarted,
-// Charged, Said, CutOff, CallStarted or CallFinished.
+// Said, CutOff, TooManyCalls, CallStarted or CallFinished.
 type Event interface{ event() }
 
 // RoundStarted is a model turn asked for: the model is thinking.
 type RoundStarted struct {
 	Round int
-}
-
-// Charged is what the model turn of Round cost.
-type Charged struct {
-	Round  int
-	Charge Charge
 }
 
 // Said is the model's text: its answer, or what it said beside its calls.
@@ -32,16 +26,21 @@ type CutOff struct {
 	Calls int
 }
 
+// TooManyCalls is a reply of Round's that asked for Calls tool calls when
+// the ask had Left: it is not kept and none of its calls runs, and the
+// host tells the model to make fewer.
+type TooManyCalls struct {
+	Round, Calls, Left int
+}
+
 // CallStarted is a validated call about to run, or one about to be
 // answered with an error, running nothing: Unknown, for a tool the ask
-// does not offer, Refused, why its tool's schema refuses its arguments, or
-// OverBudget, past the calls the ask has left.
+// does not offer, or Refused, why its tool's schema refuses its arguments.
 type CallStarted struct {
-	ID, Name   string
-	Args       map[string]any
-	Unknown    bool
-	Refused    error
-	OverBudget bool
+	ID, Name string
+	Args     map[string]any
+	Unknown  bool
+	Refused  error
 }
 
 // CallFinished is a call's result as the tool returned it, and the error
@@ -53,8 +52,8 @@ type CallFinished struct {
 }
 
 func (RoundStarted) event() {}
-func (Charged) event()      {}
 func (Said) event()         {}
 func (CutOff) event()       {}
+func (TooManyCalls) event() {}
 func (CallStarted) event()  {}
 func (CallFinished) event() {}

@@ -198,18 +198,22 @@ func TestAskKeepsNoRefusedReply(t *testing.T) {
 	}
 }
 
-// A turn that ends before the model replied keeps nothing of it, the
-// person's message included, so a request they cancelled is never acted
-// on later; the conversation before it is kept as it was.
+// A turn that ends before the model added anything the host kept keeps
+// nothing of it, the person's message and the host's notes included, so a
+// request that was not carried out is never acted on later; the
+// conversation before it is kept as it was.
 func TestAskDropsTheMessageOfATurnTheModelNeverAnswered(t *testing.T) {
 	earlier := []jsonrpc.ChatMessage{TextMessage("user", "Plan it."), TextMessage("assistant", "Here is the plan.")}
 	failure := &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureUnavailable, Message: "busy"}
 	for name, provider := range map[string]*scriptedProvider{
-		"a failure":      provide(t, reply(&jsonrpc.CompleteResult{Failure: failure})),
-		"a refusal":      provide(t, reply(callTools(toolCallOf("", "mcp_manual", `{}`)))),
-		"a cancel":       provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, context.Canceled }),
-		"a transport":    provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, errors.New("plugin exited") }),
-		"a paid refusal": meteredProvider(t, reply(answer("unbilled"))),
+		"a failure":                 provide(t, reply(&jsonrpc.CompleteResult{Failure: failure})),
+		"a refusal":                 provide(t, reply(callTools(toolCallOf("", "mcp_manual", `{}`)))),
+		"a cancel":                  provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, context.Canceled }),
+		"a transport":               provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, errors.New("plugin exited") }),
+		"a paid refusal":            meteredProvider(t, reply(answer("unbilled"))),
+		"a cut-off, then a failure": provide(t, reply(cutOffReply()), reply(&jsonrpc.CompleteResult{Failure: failure})),
+		"too many calls, then a cancel": provide(t, batchOf(1, 33),
+			func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, context.Canceled }),
 	} {
 		ask := testAsk(provider, &provider.status, &recordingTools{})
 		result, err := ask.Run(context.Background(), append(slices.Clip(earlier), TextMessage("user", "Apply it.")))
@@ -415,69 +419,75 @@ func TestAskSpendsItsCallBudgetThenAsksForTheAnswer(t *testing.T) {
 		}
 	}
 
-	// A batch larger than what is left runs what fits, in order, and
-	// answers the rest as over the budget: seven rounds of four and one of
-	// three leave one call for a batch of four.
-	batch := func(round, n int) func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
-		var calls []jsonrpc.ChatToolCall
-		for i := 0; i < n; i++ {
-			calls = append(calls, toolCallOf(fmt.Sprintf("r%d-%d", round, i), "mcp_manual", `{}`))
-		}
-		return reply(callTools(calls...))
+}
+
+// batchOf is a reply of round's that makes n calls.
+func batchOf(round, n int) func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+	var calls []jsonrpc.ChatToolCall
+	for i := 0; i < n; i++ {
+		calls = append(calls, toolCallOf(fmt.Sprintf("r%d-%d", round, i), "mcp_manual", `{}`))
 	}
-	replies = nil
+	return reply(callTools(calls...))
+}
+
+// A reply asking for more calls than the turn has left runs none of them
+// and is not kept: the host says how many were asked for and how many are
+// left, and the turn goes on. Seven rounds of four and one of three leave
+// one call: a batch of four is refused, and a batch of one then runs.
+func TestAskRefusesAReplyAskingForMoreCallsThanAreLeft(t *testing.T) {
+	var replies []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
 	for round := 1; round <= 7; round++ {
-		replies = append(replies, batch(round, 4))
+		replies = append(replies, batchOf(round, 4))
 	}
-	replies = append(replies, batch(8, 3), batch(9, 4), reply(answer("done")))
+	replies = append(replies, batchOf(8, 3), batchOf(9, 4), batchOf(10, 1), reply(answer("done")))
 	tools := &recordingTools{}
-	var overBudget []string
-	ask := testAsk(provide(t, replies...), &jsonrpc.ProviderStatus{Model: "test-model", SettingsRevision: "7"}, tools)
+	provider := provide(t, replies...)
+	var refused []TooManyCalls
+	ask := testAsk(provider, &provider.status, tools)
 	ask.Observe = func(event Event) {
-		if e, ok := event.(CallStarted); ok && e.OverBudget {
-			overBudget = append(overBudget, e.ID)
+		if e, ok := event.(TooManyCalls); ok {
+			refused = append(refused, e)
 		}
 	}
 	result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
 	if err != nil || result.End != Answered || result.Calls != 32 || len(tools.calls) != 32 {
 		t.Fatalf("result = %+v, %v, %d calls run, want an answer after 32", result, err, len(tools.calls))
 	}
-	if !slices.Equal(overBudget, []string{"r9-1", "r9-2", "r9-3"}) {
-		t.Fatalf("over the budget: %q, want the last three of the batch", overBudget)
+	if !slices.Equal(refused, []TooManyCalls{{Round: 9, Calls: 4, Left: 1}}) {
+		t.Fatalf("refused = %+v, want round 9's four calls with one left", refused)
+	}
+	sent := provider.requests[9].Request.Messages
+	placeholder, note := sent[len(sent)-2], sent[len(sent)-1]
+	if placeholder.Role != "assistant" || *placeholder.Content != tooManyCallsPlaceholder || len(placeholder.ToolCalls) != 0 ||
+		note.Role != "user" || !strings.Contains(*note.Content, "asked for 4 tool calls, but the turn has 1 left") {
+		t.Fatalf("round 10 was sent %q, want the host's placeholder and note last", historyText(sent[len(sent)-2:]))
 	}
 	for _, message := range result.History {
-		if message.Role == "tool" && slices.Contains(overBudget, message.ToolCallID) &&
-			!strings.Contains(*message.Content, "the turn's 32 tool calls are spent") {
-			t.Fatalf("%s was answered %q", message.ToolCallID, *message.Content)
+		if message.ToolCallID == "r9-0" || len(message.ToolCalls) > 0 && message.ToolCalls[0].ID == "r9-0" {
+			t.Fatalf("the refused reply is kept: %+v", message)
 		}
+	}
+	requireSendable(t, result.History)
+}
+
+// A reply may make as many calls as the turn has left: one of 32 runs them
+// all, where one of 33 runs none.
+func TestAskRunsEveryCallOfABatchThatFits(t *testing.T) {
+	tools := &recordingTools{}
+	provider := provide(t, batchOf(1, 33), batchOf(2, 32), reply(answer("done")))
+	result := runTestAsk(t, context.Background(), provider, tools)
+	if result.End != Answered || result.Calls != 32 || len(tools.calls) != 32 || len(provider.requests) != 3 {
+		t.Fatalf("result = %+v, %d run, want 33 refused, then 32 run, then the answer", result, len(tools.calls))
+	}
+	if provider.requests[2].Request.Tools != nil {
+		t.Fatal("the round after the budget was spent offered tools")
 	}
 }
 
-// A reply may make any number of calls: one of 40 runs 32 and answers the
-// other eight as over the budget, and the model then answers.
-func TestAskRunsALargeBatchUpToItsBudget(t *testing.T) {
-	var calls []jsonrpc.ChatToolCall
-	for i := range 40 {
-		calls = append(calls, toolCallOf(fmt.Sprintf("c%d", i), "mcp_manual", `{}`))
-	}
-	tools := &recordingTools{}
-	provider := provide(t, reply(callTools(calls...)), reply(answer("done")))
-	result := runTestAsk(t, context.Background(), provider, tools)
-	if result.End != Answered || result.Calls != 32 || len(tools.calls) != 32 || len(provider.requests) != 2 {
-		t.Fatalf("result = %+v, %d run, want 32 of 40 run, then the answer", result, len(tools.calls))
-	}
-	if provider.requests[1].Request.Tools != nil {
-		t.Fatal("the round after the budget was spent offered tools")
-	}
-	answered := 0
-	for _, message := range result.History {
-		if message.Role == "tool" {
-			answered++
-		}
-	}
-	if answered != 40 {
-		t.Fatalf("%d calls answered, want all 40", answered)
-	}
+// cutOffReply is a reply stopped at the output limit.
+func cutOffReply() *jsonrpc.CompleteResult {
+	partial := "Here is the first half of"
+	return choice("length", jsonrpc.ChatMessage{Role: "assistant", Content: &partial})
 }
 
 // A reply cut off at the output limit, with calls or without, runs
@@ -508,27 +518,81 @@ func TestAskGoesOnAfterAReplyCutOff(t *testing.T) {
 				t.Fatalf("events = %+v", events)
 			}
 			second := provider.requests[1].Request.Messages
-			last := second[len(second)-1]
-			if len(second) != 3 || last.Role != "user" || !strings.Contains(*last.Content, "cut off at the model provider's output limit") {
-				t.Fatalf("round 2 was sent %+v, want the question and the host's note only", second)
+			placeholder, last := second[len(second)-2], second[len(second)-1]
+			if len(second) != 4 || placeholder.Role != "assistant" || *placeholder.Content != cutOffPlaceholder || len(placeholder.ToolCalls) != 0 ||
+				last.Role != "user" || !strings.Contains(*last.Content, "cut off at the model provider's output limit") {
+				t.Fatalf("round 2 was sent %q, want the question, the host's placeholder and its note only", historyText(second))
 			}
-			if len(result.History) != 3 || !slices.Equal(result.Notes, []int{1}) {
-				t.Fatalf("history = %+v, notes %v, want the question, the note and the answer", result.History, result.Notes)
+			if len(result.History) != 4 || !slices.Equal(result.Notes, []int{1, 2}) {
+				t.Fatalf("history = %q, notes %v, want the question, the placeholder, the note and the answer", historyText(result.History), result.Notes)
+			}
+			requireSendable(t, result.History)
+		})
+	}
+}
+
+// Two replies in a row that the host does not keep, of either kind, end
+// the turn; a reply it keeps between them starts the count again.
+func TestAskEndsAfterTwoRefusedRepliesInARow(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replies []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
+		why     string
+	}{
+		{"cut off twice", []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error){reply(cutOffReply()), reply(cutOffReply())},
+			"the last because it was cut off at the provider's output limit"},
+		{"cut off, then too many calls", []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error){reply(cutOffReply()), batchOf(2, 33)},
+			"the last because it asked for 33 tool calls with 32 left"},
+		{"too many calls, then cut off", []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error){batchOf(1, 40), reply(cutOffReply())},
+			"cut off"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := &recordingTools{}
+			provider := provide(t, tc.replies...)
+			result := runTestAsk(t, context.Background(), provider, tools)
+			if result.End != RepliesRefused || !strings.Contains(result.Err.Error(), "2 of the model's replies in a row were not kept") ||
+				!strings.Contains(result.Err.Error(), tc.why) || len(provider.requests) != 2 || len(tools.calls) != 0 {
+				t.Fatalf("result = %+v after %d requests, want the turn ended after two refused replies (%s)", result, len(provider.requests), tc.why)
+			}
+			// Nothing but the host's notes was added, so the request goes too.
+			if len(result.History) != 0 || len(result.Notes) != 0 {
+				t.Fatalf("history = %q, notes %v, want nothing kept", historyText(result.History), result.Notes)
 			}
 		})
 	}
-	// A cut-off reply uses its round: in the last, the ask ends unanswered.
-	var replies []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
-	for range testLimits.Rounds {
-		replies = append(replies, reply(choice("length", jsonrpc.ChatMessage{Role: "assistant", Content: &partial})))
+
+	provider := provide(t, reply(cutOffReply()), batchOf(2, 1), reply(cutOffReply()), batchOf(4, 1), reply(answer("done")))
+	result := runTestAsk(t, context.Background(), provider, &recordingTools{})
+	if result.End != Answered || len(provider.requests) != 5 {
+		t.Fatalf("result = %+v after %d requests, want a kept reply to start the count again", result, len(provider.requests))
 	}
-	result := runTestAsk(t, context.Background(), provide(t, replies...), &recordingTools{})
+	if !slices.Equal(result.Notes, []int{1, 2, 5, 6}) {
+		t.Fatalf("notes = %v in %q, want each refused reply's placeholder and note", result.Notes, historyText(result.History))
+	}
+	requireSendable(t, result.History)
+
+	// A refused reply uses its round: in the last, the ask ends unanswered.
+	var replies []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
+	for round := 1; round < testLimits.Rounds; round += 2 {
+		replies = append(replies, batchOf(round, 1), reply(cutOffReply()))
+	}
+	result = runTestAsk(t, context.Background(), provide(t, replies...), &recordingTools{})
 	if result.End != InvalidReply || !strings.Contains(result.Err.Error(), "no answer in 20 rounds") {
 		t.Fatalf("result = %+v, want no answer within the rounds", result)
 	}
-	if last := result.History[len(result.History)-1]; last.Role != "assistant" || !slices.Contains(result.Notes, len(result.History)-1) {
-		t.Fatalf("history ends %+v, notes %v, want the host's closing note", last, result.Notes)
+}
+
+// A turn whose model added something the host kept, then ended, keeps it,
+// the host's notes of a refused reply among it, and the roles still
+// alternate.
+func TestAskKeepsARefusedReplysNotesInATurnThatEnded(t *testing.T) {
+	failure := &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureUnavailable, Message: "busy"}
+	provider := provide(t, batchOf(1, 1), reply(cutOffReply()), reply(&jsonrpc.CompleteResult{Failure: failure}))
+	result := runTestAsk(t, context.Background(), provider, &recordingTools{})
+	if result.End != ProviderFailed || len(result.History) != 6 || !slices.Equal(result.Notes, []int{3, 4, 5}) {
+		t.Fatalf("result = %+v, history %q, want the question, the call and its result, the placeholder, the note and the closing note", result, historyText(result.History))
 	}
+	requireSendable(t, result.History)
 }
 
 // The twentieth round offers no tools, and a model that calls one there
@@ -617,60 +681,6 @@ func TestAskEndsOnAProviderFailure(t *testing.T) {
 	}), &recordingTools{})
 	if result.End != ProviderError || !errors.Is(result.Err, broken) {
 		t.Fatalf("result = %+v, want the transport error", result)
-	}
-}
-
-// cancelledWithReply is a turn's error that carries the answer the
-// provider gave before its cancel, as the plugin manager's does.
-type cancelledWithReply struct{ reply *jsonrpc.CompleteResult }
-
-func (e cancelledWithReply) Error() string                           { return "cancelled" }
-func (e cancelledWithReply) Unwrap() error                           { return context.Canceled }
-func (e cancelledWithReply) CancelledReply() *jsonrpc.CompleteResult { return e.reply }
-
-// A paid turn that failed in transport or was cancelled counts the billing
-// of the answer the provider gave first, when there is one, and otherwise
-// counts at the payer's per-ask limit, an estimate. An unmetered one counts
-// nothing.
-func TestAskCountsAFailedPaidTurn(t *testing.T) {
-	billing := verifiedCharge("pending", "", "1500", "")
-	for _, tc := range []struct {
-		name  string
-		err   error
-		spent Spend
-	}{
-		{"cancelled after an answer", cancelledWithReply{&jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureCancelled, Billing: &billing}}},
-			Spend{Amount: 1500, Unsettled: true}},
-		{"cancelled after an answer it billed in another asset", cancelledWithReply{billed(answer("x"), jsonrpc.ProviderBilling{Asset: "ALGO", Reserved: "1"})},
-			Spend{Amount: 500000, Unsettled: true, Estimated: true}},
-		{"cancelled before an answer", cancelledWithReply{}, Spend{Amount: 500000, Unsettled: true, Estimated: true}},
-		// A reply that was read and reports no billing cost nothing.
-		{"cancelled after an answer with no billing", cancelledWithReply{answer("x")}, Spend{}},
-		{"cancelled", context.Canceled, Spend{Amount: 500000, Unsettled: true, Estimated: true}},
-		{"in transport", errors.New("plugin exited"), Spend{Amount: 500000, Unsettled: true, Estimated: true}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var charged []Charge
-			provider := meteredProvider(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, tc.err })
-			ask := testAsk(provider, &provider.status, &recordingTools{})
-			ask.Observe = func(event Event) {
-				if e, ok := event.(Charged); ok {
-					charged = append(charged, e.Charge)
-				}
-			}
-			result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
-			wantCharges := 1
-			if tc.spent == (Spend{}) {
-				wantCharges = 0
-			}
-			if err != nil || result.Spent != tc.spent || len(charged) != wantCharges || wantCharges == 1 && charged[0].Estimated != tc.spent.Estimated {
-				t.Fatalf("Run() = %+v, %v, charged %+v, want %+v spent", result, err, charged, tc.spent)
-			}
-			unmetered := provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, tc.err })
-			if result := runTestAsk(t, context.Background(), unmetered, &recordingTools{}); result.Spent != (Spend{}) {
-				t.Fatalf("an unmetered turn spent %+v, want nothing", result.Spent)
-			}
-		})
 	}
 }
 
@@ -873,11 +883,11 @@ func TestAskConsentCoversItsSettingsOnly(t *testing.T) {
 	if !consent.Covers(scope, &same) {
 		t.Fatal("consent does not cover the settings it was given for")
 	}
-	// What the payer holds and has spent today changes with every turn,
-	// and is no new provider.
-	payer.Balance, payer.SpentToday = "1234", "500"
+	// What the payer holds changes with every turn, and is no new
+	// provider.
+	payer.Balance = "1234"
 	if !consent.Covers(scope, &same) {
-		t.Fatal("consent does not cover the payer after its balance and spend changed")
+		t.Fatal("consent does not cover the payer after its balance changed")
 	}
 	for name, change := range map[string]func(*testScope, *jsonrpc.ProviderStatus){
 		"network":  func(s *testScope, _ *jsonrpc.ProviderStatus) { s.network = "mainnet" },
@@ -906,20 +916,16 @@ func TestProviderStatusIsChecked(t *testing.T) {
 		t.Fatalf("CheckProviderStatus(valid) = %v", err)
 	}
 	for name, change := range map[string]func(*jsonrpc.ProviderStatus){
-		"model":         func(s *jsonrpc.ProviderStatus) { s.Model = "" },
-		"revision":      func(s *jsonrpc.ProviderStatus) { s.SettingsRevision = "" },
-		"network":       func(s *jsonrpc.ProviderStatus) { s.Payer.Network = "" },
-		"address":       func(s *jsonrpc.ProviderStatus) { s.Payer.Address = "alice" },
-		"asset":         func(s *jsonrpc.ProviderStatus) { s.Payer.Asset = "" },
-		"decimals":      func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
-		"per ask":       func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
-		"daily":         func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
-		"status":        func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
-		"recover":       func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
-		"balance":       func(s *jsonrpc.ProviderStatus) { s.Payer.Balance = "1.5" },
-		"zero per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0" },
-		"zeros per ask": func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "000" },
-		"spend":         func(s *jsonrpc.ProviderStatus) { s.Payer.SpentToday = "-1" },
+		"model":    func(s *jsonrpc.ProviderStatus) { s.Model = "" },
+		"revision": func(s *jsonrpc.ProviderStatus) { s.SettingsRevision = "" },
+		"network":  func(s *jsonrpc.ProviderStatus) { s.Payer.Network = "" },
+		"address":  func(s *jsonrpc.ProviderStatus) { s.Payer.Address = "alice" },
+		"asset":    func(s *jsonrpc.ProviderStatus) { s.Payer.Asset = "" },
+		"decimals": func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
+		"per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
+		"daily":    func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
+		"status":   func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
+		"recover":  func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
 	} {
 		status := valid
 		payer := *valid.Payer
@@ -931,10 +937,22 @@ func TestProviderStatusIsChecked(t *testing.T) {
 	}
 	known := valid
 	payer := *valid.Payer
-	payer.Balance, payer.SpentToday = "2500000", "0"
+	payer.Balance = "2500000"
 	known.Payer = &payer
 	if err := CheckProviderStatus(&known); err != nil {
-		t.Errorf("CheckProviderStatus with a balance and spend = %v", err)
+		t.Errorf("CheckProviderStatus with a balance = %v", err)
+	}
+	if got, ok := BalanceText(&payer); !ok || got != "2.5 USDC" {
+		t.Errorf("BalanceText() = %q, %v", got, ok)
+	}
+	// The balance is only shown: one not read, or not an amount, is
+	// unknown, and the status is still good.
+	for _, balance := range []string{"", "1.5", "-1", "\x1b[2J"} {
+		payer.Balance = balance
+		err := CheckProviderStatus(&known)
+		if _, ok := BalanceText(&payer); err != nil || ok {
+			t.Errorf("a balance of %q: CheckProviderStatus() = %v, BalanceText() known %v", balance, err, ok)
+		}
 	}
 	if err := CheckProviderStatus(nil); err == nil {
 		t.Error("CheckProviderStatus(nil) = nil")

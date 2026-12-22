@@ -53,7 +53,7 @@ var synopses = map[string]string{
 	"keytypes":   "apdeploy [-d DIR] keytypes NODE [--json]",
 	"references": "apdeploy [-d DIR] references NODE [--json]",
 	"deployment": "apdeploy [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
-	"chat":       "apdeploy [-d DIR] [-client-data DIR] chat --workspace DIR [--plain] [--max-spend AMOUNT]",
+	"chat":       "apdeploy [-d DIR] [-client-data DIR] chat --workspace DIR [--plain]",
 	"change":     "apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json] | change withdraw NODE ID",
 	"policy": "apdeploy policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...] | " +
 		"[-d DIR] policy context NODE [--json] | [-d DIR] policy template NODE [--json] | policy template --role signer|cosigner [--json]",
@@ -213,7 +213,6 @@ func parseChat(ctx context.Context, clientData string, args []string, stdin io.R
 	options := chatOptions{clientData: clientData}
 	flags.StringVar(&options.workspace, "workspace", "", "the directory the model's files are in")
 	flags.BoolVar(&options.plain, "plain", false, "talk line by line, without the window")
-	flags.StringVar(&options.maxSpend, "max-spend", apdeployapp.DefaultChatSpend, "the most the session's model turns may cost, in the payer's units")
 	operands, code, ok := parseOperands(flags, args)
 	if !ok {
 		return nil, code, false
@@ -286,7 +285,6 @@ func usage(w io.Writer) {
   apdeploy policy template --role signer|cosigner [--json]
   apdeploy [-d DIR] --mcp --workspace WORKSPACE
   apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
-                 [--max-spend AMOUNT]
   apdeploy --version
 
 DIR is the agent's credential directory, or $APDEPLOY_DATA, or else the
@@ -407,9 +405,9 @@ or $APCLIENT_DATA: its plugins.yaml, plugins.available and plugin-state.
            model has the tools --mcp serves, over WORKSPACE, and no
            plugin's commands: it acts as this agent and never signs. You
            agree first to what leaves this machine: everything the model
-           reads. Each of your messages is one ask of the provider; with a
-           payer, the chat ends once its turns cost AMOUNT (1), in the
-           payer's units. --plain, or a stdin or stdout that is no
+           reads. Each of your messages is one ask of the provider, whose
+           own per-ask and daily caps bound what it spends; /balance shows
+           what its payer holds. --plain, or a stdin or stdout that is no
            terminal, talks line by line instead. Ctrl-C cancels a turn,
            ctrl-d or exit leaves; /help lists the commands. The
            conversation is kept in memory only, and /save writes it to the

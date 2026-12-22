@@ -109,7 +109,6 @@ type window struct {
 	sent       []string
 	recall     int
 	activity   string
-	turnCost   uint64
 	leaveAfter bool
 	ended      string
 	err        error
@@ -287,7 +286,7 @@ func (w *window) idle() {
 func (w *window) startTurn() tea.Cmd {
 	ctx, cancel := context.WithCancel(w.ctx)
 	text := w.pending
-	w.cancel, w.cancelling, w.state, w.activity, w.turnCost = cancel, false, windowTurn, "thinking", 0
+	w.cancel, w.cancelling, w.state, w.activity = cancel, false, windowTurn, "thinking"
 	return func() tea.Msg {
 		turn, err := w.session.Send(ctx, text, func(event modelask.Event) { w.events <- eventMsg{event: event} })
 		w.events <- turnDoneMsg{turn: turn, err: err}
@@ -299,12 +298,12 @@ func (w *window) event(event modelask.Event) {
 	switch e := event.(type) {
 	case modelask.RoundStarted:
 		w.turnActivity("thinking")
-	case modelask.Charged:
-		w.turnCost += e.Charge.Amount
 	case modelask.Said:
 		w.add(&entry{kind: entryModel, text: e.Text})
 	case modelask.CutOff:
 		w.notice(cutOffText(e))
+	case modelask.TooManyCalls:
+		w.notice(tooManyCallsText(e))
 	case modelask.CallStarted:
 		w.add(&entry{kind: entryCall, call: e})
 		w.turnActivity("calling " + termsafe.Line(e.Name))

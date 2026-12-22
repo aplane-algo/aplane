@@ -6,8 +6,8 @@
 // without a model. It reads script.json from its directory: the model's
 // turns, each what it says and the tools it calls, and the payer it names,
 // if any. A turn that calls no tool is its answer. With a payer every turn
-// is billed what it costs, settled, under a verified receipt, as a paid
-// provider bills it; no payment is made.
+// is billed settled, under a verified receipt, as a paid provider bills
+// it; no payment is made.
 package main
 
 import (
@@ -25,15 +25,13 @@ type script struct {
 	Steps []step                 `json:"steps"`
 }
 
-// step is one model turn of the script. Cost is what it is billed, in base
-// units of the payer's asset.
+// step is one model turn of the script.
 type step struct {
 	Say   string `json:"say"`
 	Calls []struct {
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
 	} `json:"calls"`
-	Cost string `json:"cost"`
 }
 
 type request struct {
@@ -86,8 +84,8 @@ func run() error {
 			}
 			result := turn(script.Steps[0], &made)
 			if payer := script.Payer; payer != nil {
-				result.Billing = &jsonrpc.ProviderBilling{Asset: payer.Asset, Decimals: payer.Decimals, Reserved: script.Steps[0].Cost,
-					TotalDebit: script.Steps[0].Cost, Receipt: jsonrpc.ReceiptVerified, Settlement: jsonrpc.SettlementConfirmed}
+				result.Billing = &jsonrpc.ProviderBilling{Asset: payer.Asset, Decimals: payer.Decimals,
+					Receipt: jsonrpc.ReceiptVerified, Settlement: jsonrpc.SettlementConfirmed}
 			}
 			reply.Result = result
 			script.Steps = script.Steps[1:]

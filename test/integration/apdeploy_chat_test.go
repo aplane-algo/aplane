@@ -37,7 +37,7 @@ func buildBinary(t *testing.T, pkg, path string) {
 
 // installScriptedModel installs the fake model provider in a new client
 // data root, enabled, with steps as its model's turns, and returns the
-// root. With a payer, every turn is billed what its cost says.
+// root. With a payer, every turn is billed as a paid provider bills it.
 func installScriptedModel(t *testing.T, payer *jsonrpc.ProviderPayer, steps []map[string]any) string {
 	t.Helper()
 	// The plugin sandbox mounts its own /tmp over the host's, which hides a
@@ -266,33 +266,41 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 }
 
 // A paid provider's turn goes through the real plugin manager: its billing,
-// with a verified receipt, passes the host's check, counts against the
-// session's cap, and ends the session there; the person can still see what
-// it spent, and save, before they leave.
-func TestApdeployChatEndsAtItsCapThroughThePlugin(t *testing.T) {
+// with a verified receipt, passes the host's check. The consent shows the
+// payer's caps and balance, no line shows money after a turn, and
+// /balance asks the provider for the balance again.
+func TestApdeployChatShowsThePayersBalanceThroughThePlugin(t *testing.T) {
 	credentials := filepath.Join(t.TempDir(), "agent")
 	if _, err := apdeployapp.Init(credentials); err != nil {
 		t.Fatal(err)
 	}
 	payer := &jsonrpc.ProviderPayer{Network: "localnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "fakemodel status", RecoverCommand: "fakemodel recover"}
-	root := installScriptedModel(t, payer, []map[string]any{{"say": "Hello.", "cost": "2000"}})
+		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "fakemodel status", RecoverCommand: "fakemodel recover",
+		Balance: "2500000"}
+	root := installScriptedModel(t, payer, []map[string]any{{"say": "Hello."}})
 	workspace := t.TempDir()
-	chat := startChat(t, credentials, root, workspace, "--max-spend", "0.002")
+	chat := startChat(t, credentials, root, workspace)
 
-	if consent := chat.prompt("[y/N] "); !strings.Contains(consent, "this chat  ends once its turns cost 0.002 USDC") {
-		t.Fatal("the consent names no cap")
+	consent := chat.prompt("[y/N] ")
+	for _, want := range []string{"lets spend 0.5 USDC a turn and 5 USDC a day", "balance    2.5 USDC, as the provider last read it"} {
+		if !strings.Contains(consent, want) {
+			t.Fatalf("the consent lacks %q", want)
+		}
 	}
 	chat.typed("y")
 	chat.prompt("> ")
 	chat.typed("Hello?")
-	ended := chat.prompt("anything else leaves: ")
-	for _, want := range []string{"model  Hello.", "turn 0.002 · session 0.002 / 0.002 USDC", "The chat has spent its cap", "/cost, /save, /exit"} {
-		if !strings.Contains(ended, want) {
-			t.Fatalf("the paid turn's end lacks %q", want)
-		}
+	answered := chat.prompt("> ")
+	if !strings.Contains(answered, "model  Hello.") || strings.Contains(answered, "USDC") {
+		t.Fatal("the paid turn's answer is missing, or a line after it shows money")
+	}
+	chat.typed("/balance")
+	if balance := chat.prompt("> "); !strings.Contains(balance, "balance 2.5 USDC, as the provider last read it") {
+		t.Fatal("/balance does not show the payer's balance")
 	}
 	chat.typed("/save")
+	chat.prompt("> ")
+	chat.typed("/exit")
 	if err := <-chat.done; err != nil {
 		t.Fatalf("apdeploy chat = %v", err)
 	}

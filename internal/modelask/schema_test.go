@@ -123,14 +123,4 @@ func TestAmountsInUnits(t *testing.T) {
 	if got := AmountText("42", 0); got != "42" {
 		t.Errorf("AmountText(42, 0) = %s", got)
 	}
-	for text, want := range map[string]uint64{"1": 1000000, "0.25": 250000, ".5": 500000, "2.": 2000000, "0.000001": 1, "0": 0} {
-		if got, err := ParseAmount(text, 6); err != nil || got != want {
-			t.Errorf("ParseAmount(%s, 6) = %d, %v, want %d", text, got, err, want)
-		}
-	}
-	for _, text := range []string{"", ".", "-1", "1e3", "0.0000001", "1,5", "18446744073709551616", "99999999999999.5"} {
-		if _, err := ParseAmount(text, 6); err == nil {
-			t.Errorf("ParseAmount(%q, 6) = nil error", text)
-		}
-	}
 }

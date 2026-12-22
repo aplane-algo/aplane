@@ -18,10 +18,6 @@ import (
 // Trial runs took up to about 40 calls in a turn.
 var chatLimits = modelask.Limits{Rounds: 30, Calls: 48}
 
-// DefaultChatSpend is the most a session's model turns may cost, in the
-// payer's units, unless the person says otherwise.
-const DefaultChatSpend = "1"
-
 // chatSystemPrompt is the host's instruction to the model: the tools'
 // instructions, and what differs here from the MCP clients the manual
 // describes.
@@ -38,8 +34,6 @@ var (
 	// ErrConsentNeeded is a turn that the person's consent does not cover:
 	// the provider's settings or the chat's scope are not those agreed to.
 	ErrConsentNeeded = errors.New("the chat's settings are not the ones agreed to")
-	// ErrChatSpent ends a session whose turns cost its cap.
-	ErrChatSpent = errors.New("the session has spent its cap")
 	// ErrChatTooLarge ends a session whose conversation no longer fits in a
 	// request.
 	ErrChatTooLarge = errors.New("the conversation is too large to send")
@@ -88,38 +82,34 @@ type ChatConsent struct {
 	Status jsonrpc.ProviderStatus
 	// Nodes are each node's status as it answered when consent was asked.
 	Nodes []NodeStatus
-	// Cap is the most the session's turns may cost, in base units of the
-	// payer's asset, with a payer.
-	Cap uint64
 }
 
 // Chat is one conversation between a person and a model over apdeploy's
 // tools. Each person's turn is one ask of the provider's, under its own
 // ask ID and limits; the conversation is kept between them, and the
-// session ends when its turns have cost its cap or it no longer fits in
-// a request.
+// session ends when it no longer fits in a request. What its turns spend
+// is bounded by the provider's own caps.
 type Chat struct {
 	provider modelask.Provider
 	name     string
 	tools    *Toolset
-	maxSpend string
 
 	consent *modelask.Consent[ChatScope]
-	cap     uint64
 	history []jsonrpc.ChatMessage
+	// notes says, for each message of history, whether the host wrote it,
+	// so that compacting the conversation can tell the model's and the
+	// person's words from the host's.
+	notes []bool
 	// log is what the transcript keeps: every turn, those history keeps
-	// nothing of among them, with the host's notes and each turn's cost.
+	// nothing of among them, with the host's notes.
 	log   []loggedMessage
-	spent modelask.Spend
-	// payer is the payer as the provider last reported it.
-	payer *jsonrpc.ProviderPayer
 	ended error
 }
 
 // NewChat is a chat with the model provider plugin name, through provider,
-// over tools, whose turns may cost maxSpend in the payer's units.
-func NewChat(provider modelask.Provider, name string, tools *Toolset, maxSpend string) *Chat {
-	return &Chat{provider: provider, name: name, tools: tools, maxSpend: maxSpend}
+// over tools.
+func NewChat(provider modelask.Provider, name string, tools *Toolset) *Chat {
+	return &Chat{provider: provider, name: name, tools: tools}
 }
 
 // scope is the chat's scope as it is now.
@@ -142,7 +132,6 @@ func (c *Chat) Consent(ctx context.Context) (*ChatConsent, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.payer = status.Payer
 	scope, err := c.scope()
 	if err != nil {
 		return nil, err
@@ -151,14 +140,6 @@ func (c *Chat) Consent(ctx context.Context) (*ChatConsent, error) {
 		return nil, nil
 	}
 	consent := &ChatConsent{Scope: scope, Status: *status}
-	if status.Payer != nil {
-		if consent.Cap, err = modelask.ParseAmount(c.maxSpend, status.Payer.Decimals); err != nil {
-			return nil, fmt.Errorf("the session cap: %w", err)
-		}
-		if consent.Cap == 0 {
-			return nil, errors.New("the session cap is 0, which allows no turn")
-		}
-	}
 	nodes, err := c.tools.agent.Status(ctx, StatusRequest{})
 	if err != nil {
 		return nil, err
@@ -170,17 +151,28 @@ func (c *Chat) Consent(ctx context.Context) (*ChatConsent, error) {
 // Agree records the person's consent to what Consent showed them.
 func (c *Chat) Agree(consent *ChatConsent) {
 	c.consent = &modelask.Consent[ChatScope]{Scope: consent.Scope, Status: consent.Status}
-	c.cap = consent.Cap
+}
+
+// Payer is the provider's payer, as its status reports it now, with the
+// balance it last read, or nil for a provider that names none. It sends
+// nothing to the model.
+func (c *Chat) Payer(ctx context.Context) (*jsonrpc.ProviderPayer, error) {
+	status, err := c.provider.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return status.Payer, nil
 }
 
 // ChatTurn is one of the person's turns as it ended.
 type ChatTurn struct {
 	Result *modelask.Result
-	// Dropped reports a turn that ended before the model replied, which
-	// keeps nothing of it, the person's message included.
+	// Dropped reports a turn that ended before the model added anything
+	// the host kept, which keeps nothing of it, the person's message
+	// included.
 	Dropped bool
 	// Ended is why the session ended with the turn, or nil when it goes on:
-	// ErrChatSpent or ErrChatTooLarge.
+	// ErrChatTooLarge.
 	Ended error
 	// ScopeChanged is the change that ended the turn: the person is asked
 	// to agree again before the next.
@@ -207,7 +199,6 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 	if err != nil {
 		return nil, err
 	}
-	c.payer = status.Payer
 	scope, err := c.scope()
 	if err != nil {
 		return nil, err
@@ -229,13 +220,8 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 	}
 	turn := &ChatTurn{Result: result, Dropped: len(result.History) == len(c.history)}
 	c.record(text, turn)
-	c.history = result.History
-	c.spent = c.spent.Plus(result.Spent)
-	switch {
-	case result.End == modelask.TooLarge:
+	if result.End == modelask.TooLarge {
 		c.ended = ErrChatTooLarge
-	case c.cap > 0 && c.spent.Amount >= c.cap:
-		c.ended = ErrChatSpent
 	}
 	// The consent stays: it no longer covers the scope, so the next turn
 	// asks again.
@@ -247,31 +233,7 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 }
 
 func (c *Chat) ask(status *jsonrpc.ProviderStatus, scope ChatScope, observe func(modelask.Event)) modelask.Ask {
-	limits := chatLimits
-	if c.cap > 0 {
-		limits.Spend = c.cap - min(c.spent.Amount, c.cap)
-	}
-	return modelask.Ask{Provider: c.provider, Status: status, Tools: newChatTools(c, scope), System: chatSystemPrompt, Limits: limits, Observe: observe}
-}
-
-// ChatSpend is what a session has spent, and may.
-type ChatSpend struct {
-	modelask.Spend
-	// Cap is in base units of the payer's asset, and 0 for a provider
-	// without a payer.
-	Cap uint64
-	// Balance and SpentToday are the payer's, as the provider last
-	// reported them, and empty when it did not know.
-	Balance, SpentToday string
-}
-
-// Spend is what the session has spent, and may.
-func (c *Chat) Spend() ChatSpend {
-	spend := ChatSpend{Spend: c.spent, Cap: c.cap}
-	if c.payer != nil {
-		spend.Balance, spend.SpentToday = c.payer.Balance, c.payer.SpentToday
-	}
-	return spend
+	return modelask.Ask{Provider: c.provider, Status: status, Tools: newChatTools(c, scope), System: chatSystemPrompt, Limits: chatLimits, Observe: observe}
 }
 
 // ContextUsed is how much of a request the conversation takes, in percent,

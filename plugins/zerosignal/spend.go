@@ -401,34 +401,21 @@ func (g *spendGuard) recorded(ticketID string) error {
 	return nil
 }
 
-// turnReserved is the sum of the ceilings reserved in a turn.
-func (g *spendGuard) turnReserved(askID string, round int) uint64 {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	var sum uint64
-	for _, e := range g.ledger.Tickets {
-		if e.AskID == askID && e.Round == round {
-			sum = saturatingAdd(sum, e.Ceiling)
-		}
-	}
-	return sum
-}
-
 // resolveSettled lowers a ticket to its debit once its settle is seen to
 // land: the charge the payer's settle carried, which settleable bound to the
 // verified charge, plus the protocol fee at the ticket's open-time rates.
-func (g *spendGuard) resolveSettled(ticketID string, feeBps, discountBps uint64, evidence string) (uint64, error) {
+func (g *spendGuard) resolveSettled(ticketID string, feeBps, discountBps uint64, evidence string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	e := g.index[ticketID]
 	if e == nil || e.Charged == nil {
-		return 0, fmt.Errorf("ticket %s has no verified charge", ticketID)
+		return fmt.Errorf("ticket %s has no verified charge", ticketID)
 	}
 	debit, err := settledDebit(*e.Charged, feeBps, discountBps)
 	if err != nil {
-		return 0, fmt.Errorf("ticket %s: %w", ticketID, err)
+		return fmt.Errorf("ticket %s: %w", ticketID, err)
 	}
-	return debit, g.resolveLocked(e, debit, evidence)
+	return g.resolveLocked(e, debit, evidence)
 }
 
 // resolve lowers a ticket to the debit chain evidence other than its settle

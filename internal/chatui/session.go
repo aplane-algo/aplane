@@ -30,9 +30,8 @@ type Session interface {
 	// Header is the window's header: its left side, and its right.
 	Header() (left, right string)
 	// StatusLine is what the status line shows of the session beside the
-	// window's own state, with turnCost the charges of the running turn so
-	// far.
-	StatusLine(turnCost uint64) string
+	// window's own state.
+	StatusLine() string
 	// Call is a tool call as it is shown; finished is nil while it runs.
 	Call(started modelask.CallStarted, finished *modelask.CallFinished) CallView
 	// Commands are the host's commands, beside /help and /exit.
@@ -52,8 +51,7 @@ type Consent struct {
 
 // Turn is how a turn ended. Its text is the host's, escaped.
 type Turn struct {
-	// Notices are shown after the turn: why it ended without an answer,
-	// what it cost.
+	// Notices are shown after the turn: why it ended without an answer.
 	Notices []string
 	// Ended is why the session ended with the turn, or empty when it goes
 	// on.

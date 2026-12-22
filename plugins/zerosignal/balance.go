@@ -25,18 +25,16 @@ type readBalance struct {
 }
 
 // providerStatus is the status the host binds an ask's consent to, with
-// what the payer has spent today, the figure the daily cap is checked
-// against, and its balance.
+// the payer's balance, which the host only shows.
 func (s *server) providerStatus() providerStatus {
 	status := s.state.settings.status()
-	status.Payer.SpentToday = strconv.FormatUint(s.state.spend.summary().DayUsed, 10)
 	status.Payer.Balance = s.payerBalance()
 	return status
 }
 
 // payerBalance is the payer's USDC, which pays for its asks, as last read
 // from mainnet: read again, bounded, once the last read is balanceFresh
-// old or a paid turn has ended since, and empty when it could not be read.
+// old or a turn has ended since, and empty when it could not be read.
 // Frozen USDC, or none, is 0: it cannot be spent.
 func (s *server) payerBalance() string {
 	now := s.state.spend.now()
@@ -60,14 +58,4 @@ func (s *server) payerBalance() string {
 		s.balance.amount = strconv.FormatUint(*account.USDC, 10)
 	}
 	return s.balance.amount
-}
-
-// paid reports a turn whose billing says it reserved or was charged
-// something, which moves the payer's USDC.
-func paid(result completeResult) bool {
-	billing := result.Billing
-	if result.Failure != nil {
-		billing = result.Failure.Billing
-	}
-	return billing != nil && (billing.Reserved != "" || billing.OperatorCharge != "")
 }

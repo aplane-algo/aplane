@@ -296,7 +296,7 @@ func TestRecoverRestoredHoldsSpendingUntilMidnight(t *testing.T) {
 	if failure := runTestTurn(srv); failure == nil || failure.Code != "spending_blocked" || !strings.Contains(failure.Message, held) || reads != 0 {
 		t.Fatalf("turn = %+v, %d chain reads", failure, reads)
 	}
-	if text := srv.state.ledgerText(); !strings.Contains(text, "Hold:        "+held) {
+	if text := srv.state.ledgerText(false); !strings.Contains(text, "Hold:        "+held) {
 		t.Fatalf("status:\n%s", text)
 	}
 

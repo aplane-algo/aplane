@@ -6,17 +6,17 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 )
 
-// The status reports what today's asks count against the daily cap, from
-// the ledger, and the payer's USDC, read from mainnet at most once a
-// minute; a payer whose USDC cannot be read has no balance, and one with
-// none, or frozen, has 0.
-func TestProviderStatusReportsTheBalanceAndTodaysSpend(t *testing.T) {
+// The status reports the payer's USDC, read from mainnet at most once a
+// minute, and nothing of what its asks spent; a payer whose USDC cannot be
+// read has no balance, and one with none, or frozen, has 0.
+func TestProviderStatusReportsTheBalance(t *testing.T) {
 	srv := settingsServer(t)
 	clock := &testClock{t: at("2026-12-14T10:00:00Z")}
 	srv.state.spend.now = clock.now
@@ -28,15 +28,12 @@ func TestProviderStatusReportsTheBalanceAndTodaysSpend(t *testing.T) {
 		reads++
 		return chain, nil
 	}
-	srv.state.spend.beginTurn(spendTurn{AskID: "ask-1", Round: 1, PerAskLimit: defaultPerAskLimit, DailyLimit: defaultDailyLimit})
-	if err := srv.state.spend.Reserve("ticket-1", 120_000); err != nil {
-		t.Fatal(err)
-	}
-	srv.state.spend.endTurn()
-
 	status := srv.providerStatus()
-	if status.Payer.Balance != "2500000" || status.Payer.SpentToday != "120000" || reads != 1 {
-		t.Fatalf("payer = %+v after %d reads, want the USDC and the ticket's ceiling", status.Payer, reads)
+	if status.Payer.Balance != "2500000" || reads != 1 {
+		t.Fatalf("payer = %+v after %d reads, want the USDC", status.Payer, reads)
+	}
+	if data, err := json.Marshal(status); err != nil || strings.Contains(string(data), "spent") {
+		t.Fatalf("the status %s, %v, says what was spent", data, err)
 	}
 	usdc = 1_000_000
 	clock.set(at("2026-12-14T10:00:59Z"))
@@ -132,9 +129,9 @@ func TestACancelNeverOvertakesTheTurnsAnswer(t *testing.T) {
 	srv.turns.Wait()
 }
 
-// A paid turn's end has the next status read the balance again, however
-// recent the last read.
-func TestAPaidTurnRefreshesTheBalance(t *testing.T) {
+// A turn's end has the next status read the balance again, however recent
+// the last read.
+func TestATurnRefreshesTheBalance(t *testing.T) {
 	srv := settingsServer(t)
 	reads := 0
 	srv.openChain = func(context.Context, string) (payerChain, error) {
@@ -146,43 +143,17 @@ func TestAPaidTurnRefreshesTheBalance(t *testing.T) {
 	if reads != 1 {
 		t.Fatalf("%d reads, want the second status to use the first", reads)
 	}
-	for _, unpaid := range []completeResult{{}, {Failure: &providerFailure{Kind: failureUnavailable}}} {
-		if paid(unpaid) {
-			t.Fatalf("paid(%+v) = true", unpaid)
-		}
+	var out strings.Builder
+	srv.writer = bufio.NewWriter(&out)
+	turn := &runningTurn{askID: "ask-1", round: 1, done: make(chan struct{})}
+	srv.running = turn
+	srv.answerTurn([]byte(`7`), turn, completeResult{Failure: &providerFailure{Kind: failureUnavailable}})
+	<-turn.done
+	if srv.running != nil || !strings.Contains(out.String(), `"id":7`) {
+		t.Fatalf("running %v, wrote %q", srv.running, out.String())
 	}
-	turn := completeResult{Failure: &providerFailure{Kind: failureCancelled, Billing: &providerBilling{Reserved: "1000"}}}
-	if !paid(turn) || !paid(completeResult{Billing: &providerBilling{OperatorCharge: "10"}}) {
-		t.Fatal("a turn that reserved or was charged is not paid")
-	}
-	srv.balanceStale.Store(true)
 	srv.providerStatus()
 	if reads != 2 {
-		t.Fatalf("%d reads, want the balance read again after a paid turn", reads)
-	}
-}
-
-// Answering a paid turn writes its answer, ends the turn, and has the next
-// status read the balance again; an unpaid one leaves the balance read.
-func TestAnsweringAPaidTurnMarksTheBalanceStale(t *testing.T) {
-	for name, tc := range map[string]struct {
-		result completeResult
-		stale  bool
-	}{
-		"paid":   {completeResult{Billing: &providerBilling{Reserved: "1000"}}, true},
-		"unpaid": {completeResult{Failure: &providerFailure{Kind: failureUnavailable}}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			srv := settingsServer(t)
-			var out strings.Builder
-			srv.writer = bufio.NewWriter(&out)
-			turn := &runningTurn{askID: "ask-1", round: 1, done: make(chan struct{})}
-			srv.running = turn
-			srv.answerTurn([]byte(`7`), turn, tc.result)
-			if srv.running != nil || !strings.Contains(out.String(), `"id":7`) || srv.balanceStale.Load() != tc.stale {
-				t.Fatalf("running %v, wrote %q, stale %v", srv.running, out.String(), srv.balanceStale.Load())
-			}
-			<-turn.done
-		})
+		t.Fatalf("%d reads, want the balance read again after a turn", reads)
 	}
 }

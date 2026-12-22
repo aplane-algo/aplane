@@ -15,10 +15,13 @@ before it was renamed `enroll`.
   `--plain` line by line. The model acts as the agent and never signs; it
   is offered no plugin's commands, and apdeploy runs no plugin but the
   provider. The person agrees first to what leaves the machine, and again
-  when the provider's settings or the nodes change. With a payer, the
-  session ends once its turns cost `--max-spend` (1 in the payer's units).
-  The conversation is kept in memory; `/save` writes it to the workspace,
-  and with `/cost` still works after the session ends.
+  when the provider's settings or the nodes change. What its turns spend
+  is bounded by the provider's own per-ask and daily caps, which the
+  consent shows with the payer's balance; `/balance` shows the balance
+  again. The conversation is kept in memory; `/save` writes it to the
+  workspace, every turn included, those the conversation sent to the model
+  keeps nothing of among them, and with `/balance` still works after the
+  session ends.
   apdeploy finds the provider in apshell's client data directory
   (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
   time, and its credential directory defaults to the `apdeploy` directory
@@ -47,54 +50,54 @@ before it was renamed `enroll`.
 
 - **A reply may make any number of tool calls.** The limit of four calls a
   reply is gone, for `ask` and `apdeploy chat`; each turn keeps its limits
-  on rounds and calls. Calls past what is left of a turn's calls are
-  answered, in order, as not run because the calls are spent.
+  on rounds and calls. A reply that asks for more calls than the turn has
+  left runs none of them and is not kept: the host tells the model how many
+  it asked for and how many are left, and the turn goes on.
 
 - **A reply cut off at the output limit no longer ends the turn.** A reply
   with `finish_reason` `length` runs none of its calls and is not kept; the
   host tells the model it was cut off and to write less in one reply, and
-  the turn goes on within its rounds. It used to end the ask.
+  the turn goes on within its rounds. It used to end the ask. A reply not
+  kept, cut off or asking for too many calls, stays in the conversation as
+  a placeholder followed by the host's note, so the roles still alternate;
+  two in a row end the turn. A turn the model never replied to, or whose
+  replies were all not kept, leaves nothing in the conversation, the
+  message that started it included.
 
-- **A paid turn whose reply never arrived counts at the per-ask limit.**
-  When a metered provider's turn fails in transport, or is cancelled before
-  the provider answers, `ask` and `apdeploy chat` count it at the payer's
-  per-ask limit and say the figure is an estimate, as they do a reply billed
-  in another asset, where a failure also says why its billing could not be
-  counted. A reply that was read and reports no billing cost nothing. A
-  payer's per-ask limit of 0 is refused. A turn's answer that the provider wrote
-  before confirming its cancel is now kept, and its billing counts: it used
-  to be dropped. A turn the model never replied to leaves nothing in the
-  conversation, the message that started it included.
+- **Hosts count no spend: the provider's caps bound it.** `ask` and
+  `apdeploy chat` no longer count what model turns cost, and show no spend
+  after a turn. A metered provider's own per-ask and daily caps bound it,
+  and consent shows them. A paid turn must still be billed in the payer's
+  asset under a verified receipt, its settlement pending or confirmed, or
+  the ask ends. The billing a response carries is narrowed to `asset`,
+  `decimals`, `receipt` and `settlement`: `reserved`, `operator_charge`,
+  `total_debit` and `network_fee` are gone, and a failure carries none.
 
-- **A model provider may report its payer's balance and today's spend.**
-  `providerStatus`'s payer takes two optional fields, `balance` and
-  `spent_today`, in base units; the host shows them and does not ask for
-  consent again when they change. ZeroSignal reports the payer's USDC, read
-  from mainnet at most once a minute, and what today's asks count against
-  the daily cap. `ask` shows them when it asks you to allow asks, and
-  `apdeploy chat` at consent, in `/cost` and, the balance, in the status
-  line. A paid turn has the next status read the balance again.
-
-- **`apdeploy chat` shows what was charged beside what it counts.** A turn
-  not yet seen to settle still counts its reserve against the session's cap,
-  since until its settle lands the escrow can pay up to it; the status line,
-  `/cost` and the saved transcript now say what the receipts charged and
-  what is still reserved. `/save` keeps every turn, those the conversation
-  sent to the model keeps nothing of included, with each turn's cost. A
-  model provider's `total_debit` may now come with a pending settlement:
-  the debit the payer's settle takes once it lands. ZeroSignal reports it
-  when it knows the ticket's fee rates.
+- **A model provider may report its payer's balance.** `providerStatus`'s
+  payer takes an optional `balance`, in base units, which the host only
+  shows: one missing, unreadable or malformed is shown as unknown, and
+  never holds up consent or a turn, nor asks for consent again when it
+  changes. ZeroSignal reports the payer's USDC, read from mainnet at most
+  once a minute and again after each turn. `ask` shows it when it asks you
+  to allow asks, and `apdeploy chat` at consent and in `/balance`.
 
 - **`zs model` lists the models ZeroSignal nodes serve, and sets one.**
-  With no name it lists each model the nodes serve now, how many serve it,
-  and the context window and output they declare, marking the one set.
+  With no name it lists each model the nodes serve now that answers in
+  text, how many nodes serve it, and the context window and output they
+  declare, marking the one set; it says how many answer only in other
+  forms, such as images, which an ask cannot use. It lists at most 30, and
+  `zs model --find <text>` those whose names contain text.
   `zs model <name>` changes the model through the same confirmation as
   `zs cap`, and asks consent again; it takes only a model a node serves
-  now, unless `--any` is given. Each turn now asks for up to 8192 tokens
+  now that answers in text, unless `--any` is given, and never a name no
+  setting could hold. Each turn now asks for up to 8192 tokens
   of output, from 2048.
 
 - **`zs status` says frozen USDC cannot be spent,** and `zs recover` on a
   payer `zs withdraw all` closed no longer asks for its pool to be funded.
+  `zs status` on such a payer says its account is closed, not what minimum
+  balance it would hold, and that its tickets are kept in the ledger until
+  their rounds pass, not at their ceiling until settled.
 
 - **apagent is now apdeploy.** The binary and its command are renamed, and
   so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema

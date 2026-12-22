@@ -2132,24 +2132,27 @@ under any other. Declining sends nothing.
    (`ToolExecutor.Unsent`).
 3. A metered provider's reply is used only with billing in the payer's
    asset, a verified receipt and a settlement pending or confirmed
-   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)). The reply must be one
-   assistant choice. Text with `finish_reason` `stop`
+   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)): otherwise the ask ends.
+   The reply must be one assistant choice. Text with `finish_reason` `stop`
    is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
    checked whole before any call runs: unique IDs, and arguments that are
-   one JSON object. A reply may make any number of calls: those past what
-   is left of the ask's 32 run nothing, in the reply's order, and are
-   answered with an error saying the calls are spent (`CallStarted.OverBudget`).
+   one JSON object. A reply may make any number of calls, up to what is
+   left of the ask's 32.
    A call whose arguments do not match the tool's schema (an unknown,
    missing or mistyped argument) runs nothing and counts against the 32: it
    is answered with an error result giving the reason, so the model can
    call it again. So is a call to a tool the ask does not offer, whose
-   error names the tools there are. A reply with `finish_reason` `length`,
-   cut off at the provider's output limit, calls or not, is not kept and
-   none of its calls runs: the host adds a note in the person's role telling
-   the model it was cut off and to write less in one reply, and the ask
-   goes on within its rounds (`modelask.CutOff`; `Result.Notes` holds the
-   positions of the host's notes). Anything else ends the ask; nothing is
-   retried.
+   error names the tools there are. Two kinds of reply are not kept, and
+   none of their calls runs: one with `finish_reason` `length`, cut off at
+   the provider's output limit, calls or not (`modelask.CutOff`), and one
+   that asks for more calls than the ask has left (`modelask.TooManyCalls`).
+   The conversation keeps a placeholder in the model's place and a note in
+   the person's role telling the model why (cut off, so write less in one
+   reply; or asked for N calls with M left, so make fewer), so the roles
+   still alternate, and the ask goes on within its rounds; `Result.Notes`
+   holds the positions of the host's messages. Two such replies in a row,
+   of either kind, end the ask (`RepliesRefused`); a kept reply starts the
+   count again. Anything else ends the ask; nothing is retried.
 4. Calls run one at a time. The person sees each call that acts
    (`execute`, `js`, `jssave`, `jslist`) before it runs, with its outcome
    after; document reads and calls to unknown tools are not shown. Before
@@ -2160,22 +2163,11 @@ under any other. Declining sends nothing.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
-   A turn of a metered provider whose reply was never read (it failed in
-   transport, or was cancelled before the provider answered) counts at the
-   payer's per-ask limit, marked as an estimate (`modelask.Spend`,
-   `Charge.Estimated`), and so does a reply billed in another asset, where
-   a failure says why its billing could not be counted (`Result.BillingErr`).
-   A reply that was read and reports no billing cost nothing. A cancelled
-   turn whose answer the provider wrote first is billed as answered
-   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)). A payer's per-ask
-   limit of 0 is refused, so an estimate always counts something.
-   A turn not yet settled counts at the larger of its reserve and its
-   charge, since until its settle lands the escrow can still pay the
-   operator's own claim, or an arbiter's award, up to the reserve; beside
-   that, `Spend.Charged` keeps what the receipts charged, so a host can
-   show both.
-   A turn the model never replied to leaves nothing in the conversation, the
-   message that started it included.
+   The host counts no spend: what turns cost is bounded by the provider's
+   own per-ask and daily limits, which consent shows.
+   A turn the model never replied to, or whose replies the host kept none
+   of, leaves nothing in the conversation, the message that started it
+   included.
 5. A call whose outcome ends the ask is its last: one the watch halts the
    ask on (below), or one that changes the ask's scope.
 6. Round 20, or any round after the 32nd call, offers no tools, so the
@@ -2187,8 +2179,10 @@ IDs and state are in the output of the call that made it: a command prints
 its own, and after a `js` call the ask lists the submissions algod accepted
 for it (`AskWatch.CallSubmissions`), which a script prints only if it
 chooses. A failure's output names the IDs to check before retrying. The
-payer's `status_command` and `recover_command`, shown at consent, show what
-the provider spent and recover unfinished payments. The answer and every error that can carry
+payer's `status_command` and `recover_command`, shown at consent, show the
+payer's state and recover unfinished payments; consent also shows the
+payer's limits and its balance as the provider last read it, or unknown,
+which never holds up the ask. The answer and every error that can carry
 model or plugin text are escaped (`termsafe`).
 
 **Waiting and stopping.** An ask goes on only while every submission it
@@ -2368,7 +2362,7 @@ apdeploy [-d DIR] policy context NODE [--json]
 apdeploy [-d DIR] policy template NODE [--json]
 apdeploy policy template --role signer|cosigner [--json]
 apdeploy [-d DIR] --mcp --workspace WORKSPACE
-apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain] [--max-spend AMOUNT]
+apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
 apdeploy --version
 ```
 
@@ -2389,7 +2383,7 @@ apdeploy --version
 | `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apdeployapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
 | `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
-| `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then, or when the session ends at its cap or its size. See [apdeploy chat](#apdeploy-chat) |
+| `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then, or when the session ends at its size. See [apdeploy chat](#apdeploy-chat) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
@@ -3004,7 +2998,7 @@ assistant writes, and nothing else as one:
 ### apdeploy chat
 
 ```
-apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain] [--max-spend AMOUNT]
+apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
 ```
 
 The chat gives the [tools](#apdeploy-tools) over `WORKSPACE` to the model of
@@ -3028,29 +3022,27 @@ answered as not run, an oversize result is replaced by an error, and a turn
 that ended without an answer closes with the host's note of why. A call ID
 the conversation used before is refused. The session's log, which `/save`
 writes, keeps more than the history: every turn, one the history keeps
-nothing of included, with the person's message, the host's note of why it
-stopped, and each turn's cost.
+nothing of included, with the person's message and the host's note of why
+it stopped. Beside the history the session keeps which of its messages are
+the host's, from each turn's `Result.Notes`, for
+compaction to tell them from the model's and the person's.
 
 **Consent.** The person agrees before the first turn to `ChatScope` (the
 provider's name, the workspace, the nodes in `nodes.yaml`) and the
 provider's settings (`modelask.Consent`), shown with each node's status
-and, for a metered provider, the payer, its limits and the session cap. A
+and, for a metered provider, the payer, its limits and its balance. A
 turn under anything else is refused before it is sent
 (`ErrConsentNeeded`), and a tool call after which the scope changed ends
-its turn. Everything shown of the provider comes from its status; a
-provider with no payer shows no spend and has no cap.
+its turn. Everything shown of the provider comes from its status.
 
-**Spend.** Each turn's charges come from the provider's billing, checked to
-be in the payer's asset: a settled debit at its total, an unsettled one at
-the most it may come to, and a paid turn whose reply was never read at the
-payer's per-ask limit, an estimate the status line and `/cost` say is one.
-The status line and `/cost` show, beside what the session counts, what the
-receipts charged and what is still reserved. The session ends once its turns cost the cap,
-`--max-spend` in the payer's units (default 1), and each turn's ask gets
-what is left as `Limits.Spend`, which ends it before a round once spent.
-The status before each turn also gives the payer's balance and today's
-spend when the provider knows them; they are shown, at consent, in `/cost`
-and, the balance, in the status line, and consent is not bound to them.
+**Spend.** The session counts no spend and has no cap of its own: what its
+turns cost is bounded by the provider's per-ask and daily limits. Each
+paid turn's billing is still checked (asset, verified receipt, settlement)
+as every ask's is. `/balance` asks the provider's status again
+(`Chat.Payer`) and shows the payer's balance as the provider last read
+it, with its limits; a balance the provider could not read, or gave
+malformed, is unknown, which never holds up consent, a turn or the
+session. The status line shows no money.
 
 **The size end.** Before a turn, the request the history makes
 (`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Over it,
@@ -3060,8 +3052,8 @@ goes on (`ErrMessageTooLarge`); the window's composer and plain mode's line
 reader take no more than that much.
 
 **The window** (`internal/chatui`) renders the engine's events
-(`modelask.Event`: a round started, a charge, the model's text, a reply
-cut off, a call started or finished) and what the host's `chatui.Session` gives it: the
+(`modelask.Event`: a round started, the model's text, a reply cut off or
+asking for too many calls, a call started or finished) and what the host's `chatui.Session` gives it: the
 header, the consent text, each call's line, detail and the steps it leaves
 to people, the status line and the slash commands. It knows no host and no
 plugin (`test/arch/chat_boundary_test.go`). It lays out at 80x24 and
@@ -3073,7 +3065,7 @@ kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
 through the workspace's confined create. Every text in it is fenced, so no
 model or tool text can forge a heading, and the host's notes go under
 `## Host`. A command whose `chatui.Command.AfterEnd` is set (`/save` and
-`/cost`) still runs once the session has ended: the window stays open, and
+`/balance`) still runs once the session has ended: the window stays open, and
 plain mode offers them once before it leaves.
 
 ### Boundary Tests

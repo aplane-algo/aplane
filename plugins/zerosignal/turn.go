@@ -49,7 +49,6 @@ type turnOutcome struct {
 	callsByID map[string]*chatToolCall
 	usage     *zs.Usage
 	ticketID  string
-	openFee   uint64
 	receipt   *zs.ReceiptVerified
 	violation *zs.ReceiptViolated
 	settled   *zs.SettleSubmitted
@@ -83,7 +82,7 @@ func (o *turnOutcome) record(event zs.Event) {
 	case zs.Usage:
 		o.usage = &e
 	case zs.PaymentCommitted:
-		o.ticketID, o.openFee = e.TicketID, e.NetworkFees
+		o.ticketID = e.TicketID
 	case zs.ReceiptVerified:
 		o.receipt = &e
 	case zs.ReceiptViolated:
@@ -165,28 +164,6 @@ func streamFailure(err error, cancelled bool) *providerFailure {
 		}
 	}
 	return failure
-}
-
-// billing is what the turn cost as far as is known: the ceilings it
-// reserved, the receipt's charge, and the payer's network fees for the open
-// and the settle. The caller adds the settlement state, and the whole debit
-// once the settle is seen to land.
-func (o *turnOutcome) billing(reserved, settleFees uint64) *providerBilling {
-	if reserved == 0 && o.receipt == nil {
-		return nil
-	}
-	b := &providerBilling{Asset: payerAsset, Decimals: payerDecimals}
-	if reserved > 0 {
-		b.Reserved = strconv.FormatUint(reserved, 10)
-	}
-	if o.receipt != nil {
-		b.OperatorCharge = strconv.FormatUint(o.receipt.Receipt.AmountCharged, 10)
-		b.Receipt = receiptVerified
-	}
-	if fees := saturatingAdd(o.openFee, settleFees); fees > 0 {
-		b.NetworkFee = &providerAmount{Asset: "ALGO", Decimals: 6, Amount: strconv.FormatUint(fees, 10)}
-	}
-	return b
 }
 
 // maxRefusalQuote bounds the part of a model's refusal a failure quotes.

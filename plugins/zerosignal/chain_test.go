@@ -93,9 +93,8 @@ func TestStatusSaysWhatIsUnknown(t *testing.T) {
 			"Ticket pool: 0.1153 ALGO, 0 tickets open",
 			"Funding:     ALGO enough for one ticket slot",
 		}},
-		"empty": {emptyPayer(), []string{
-			"ALGO:        0.0, 0.1 of it held as minimum balance",
-			"USDC:        not opted in",
+		"closed": {emptyPayer(), []string{
+			"Account:     closed, as zs withdraw all leaves it, or never funded: it holds nothing\n",
 			"Ticket pool: not set up",
 			"Funding:     0.6883 ALGO short of one ticket slot",
 		}},
@@ -117,6 +116,18 @@ func TestStatusSaysWhatIsUnknown(t *testing.T) {
 				t.Errorf("%s: lacks %q:\n%s", name, want, text)
 			}
 		}
+	}
+}
+
+// zs status on a payer zs withdraw all closed says it is closed, not what
+// minimum balance an account it no longer has would hold.
+func TestStatusSaysAClosedPayerIsClosed(t *testing.T) {
+	closed := emptyPayer()
+	if text := closed.text(); strings.Contains(text, "ALGO:") || strings.Contains(text, "USDC:") || !strings.HasPrefix(text, "Account:     closed") {
+		t.Fatalf("a closed payer:\n%s", text)
+	}
+	if text := readyPayer().text(); strings.Contains(text, "closed") {
+		t.Fatalf("an open payer:\n%s", text)
 	}
 }
 

@@ -67,8 +67,8 @@ func (f *fakeSession) Send(ctx context.Context, text string, observe func(modela
 
 func (f *fakeSession) Header() (string, string) { return f.header[0], f.header[1] }
 
-func (f *fakeSession) StatusLine(turnCost uint64) string {
-	return f.status + strings.Repeat("$", int(turnCost))
+func (f *fakeSession) StatusLine() string {
+	return f.status
 }
 
 func (f *fakeSession) Call(started modelask.CallStarted, finished *modelask.CallFinished) CallView {
@@ -98,11 +98,10 @@ func (f *fakeSession) Commands() []Command {
 }
 
 // answers is a turn in which the model says text, after calling each of
-// tools, at a cost of 2.
+// tools.
 func answers(text string, tools ...string) func(context.Context, func(modelask.Event)) (*Turn, error) {
 	return func(_ context.Context, observe func(modelask.Event)) (*Turn, error) {
 		observe(modelask.RoundStarted{Round: 1})
-		observe(modelask.Charged{Round: 1, Charge: modelask.Charge{Amount: 2}})
 		for i, tool := range tools {
 			id := tool + string(rune('a'+i))
 			observe(modelask.CallStarted{ID: id, Name: tool})
@@ -266,7 +265,7 @@ func TestWindowLeavesWhenTheConsentIsDeclined(t *testing.T) {
 // small.
 func TestWindowFitsItsFloor(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
-		session := &fakeSession{t: t, header: [2]string{"signer ok · cosigner ok", "provider · model · TEE required"}, status: "spent 0",
+		session := &fakeSession{t: t, header: [2]string{"signer ok · cosigner ok", "provider · model · TEE required"}, status: "context 3%",
 			turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers(strings.Repeat("A long answer that wraps. ", 12), "deployment_plan")}}
 		p := agreed(t, session, size[0], size[1])
 		p.typed("Hello?")
@@ -274,7 +273,7 @@ func TestWindowFitsItsFloor(t *testing.T) {
 		p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
 		screen := p.w.View()
 		requireFits(t, screen, size[0], size[1])
-		for _, want := range []string{"signer ok", "TEE required", "spent 0$$", "deployment_plan", "STEP for the operator"} {
+		for _, want := range []string{"signer ok", "TEE required", "context 3%", "deployment_plan", "STEP for the operator"} {
 			if !strings.Contains(screen, want) {
 				t.Errorf("%dx%d: the screen lacks %q:\n%s", size[0], size[1], want, screen)
 			}
@@ -548,11 +547,13 @@ func TestWindowAsksAgainWhenTheSettingsChange(t *testing.T) {
 	}
 }
 
-// The window shows a reply cut off at the output limit as a notice.
+// The window shows a reply cut off at the output limit, or asking for more
+// calls than are left, as a notice.
 func TestWindowSaysAReplyWasCutOff(t *testing.T) {
 	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
 		func(_ context.Context, observe func(modelask.Event)) (*Turn, error) {
 			observe(modelask.CutOff{Round: 1, Calls: 1})
+			observe(modelask.TooManyCalls{Round: 2, Calls: 9, Left: 3})
 			observe(modelask.Said{Text: "Done.", Answer: true})
 			return &Turn{}, nil
 		},
@@ -561,7 +562,10 @@ func TestWindowSaysAReplyWasCutOff(t *testing.T) {
 	p.typed("Write it.")
 	p.keys(enter)
 	p.until("the turn", p.idle)
-	if screen := strings.Join(strings.Fields(p.w.View()), " "); !strings.Contains(screen, "so it was not kept and its call did not run") {
-		t.Fatalf("the screen lacks the cut-off notice:\n%s", screen)
+	screen := strings.Join(strings.Fields(p.w.View()), " ")
+	for _, want := range []string{"so it was not kept and its call did not run", "asked for 9 tool calls with 3 left in the turn"} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("the screen lacks %q:\n%s", want, screen)
+		}
 	}
 }

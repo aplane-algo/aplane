@@ -25,7 +25,7 @@ func runPlain(t *testing.T, session Session, input string) (string, error) {
 // each call with what it asks of people, the host's notices and its status
 // line, and runs commands without sending them.
 func TestPlainTalksLineByLine(t *testing.T) {
-	session := &fakeSession{t: t, status: "spent ", turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Hello.\nTwo lines.", "node_status")}}
+	session := &fakeSession{t: t, status: "context 3%", turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Hello.\nTwo lines.", "node_status")}}
 	out, err := runPlain(t, session, "y\nHello?\n/where deployment.yaml\n/help\n/nothing\n/exit\nnot read\n")
 	if err != nil {
 		t.Fatalf("RunPlain() = %v", err)
@@ -34,7 +34,7 @@ func TestPlainTalksLineByLine(t *testing.T) {
 		"CONSENT: what leaves the machine\nAllow this chat with these settings? [y/N] > ",
 		"  · node_status  done\n    STEP for the operator\n",
 		"model  Hello.\n       Two lines.\n",
-		"NOTICE after the turn\nspent $$\n",
+		"NOTICE after the turn\ncontext 3%\n",
 		"STANDS deployment.yaml\n",
 		"/where  where it stands\n/keep  keep the conversation\n/help",
 		"No command /nothing: /help lists them.",
@@ -144,13 +144,15 @@ func TestPlainEscapesWhatTheModelWrote(t *testing.T) {
 	}
 }
 
-// A reply cut off at the output limit is told to the person, with the
-// calls of it that did not run.
+// A reply cut off at the output limit, or asking for more calls than the
+// turn has left, is told to the person, with the calls of it that did not
+// run.
 func TestPlainSaysAReplyWasCutOff(t *testing.T) {
 	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
 		func(_ context.Context, observe func(modelask.Event)) (*Turn, error) {
 			observe(modelask.CutOff{Round: 1, Calls: 2})
 			observe(modelask.CutOff{Round: 2})
+			observe(modelask.TooManyCalls{Round: 3, Calls: 50, Left: 48})
 			observe(modelask.Said{Text: "Done.", Answer: true})
 			return &Turn{}, nil
 		},
@@ -162,6 +164,7 @@ func TestPlainSaysAReplyWasCutOff(t *testing.T) {
 	for _, want := range []string{
 		"The model's reply was cut off at the provider's output limit, so it was not kept and none of its 2 calls ran. The model was asked to write less in one reply.\n",
 		"The model's reply was cut off at the provider's output limit, so it was not kept. The model was asked to write less in one reply.\n",
+		"The model's reply asked for 50 tool calls with 48 left in the turn, so it was not kept and none of them ran. The model was asked to make fewer.\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output lacks %q:\n%s", want, out)

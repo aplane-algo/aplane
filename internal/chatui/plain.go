@@ -30,10 +30,8 @@ type plain struct {
 	in      *bufio.Reader
 	out     io.Writer
 	sent    bool
-	// turnCost is what the running turn has cost; calls are its calls by
-	// ID.
-	turnCost uint64
-	calls    map[string]modelask.CallStarted
+	// calls are the running turn's calls by ID.
+	calls map[string]modelask.CallStarted
 }
 
 // RunPlain runs session line by line, reading the person's lines from in,
@@ -166,7 +164,7 @@ func (p *plain) run(ctx context.Context, command *Command, arg string) {
 func (p *plain) send(ctx context.Context, line string) (bool, error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	p.turnCost, p.calls, p.sent = 0, map[string]modelask.CallStarted{}, true
+	p.calls, p.sent = map[string]modelask.CallStarted{}, true
 	turn, err := p.session.Send(ctx, line, p.observe)
 	if errors.Is(err, ErrConsentNeeded) {
 		p.writeln("The chat's settings changed before the message was sent. Agree to them, then type it again.")
@@ -178,7 +176,7 @@ func (p *plain) send(ctx context.Context, line string) (bool, error) {
 	for _, notice := range turn.Notices {
 		p.writeln(notice)
 	}
-	if status := p.session.StatusLine(p.turnCost); status != "" {
+	if status := p.session.StatusLine(); status != "" {
 		p.writeln(status)
 	}
 	if turn.Ended != "" {
@@ -190,12 +188,12 @@ func (p *plain) send(ctx context.Context, line string) (bool, error) {
 
 func (p *plain) observe(event modelask.Event) {
 	switch e := event.(type) {
-	case modelask.Charged:
-		p.turnCost += e.Charge.Amount
 	case modelask.Said:
 		p.writeln("model  " + strings.ReplaceAll(modelText(e.Text), "\n", "\n       "))
 	case modelask.CutOff:
 		p.writeln(cutOffText(e))
+	case modelask.TooManyCalls:
+		p.writeln(tooManyCallsText(e))
 	case modelask.CallStarted:
 		p.calls[e.ID] = e
 	case modelask.CallFinished:
@@ -218,6 +216,12 @@ func cutOffText(e modelask.CutOff) string {
 		text += fmt.Sprintf(" and none of its %d calls ran", e.Calls)
 	}
 	return text + ". The model was asked to write less in one reply."
+}
+
+// tooManyCallsText is what the person is told of a reply that asked for
+// more calls than the turn had left.
+func tooManyCallsText(e modelask.TooManyCalls) string {
+	return fmt.Sprintf("The model's reply asked for %d tool calls with %d left in the turn, so it was not kept and none of them ran. The model was asked to make fewer.", e.Calls, e.Left)
 }
 
 // modelText is the model's text as it is shown: escaped, its Unicode

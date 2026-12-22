@@ -108,40 +108,30 @@ func (c *Client) Shutdown(timeout time.Duration) error {
 
 // CallCancelling is CallContext for a call the plugin can be asked to
 // stop. When ctx ends or timeout passes first, it runs cancel, given why,
-// on the same connection, and returns cancel's error. The plugin's answers
-// are read in the order it wrote them, so an answer to the call that it
-// wrote before it answered the cancel has arrived by the time cancel
-// returns: that answer is still parsed into result, and answered reports
-// it. A later one is dropped.
-func (c *Client) CallCancelling(ctx context.Context, method string, params, result interface{}, timeout time.Duration, cancel func(cause error) error) (answered bool, err error) {
+// on the same connection, and returns cancel's error; an answer to the
+// call after that is dropped.
+func (c *Client) CallCancelling(ctx context.Context, method string, params, result interface{}, timeout time.Duration, cancel func(cause error) error) error {
 	call, err := c.send(ctx, method, params, timeout, 0)
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
-		return false, cancel(ctx.Err())
+		return cancel(ctx.Err())
 	case errors.Is(err, ErrRequestTimeout):
-		return false, cancel(err)
+		return cancel(err)
 	default:
-		return false, err
+		return err
 	}
 	defer call.close()
 	select {
 	case resp, ok := <-call.replies:
-		err := c.parseReply(resp, ok, result)
-		return err == nil, err
+		return c.parseReply(resp, ok, result)
 	case <-call.ctx.Done():
 	}
 	cause := ctx.Err()
 	if cause == nil {
 		cause = context.Cause(call.ctx)
 	}
-	cancelErr := cancel(cause)
-	select {
-	case resp, ok := <-call.replies:
-		return c.parseReply(resp, ok, result) == nil, cancelErr
-	default:
-		return false, cancelErr
-	}
+	return cancel(cause)
 }
 
 // call makes one call. maxWriterWait, when positive, bounds the wait for

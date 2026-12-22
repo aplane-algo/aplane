@@ -72,11 +72,11 @@ type ProviderStatus struct {
 // network, and the provider's limits on spending. Amounts are unsigned
 // base-10 integer strings in base units of Asset. StatusCommand and
 // RecoverCommand are the provider's commands, as a person types them, that
-// show what the payer spent and recover its unfinished payments: the host
-// shows them when it asks a person to allow asks. Balance, what the payer
-// can still spend on asks, and SpentToday, what today's asks count against
-// DailyLimit, are what the provider knows of them, and empty when it does
-// not know.
+// show the payer's state and recover its unfinished payments: the host
+// shows them when it asks a person to allow asks. Balance is what the payer
+// can spend on asks, as the provider last read it, and empty when it could
+// not: a host only shows it, and one it cannot read is unknown. What asks
+// spend is bounded by the provider's own per-ask and daily limits.
 type ProviderPayer struct {
 	Network        string `json:"network"`
 	Address        string `json:"address"`
@@ -87,7 +87,6 @@ type ProviderPayer struct {
 	StatusCommand  string `json:"status_command"`
 	RecoverCommand string `json:"recover_command"`
 	Balance        string `json:"balance,omitempty"`
-	SpentToday     string `json:"spent_today,omitempty"`
 }
 
 // ChatRequest is the conversation so far and the tools the model may call.
@@ -136,8 +135,8 @@ type ChatFunctionCall struct {
 
 // CompleteResult carries exactly one of Response or Failure. An expected
 // failure is a result, not a JSON-RPC error: an error discards the plugin
-// instance. Billing is what a response cost; a metered provider reports it
-// with every response.
+// instance. Billing is how a metered provider's response was paid for,
+// which it reports with every response.
 type CompleteResult struct {
 	Response *ChatResponse    `json:"response,omitempty"`
 	Billing  *ProviderBilling `json:"billing,omitempty"`
@@ -166,36 +165,22 @@ type ChatUsage struct {
 // ProviderFailure is an expected failure of a model turn: its kind, one of
 // the ProviderFailure* constants, the provider's code distinguishing
 // failures of a kind, such as a cap refusal from a model's, a message for
-// the user and what the turn cost, as far as the provider knows. A metered
-// provider's failure carries billing whenever the turn may have cost
-// anything: one without it says the turn was refused before it spent.
+// the user.
 type ProviderFailure struct {
-	Kind    string           `json:"kind"`
-	Code    string           `json:"code,omitempty"`
-	Message string           `json:"message"`
-	Billing *ProviderBilling `json:"billing,omitempty"`
+	Kind    string `json:"kind"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
 }
 
-// ProviderBilling is what a turn cost, as far as the provider knows.
-// Amounts are unsigned base-10 integer strings in base units of Asset; an
-// amount not yet known is omitted. TotalDebit is the whole debit, protocol
-// fee included.
+// ProviderBilling is how a metered provider's response was paid for: in
+// which asset, whether its receipt verified, and where its settlement
+// stands. What a turn cost is not reported: the provider's own limits
+// bound it.
 type ProviderBilling struct {
-	Asset          string          `json:"asset"`
-	Decimals       uint64          `json:"decimals"`
-	Reserved       string          `json:"reserved,omitempty"`
-	OperatorCharge string          `json:"operator_charge,omitempty"`
-	TotalDebit     string          `json:"total_debit,omitempty"`
-	Receipt        string          `json:"receipt,omitempty"`
-	Settlement     string          `json:"settlement,omitempty"`
-	NetworkFee     *ProviderAmount `json:"network_fee,omitempty"`
-}
-
-// ProviderAmount is an amount in base units of Asset.
-type ProviderAmount struct {
-	Asset    string `json:"asset"`
-	Decimals uint64 `json:"decimals"`
-	Amount   string `json:"amount"`
+	Asset      string `json:"asset"`
+	Decimals   uint64 `json:"decimals"`
+	Receipt    string `json:"receipt,omitempty"`
+	Settlement string `json:"settlement,omitempty"`
 }
 
 // ProviderBilling's receipt and settlement states that can accompany a

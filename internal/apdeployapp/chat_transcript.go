@@ -5,7 +5,6 @@ package apdeployapp
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,10 +35,10 @@ type loggedMessage struct {
 	note    bool
 }
 
-// record adds turn, which the person's text started, to the log, after
-// what the log holds of history: what the turn added to the conversation,
-// or, for a turn the conversation keeps nothing of, the person's text and
-// why it stopped; then what it cost.
+// record keeps turn, which the person's text started: what it added to
+// the conversation, in history, marking the host's messages in notes, and
+// in the log, or, for a turn the conversation keeps nothing of, the
+// person's text and why it stopped in the log only.
 func (c *Chat) record(text string, turn *ChatTurn) {
 	result := turn.Result
 	if turn.Dropped {
@@ -48,38 +47,18 @@ func (c *Chat) record(text string, turn *ChatTurn) {
 			why = result.Err.Error()
 		}
 		c.log = append(c.log, loggedMessage{message: modelask.TextMessage("user", text)},
-			hostNote("Turn stopped before the model replied, so the conversation sent to the model keeps nothing of it: "+why))
+			hostNote("Turn stopped before the model added anything the host kept, so the conversation sent to the model keeps nothing of it: "+why))
 	} else {
-		notes := make(map[int]bool, len(result.Notes))
+		start := len(c.history)
+		c.history = result.History
+		c.notes = append(c.notes[:start:start], make([]bool, len(c.history)-start)...)
 		for _, at := range result.Notes {
-			notes[at] = true
+			c.notes[at] = true
 		}
-		for i := len(c.history); i < len(result.History); i++ {
-			c.log = append(c.log, loggedMessage{message: result.History[i], note: notes[i]})
+		for i := start; i < len(c.history); i++ {
+			c.log = append(c.log, loggedMessage{message: c.history[i], note: c.notes[i]})
 		}
 	}
-	if cost := c.costNote(result.Spent); cost != "" {
-		c.log = append(c.log, hostNote(cost))
-	}
-}
-
-// costNote is what a turn that cost spent cost, in the payer's units, or
-// nothing for a provider without a payer or a turn that cost nothing.
-func (c *Chat) costNote(spent modelask.Spend) string {
-	if c.payer == nil || spent.Amount == 0 {
-		return ""
-	}
-	units := func(n uint64) string {
-		return modelask.AmountText(strconv.FormatUint(n, 10), c.payer.Decimals) + " " + c.payer.Asset
-	}
-	text := "The turn counts " + units(spent.Amount)
-	switch {
-	case spent.Estimated:
-		text += ", an estimate: it failed before the provider said what it cost"
-	case spent.Reserved() > 0:
-		text += fmt.Sprintf(": its receipt charged %s, and the rest is reserved until its settle is seen to land", units(spent.Charged))
-	}
-	return text + "."
 }
 
 func hostNote(text string) loggedMessage {

@@ -324,28 +324,26 @@ func TestAskWarnsOnceWhenSeveralProvidersAreEnabled(t *testing.T) {
 // and that inference is paid on the payer's network; an ask prints no
 // charges. Any change in the provider's settings asks again.
 func TestAskShowsTheProviderSettingsAndNoCharges(t *testing.T) {
-	billing := func(settlement, total string) *jsonrpc.ProviderBilling {
-		return &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement,
-			Reserved: "300000", OperatorCharge: "2310", TotalDebit: total,
-			NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6, Amount: "2000"}}
+	billing := func(settlement string) *jsonrpc.ProviderBilling {
+		return &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement}
 	}
 	turn := askCalls(executeCall("status"))
 	state, plugins, out := newAskTestState(t,
 		func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
 			result := turn(params)
-			result.Billing = billing("confirmed", "2541")
+			result.Billing = billing("confirmed")
 			return result
 		},
 		func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
 			result := askAnswer("Done.")(params)
-			result.Billing = billing("pending", "")
+			result.Billing = billing("pending")
 			return result
 		},
 	)
 	plugins.status = jsonrpc.ProviderStatus{Model: "qwen-tools", SettingsRevision: "4", TEERequired: true,
 		Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
 			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover",
-			Balance: "2500000", SpentToday: "120000"}}
+			Balance: "2500000"}}
 	state.LineReader = askAnswers(t, "y")
 	if err := typed(t, state, "ask go"); err != nil {
 		t.Fatalf("ask = %v", err)
@@ -354,7 +352,7 @@ func TestAskShowsTheProviderSettingsAndNoCharges(t *testing.T) {
 	for _, want := range []string{
 		"  model    qwen-tools\n",
 		"  payer    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ on mainnet, which the provider lets spend 0.5 USDC an ask and 5 USDC a day\n" +
-			"           which holds 2.5 USDC, and today's asks count 0.12 USDC of its daily limit\n",
+			"           which holds 2.5 USDC, as the provider last read it\n",
 		"  routing  relay not required, TEE attestation required\n",
 		"Each model turn is paid from the payer on mainnet, whatever network apshell is on. `zs status` shows what it has spent,\nand `zs recover` recovers unfinished payments.",
 		"zs:\n    Done.",
@@ -451,17 +449,16 @@ func TestAskTellsTheModelWhyItsArgumentsWereRefused(t *testing.T) {
 	}
 }
 
-// A provider failure whose billing cannot be counted is still reported as
-// the failure, the billing's problem beside it.
-func TestAskReportsAFailureWithBillingItCannotCount(t *testing.T) {
-	var out strings.Builder
-	result := &modelask.Result{End: modelask.ProviderFailed, Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureRecoveryRequired, Message: "the settle failed"},
-		BillingErr: errors.New("the provider's billing: the turn was billed in ALGO, not the payer's USDC")}
-	if err := renderAskResult(&out, "zs", result); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.String(); !strings.HasPrefix(got, "zs failed (recovery_required): the settle failed") || !strings.Contains(got, "billed in ALGO") {
-		t.Fatalf("render = %q, want the failure, then the billing's problem", got)
+// A balance the provider could not read, or gave malformed, is unknown in
+// the consent and never refuses it.
+func TestAskConsentShowsAnUnreadBalanceAsUnknown(t *testing.T) {
+	for _, balance := range []string{"", "-1", "\x1b[2J"} {
+		status := &jsonrpc.ProviderStatus{Model: "m", SettingsRevision: "1", Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Address: "PAYER",
+			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover", Balance: balance}}
+		text := askConsentText(apshellapp.AskScope{Provider: "zs", Network: "localnet"}, status)
+		if !strings.Contains(text, "           whose balance is unknown: the provider could not read it\n") || strings.Contains(text, "holds") {
+			t.Errorf("a balance of %q:\n%s", balance, text)
+		}
 	}
 }
 

@@ -111,7 +111,7 @@ func TestProviderStatusReportsTheSettings(t *testing.T) {
 	// The host's field names (internal/plugin/jsonrpc/complete.go).
 	want := `{"model":"gpt-oss-120b","settings_revision":"1","relay_required":true,"tee_required":false,` +
 		`"payer":{"network":"mainnet","address":"` + payer + `","asset":"USDC","decimals":6,` +
-		`"per_ask_limit":"500000","daily_limit":"5000000","status_command":"zs status","recover_command":"zs recover","spent_today":"0"}}`
+		`"per_ask_limit":"500000","daily_limit":"5000000","status_command":"zs status","recover_command":"zs recover"}}`
 	if got := string(got["2"].Result.(json.RawMessage)); got != want {
 		t.Fatalf("providerStatus:\n got %s\nwant %s", got, want)
 	}
@@ -218,20 +218,26 @@ func TestZsStatusShowsTheLedger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := state.ledgerText(); got != "Today:       0.00 USDC counted against the daily cap" {
+	if got := state.ledgerText(false); got != "Today:       0.00 USDC counted against the daily cap" {
 		t.Fatalf("an empty ledger: %q", got)
 	}
 	state.spend.beginTurn(turn("ask-1", 1))
 	mustReserve(t, state.spend, "t1", 100_000)
-	if got := state.ledgerText(); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket at its ceiling until settled" {
+	if got := state.ledgerText(false); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket at its ceiling until settled" {
 		t.Fatalf("one open ticket: %q", got)
+	}
+	if got := state.ledgerText(true); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket kept in the ledger until its rounds pass" {
+		t.Fatalf("one open ticket of a closed payer: %q", got)
 	}
 	mustReserve(t, state.spend, "t2", 20_000)
 	state.spend.latch(errors.New("disk full"))
 	want := "Today:       0.12 USDC counted against the daily cap, 2 tickets at their ceiling until settled\n" +
 		"Accounting:  ZeroSignal spending is blocked: disk full"
-	if got := state.ledgerText(); got != want {
+	if got := state.ledgerText(false); got != want {
 		t.Fatalf("a blocked ledger:\n got %q\nwant %q", got, want)
+	}
+	if got := state.ledgerText(true); !strings.HasPrefix(got, "Today:       0.12 USDC counted against the daily cap, 2 tickets kept in the ledger until their rounds pass\n") {
+		t.Fatalf("a closed payer's ledger: %q", got)
 	}
 }
 

@@ -117,9 +117,6 @@ func TestCompleteCancelsTheTurnOfACancelledAsk(t *testing.T) {
 		!errors.Is(err, context.Canceled) {
 		t.Fatalf("Complete() = %+v, %v, want a confirmed cancel of a cancelled ask", result, err)
 	}
-	if cancelErr.Reply != nil {
-		t.Fatalf("Reply = %+v, want the answer after the cancel dropped", cancelErr.Reply)
-	}
 	if params := <-cancelled; params.AskID != testTurn.AskID || params.Round != testTurn.Round {
 		t.Fatalf("cancelComplete params = %+v, want the turn's ask and round", params)
 	}
@@ -130,35 +127,6 @@ func TestCompleteCancelsTheTurnOfACancelledAsk(t *testing.T) {
 	status, err := m.ProviderStatus(context.Background(), "zs")
 	if err != nil || status.Model != "after" {
 		t.Fatalf("ProviderStatus() after the cancel = %+v, %v, want its own answer", status, err)
-	}
-}
-
-// A provider that answers the cancelled turn before it confirms the cancel,
-// as ZeroSignal does, has that answer kept, so its billing counts.
-func TestCompleteKeepsTheAnswerOfACancelledTurn(t *testing.T) {
-	billing := &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Reserved: "1500"}
-	turn := make(chan func(any), 1)
-	m, received := newConversingProvider(t, func(request providerRequest, reply func(any)) {
-		switch request.method {
-		case jsonrpc.MethodComplete:
-			turn <- reply
-		case jsonrpc.MethodCancelComplete:
-			(<-turn)(jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureCancelled, Code: "settle_unseen", Billing: billing}})
-			reply(jsonrpc.CancelCompleteResult{Status: jsonrpc.CancelCompleteCancelled})
-		}
-	})
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		<-received
-		cancel()
-	}()
-	_, err := m.Complete(ctx, "zs", testTurn)
-	var cancelErr *CompleteCancelledError
-	if !errors.As(err, &cancelErr) || cancelErr.Status != jsonrpc.CancelCompleteCancelled {
-		t.Fatalf("Complete() = %v, want a confirmed cancel", err)
-	}
-	if reply := cancelErr.CancelledReply(); reply == nil || reply.Failure == nil || *reply.Failure.Billing != *billing {
-		t.Fatalf("CancelledReply() = %+v, want the turn's answer with its billing", reply)
 	}
 }
 
