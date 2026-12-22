@@ -128,7 +128,8 @@ list says how many there are, and marks a model whose nodes do not say
 what it answers in. It shows at most 30; `zs model --find <text>` lists
 those whose names contain the text. To find them it reads the operators
 from the escrow through the mainnet algod endpoint, and asks each node for
-its details through another node, a relay, so no node sees your address;
+its details through another node, a relay, so the node asked doesn't see
+your address, though each relay does, and learns which node was asked;
 this takes up to 30 seconds and spends nothing, and it is refused while
 an ask's turn runs. `zs model <name>` takes only a model a
 node serves now that answers in text; add `--any` to choose one that is

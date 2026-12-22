@@ -471,14 +471,24 @@ func TestChatTranscriptKeepsDroppedTurns(t *testing.T) {
 	if strings.Contains(text, cut) {
 		t.Errorf("the transcript keeps the cut-off reply:\n%s", text)
 	}
-	if len(chat.history) != 4 || !slices.Equal(chat.notes, []bool{false, true, true, false}) {
-		t.Fatalf("history = %d messages, notes %v, want the first turn only, its placeholder and note marked", len(chat.history), chat.notes)
+	// The log holds the first turn, with its placeholder and note marked,
+	// then the dropped turn: the person's text and the host's note.
+	if len(chat.history) != 4 || !slices.Equal(logNotes(chat), []bool{false, true, true, false, false, true}) {
+		t.Fatalf("history = %d messages, log notes %v, want the first turn only, its placeholder and note marked", len(chat.history), logNotes(chat))
 	}
 	model.then(paid(says("Applied.")))
 	send(t, chat, "Apply it, then.")
-	if len(chat.history) != 6 || !slices.Equal(chat.notes, []bool{false, true, true, false, false, false}) {
-		t.Fatalf("history = %d messages, notes %v, want the notes kept beside the next turn", len(chat.history), chat.notes)
+	if len(chat.history) != 6 || !slices.Equal(logNotes(chat), []bool{false, true, true, false, false, true, false, false}) {
+		t.Fatalf("history = %d messages, log notes %v, want the next turn marked as no note", len(chat.history), logNotes(chat))
 	}
+}
+
+func logNotes(chat *Chat) []bool {
+	notes := make([]bool, len(chat.log))
+	for i, logged := range chat.log {
+		notes[i] = logged.note
+	}
+	return notes
 }
 
 // A call's ID and its tool's name are code spans, which no backtick in

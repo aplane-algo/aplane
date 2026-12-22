@@ -78,8 +78,9 @@ fees can spend no more.
   non-staging nodes serve it and the context window and largest output the
   nodes declare, if they do, the one set marked. The discovery reads the
   escrow's operator boxes from the mainnet algod endpoint, then asks each
-  node for its details through a relay, another node, so no node sees this
-  machine's address, and dials only public addresses; it is bounded to 30
+  node for its details through a relay, another node, so the node asked
+  doesn't see this machine's address, though the relay does, and learns which
+  node was asked; it dials only public addresses; it is bounded to 30
   seconds, opens no client, so nothing refunds or refreshes, and runs only
   while no turn does. A model answers in text when its declared
   outputs include text or it declares none, the SDK's own rule; one whose

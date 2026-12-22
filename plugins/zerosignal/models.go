@@ -42,7 +42,8 @@ func (m servedModel) answersInText() bool {
 
 // discoverOperators reads the operators from the escrow on mainnet and
 // probes each node's details once, each probe through a relay, another node,
-// so that no node sees this machine's address: the client's own discovery,
+// so that the node probed doesn't see this machine's address (the relay does):
+// the client's own discovery,
 // without opening a client, so no reconciler runs and nothing refreshes
 // after. The probes dial only public addresses, as the client's do.
 func discoverOperators(ctx context.Context, payer string) ([]zs.Operator, error) {
@@ -169,8 +170,8 @@ func tokensText(n uint64) string {
 }
 
 // listModels is zs model [--find <text>]: the models the nodes serve now,
-// those whose names contain find when it is set, through the client, which
-// it opens as a turn does.
+// those whose names contain find when it is set, from one relayed discovery
+// that opens no client.
 func (s *server) listModels(find string) executeResult {
 	models, err := s.servedNow()
 	if err != nil {

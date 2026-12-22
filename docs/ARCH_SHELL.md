@@ -3228,7 +3228,7 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/ask.go` | The `ask` command: origin check, consent, the executor over the tool table, rendering |
 | `internal/apshellcli/ask_scripts.go` | The ask host's confined `jssave` |
 | `internal/apshellapp/ask.go` | apshell's ask: its prompt, limits and scope |
-| `internal/modelask/` | The ask loop and its checks, tool schemas, events and charges, the provider adapter, provider selection and consent |
+| `internal/modelask/` | The ask loop and its checks, tool schemas, events, the paid-turn receipt check, the provider adapter, provider selection and consent |
 | `internal/apshellapp/ask_watch.go` | The ask's watch: its submission record and halts |
 | `internal/scripting/budget.go` | A run's script-time budget and its clock |
 | `internal/submitwatch/` | The watch on a context, and the forced wait |
@@ -3260,7 +3260,7 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apdeployapp/apply.go` | `Agent.Apply`, its rounds and writes |
 | `internal/apdeployapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
 | `cmd/apdeploy/apply.go` | An apply's result as text and JSON |
-| `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent, spend and size end; its tools; the model provider host; `/save` |
+| `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent, balance and size end; its tools; the model provider host; `/save` |
 | `internal/chatui/` | The chat window and plain mode, over a host's `Session` |
 | `cmd/apdeploy/chat.go` | The chat command, and the session as the window shows it |
 

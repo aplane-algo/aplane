@@ -36,8 +36,7 @@ type loggedMessage struct {
 }
 
 // record keeps turn, which the person's text started: what it added to
-// the conversation, in history, marking the host's messages in notes, and
-// in the log, or, for a turn the conversation keeps nothing of, the
+// the conversation, in history, and in the log, marking the host's messages, or, for a turn the conversation keeps nothing of, the
 // person's text and why it stopped in the log only.
 func (c *Chat) record(text string, turn *ChatTurn) {
 	result := turn.Result
@@ -51,12 +50,12 @@ func (c *Chat) record(text string, turn *ChatTurn) {
 	} else {
 		start := len(c.history)
 		c.history = result.History
-		c.notes = append(c.notes[:start:start], make([]bool, len(c.history)-start)...)
+		notes := make(map[int]bool, len(result.Notes))
 		for _, at := range result.Notes {
-			c.notes[at] = true
+			notes[at] = true
 		}
 		for i := start; i < len(c.history); i++ {
-			c.log = append(c.log, loggedMessage{message: c.history[i], note: c.notes[i]})
+			c.log = append(c.log, loggedMessage{message: c.history[i], note: notes[i]})
 		}
 	}
 }

@@ -96,10 +96,6 @@ type Chat struct {
 
 	consent *modelask.Consent[ChatScope]
 	history []jsonrpc.ChatMessage
-	// notes says, for each message of history, whether the host wrote it,
-	// so that compacting the conversation can tell the model's and the
-	// person's words from the host's.
-	notes []bool
 	// log is what the transcript keeps: every turn, those history keeps
 	// nothing of among them, with the host's notes.
 	log   []loggedMessage
