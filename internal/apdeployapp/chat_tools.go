@@ -44,7 +44,7 @@ func (t *chatTools) Call(ctx context.Context, name string, args map[string]any) 
 	arguments, _ := json.Marshal(args)
 	answer := t.byName[name].Call(ctx, arguments)
 	result := mcpResult(answer.Text, answer.Failed)
-	now, err := t.chat.scope()
+	now, err := t.chat.Scope()
 	if err != nil {
 		return result, err
 	}

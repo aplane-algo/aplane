@@ -9,6 +9,19 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **`chat` talks with a model in apshell.** At the interactive prompt,
+  `chat` opens the window `apdeploy chat` uses, with the tools an `ask`
+  gives the model and an ask's limits for each turn, and keeps the
+  conversation until `/exit`. A command's confirmation, such as `send`'s for
+  a lookalike address or a plugin's review, is asked in the window, and
+  declining ends the turn; no prompt there reads a secret. The status line
+  says when a sign request waits for the signer's decision, and Ctrl-C
+  cancels the turn and the request. `/balance` shows the payer and `/save`
+  writes the conversation to `chats/` in the data directory. `ask` stays the
+  one-shot form. The conversation engine `apdeploy chat` ran on moved into
+  `internal/modelask`, where both share it. See
+  [USER_COMMANDS.md](USER_COMMANDS.md#chat).
+
 - **`apdeploy chat` builds deployments by talking with a model.** It gives
   the model of a model provider plugin, such as ZeroSignal, the tools
   `apdeploy --mcp` serves, over a workspace, in a chat window or with

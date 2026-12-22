@@ -79,10 +79,26 @@ type (
 	}
 	commandDoneMsg struct{ text string }
 	noticeMsg      struct{ text string }
+	// questionMsg puts a question to the person; questionGoneMsg withdraws
+	// it, when the turn stopped waiting for it.
+	questionMsg     struct{ question *question }
+	questionGoneMsg struct{ question *question }
+	activityMsg     struct{ text string }
 	// channelMsg is a message read from the channel; the next is read once
 	// it is handled.
 	channelMsg struct{ msg tea.Msg }
 )
+
+// question is a question put to the person, and where their answer goes.
+type question struct {
+	Question
+	answer chan reply
+}
+
+type reply struct {
+	text string
+	err  error
+}
 
 // window is the full-screen chat: a header, the transcript, a status line
 // and the composer.
@@ -109,10 +125,20 @@ type window struct {
 	sent       []string
 	recall     int
 	activity   string
+	// hostActivity is what the running turn's host says it does, shown
+	// over the window's own activity while it is set.
+	hostActivity string
+	// asked is the question the running turn waits on, or nil; draft is
+	// what the composer held when it came.
+	asked      *question
+	draft      string
 	leaveAfter bool
 	ended      string
 	err        error
 }
+
+// composerPlaceholder is what the empty composer says.
+const composerPlaceholder = "Type a message: enter sends, alt+enter or ctrl+j starts a new line, /help lists the commands"
 
 // minWidth and minHeight are the smallest window laid out for, as
 // apadmin's.
@@ -127,7 +153,7 @@ const (
 
 func newWindow(ctx context.Context, session Session) *window {
 	composer := textarea.New()
-	composer.Placeholder = "Type a message: enter sends, alt+enter or ctrl+j starts a new line, /help lists the commands"
+	composer.Placeholder = composerPlaceholder
 	composer.ShowLineNumbers = false
 	composer.Prompt = "> "
 	composer.CharLimit = maxLine
@@ -151,7 +177,9 @@ func RunWindow(ctx context.Context, session Session, in, out *os.File, logs io.W
 	clientlog.SetSink(clientlog.WriterSink(noticeWriter{w.events}))
 	defer clientlog.SetSink(clientlog.WriterSink(logs))
 	program := tea.NewProgram(w, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
-	if _, err := program.Run(); err != nil && !errors.Is(err, tea.ErrProgramKilled) {
+	// A panic is reported; the window being killed, as its context ending
+	// does, is not a failure.
+	if _, err := program.Run(); err != nil && (!errors.Is(err, tea.ErrProgramKilled) || errors.Is(err, tea.ErrProgramPanic)) {
 		return err
 	}
 	return w.finish(out)
@@ -237,6 +265,16 @@ func (w *window) handle(msg tea.Msg) tea.Cmd {
 		w.idle()
 	case noticeMsg:
 		w.notice(termsafe.Line(msg.text))
+	case questionMsg:
+		w.raise(msg.question)
+	case questionGoneMsg:
+		if w.asked == msg.question {
+			w.withdraw()
+		}
+	case activityMsg:
+		if w.state == windowTurn || w.state == windowLeaving {
+			w.hostActivity = termsafe.Line(msg.text)
+		}
 	}
 	w.refresh()
 	return cmd
@@ -287,11 +325,73 @@ func (w *window) startTurn() tea.Cmd {
 	ctx, cancel := context.WithCancel(w.ctx)
 	text := w.pending
 	w.cancel, w.cancelling, w.state, w.activity = cancel, false, windowTurn, "thinking"
+	io := TurnIO{
+		Observe:  func(event modelask.Event) { w.post(eventMsg{event: event}) },
+		Ask:      w.ask,
+		Activity: func(text string) { w.post(activityMsg{text: text}) },
+	}
 	return func() tea.Msg {
-		turn, err := w.session.Send(ctx, text, func(event modelask.Event) { w.events <- eventMsg{event: event} })
-		w.events <- turnDoneMsg{turn: turn, err: err}
+		turn, err := w.session.Send(ctx, text, io)
+		w.post(turnDoneMsg{turn: turn, err: err})
 		return nil
 	}
+}
+
+// post gives the window msg from a turn's goroutine, or drops it once the
+// window's context has ended, when nothing may read it again: a host that
+// waits for its turn to end after the window closes is never held up.
+func (w *window) post(msg tea.Msg) {
+	select {
+	case w.events <- msg:
+	case <-w.ctx.Done():
+	}
+}
+
+// ask puts q to the person and waits for their answer, on the turn's
+// goroutine.
+func (w *window) ask(ctx context.Context, q Question) (string, error) {
+	asked := &question{Question: q, answer: make(chan reply, 1)}
+	w.post(questionMsg{question: asked})
+	select {
+	case a := <-asked.answer:
+		return a.text, a.err
+	case <-ctx.Done():
+		w.post(questionGoneMsg{question: asked})
+		return "", ctx.Err()
+	}
+}
+
+// raise shows a question in place of the composer's message, which it
+// keeps for after.
+func (w *window) raise(q *question) {
+	if w.asked != nil {
+		w.asked.answer <- reply{err: ErrQuestionClosed}
+	} else {
+		w.draft = w.composer.Value()
+	}
+	w.asked, w.transcriptKeys, w.selected = q, false, -1
+	w.composer.Reset()
+	w.composer.Placeholder = "Type your answer: enter answers, esc declines"
+	w.refresh()
+	w.viewport.GotoBottom()
+}
+
+// answer gives the person's answer to the question, or closes it with err.
+func (w *window) answer(text string, err error) {
+	if w.asked == nil {
+		return
+	}
+	w.asked.answer <- reply{text: text, err: err}
+	w.withdraw()
+}
+
+// withdraw takes the question down and gives the composer back its
+// message.
+func (w *window) withdraw() {
+	w.asked = nil
+	w.composer.Placeholder = composerPlaceholder
+	w.composer.SetValue(w.draft)
+	w.draft = ""
 }
 
 func (w *window) event(event modelask.Event) {
@@ -328,6 +428,8 @@ func (w *window) turnActivity(text string) {
 func (w *window) turnDone(msg turnDoneMsg) tea.Cmd {
 	w.cancel()
 	w.cancel = nil
+	w.answer("", ErrQuestionClosed)
+	w.hostActivity = ""
 	if errors.Is(msg.err, ErrConsentNeeded) && !w.leaveAfter {
 		return w.askConsent()
 	}
@@ -386,6 +488,9 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if w.asked != nil {
+		return w.questionKey(msg)
+	}
 	switch msg.String() {
 	case "pgup", "pgdown":
 		var cmd tea.Cmd
@@ -403,10 +508,33 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 	return w.composerKey(msg)
 }
 
-// interrupt cancels the running turn or command.
+// questionKey is a key pressed while a question waits for its answer.
+func (w *window) questionKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "enter":
+		w.answer(strings.TrimSpace(w.composer.Value()), nil)
+		w.refresh()
+		return nil
+	case "esc":
+		w.answer("", ErrQuestionClosed)
+		w.refresh()
+		return nil
+	case "pgup", "pgdown":
+		var cmd tea.Cmd
+		w.viewport, cmd = w.viewport.Update(msg)
+		return cmd
+	}
+	var cmd tea.Cmd
+	w.composer, cmd = w.composer.Update(msg)
+	return cmd
+}
+
+// interrupt cancels the running turn or command, and closes a question
+// the turn waits on.
 func (w *window) interrupt() {
 	switch w.state {
 	case windowTurn, windowLeaving:
+		w.answer("", ErrQuestionClosed)
 		w.cancel()
 		w.cancelling, w.state, w.activity = true, windowTurn, "cancelling"
 	case windowBusy:

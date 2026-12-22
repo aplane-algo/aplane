@@ -124,7 +124,7 @@ func TestChatShowsTheBalanceOnDemand(t *testing.T) {
 		t.Fatalf("the consent:\n%s", consent.Text)
 	}
 	consent.Agree()
-	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
+	if _, err := session.Send(t.Context(), "Hello?", chatui.TurnIO{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := session.StatusLine(); got != "context 12%" {
@@ -158,35 +158,35 @@ func TestChatShowsTheBalanceOnDemand(t *testing.T) {
 // A turn's ends become notices, a session's end its reason, and a turn
 // refused for consent the window's ErrConsentNeeded.
 func TestChatTurnsAsTheyAreShown(t *testing.T) {
-	chat := &fakeChat{err: apdeployapp.ErrConsentNeeded}
+	chat := &fakeChat{err: modelask.ErrConsentNeeded}
 	session := newChatSession(chat, "model-a", nil)
-	if _, err := session.Send(t.Context(), "Hi", nil); !errors.Is(err, chatui.ErrConsentNeeded) {
+	if _, err := session.Send(t.Context(), "Hi", chatui.TurnIO{}); !errors.Is(err, chatui.ErrConsentNeeded) {
 		t.Fatalf("Send() = %v, want ErrConsentNeeded", err)
 	}
 	chat.err = nil
 	chat.turn = &apdeployapp.ChatTurn{
-		Result:       &modelask.Result{End: modelask.ProviderFailed, Failure: &jsonrpc.ProviderFailure{Kind: "busy", Message: hostileText}},
+		Turn: modelask.Turn{Result: &modelask.Result{End: modelask.ProviderFailed, Failure: &jsonrpc.ProviderFailure{Kind: "busy", Message: hostileText}},
+			Ended: modelask.ErrChatTooLarge},
 		ScopeChanged: &apdeployapp.ChatScopeChangedError{},
-		Ended:        apdeployapp.ErrChatTooLarge,
 	}
-	turn, err := session.Send(t.Context(), "Hi", nil)
+	turn, err := session.Send(t.Context(), "Hi", chatui.TurnIO{})
 	if err != nil || len(turn.Notices) != 2 || !strings.HasPrefix(turn.Notices[0], "model-a failed (busy)") || !strings.Contains(turn.Ended, "too large to send") {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
 	requireNoControl(t, "the notices", strings.Join(turn.Notices, "\n"))
 
 	// A message the model never answered is said to be dropped.
-	chat.turn = &apdeployapp.ChatTurn{Dropped: true, Result: &modelask.Result{End: modelask.ProviderFailed,
-		Failure: &jsonrpc.ProviderFailure{Kind: "recovery_required", Message: "settle failed"}}}
-	turn, err = session.Send(t.Context(), "Hi", nil)
+	chat.turn = &apdeployapp.ChatTurn{Turn: modelask.Turn{Dropped: true, Result: &modelask.Result{End: modelask.ProviderFailed,
+		Failure: &jsonrpc.ProviderFailure{Kind: "recovery_required", Message: "settle failed"}}}}
+	turn, err = session.Send(t.Context(), "Hi", chatui.TurnIO{})
 	if err != nil || len(turn.Notices) != 2 || turn.Notices[0] != "model-a failed (recovery_required): settle failed" ||
 		!strings.Contains(turn.Notices[1], "keeps nothing of it") || turn.Ended != "" {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
 
 	// A message too large to send is refused, and the session goes on.
-	chat.err = fmt.Errorf("%w: with it the conversation is 600 KiB", apdeployapp.ErrMessageTooLarge)
-	turn, err = session.Send(t.Context(), "Hi", nil)
+	chat.err = fmt.Errorf("%w: with it the conversation is 600 KiB", modelask.ErrMessageTooLarge)
+	turn, err = session.Send(t.Context(), "Hi", chatui.TurnIO{})
 	if err != nil || len(turn.Notices) != 1 || !strings.Contains(turn.Notices[0], "Not sent: the message is too large") || turn.Ended != "" {
 		t.Fatalf("Send() of a message too large = %+v, %v", turn, err)
 	}

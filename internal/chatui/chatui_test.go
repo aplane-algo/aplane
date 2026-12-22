@@ -35,6 +35,8 @@ type fakeSession struct {
 	ran    []string
 	status string
 	header [2]string
+	// io is the running turn's, for a turn that asks the person.
+	io TurnIO
 	// unescaped makes Call break its contract, showing a tool's name as the
 	// model sent it.
 	unescaped bool
@@ -51,8 +53,9 @@ func (f *fakeSession) Consent(context.Context) (*Consent, error) {
 }
 
 // Send refuses, as a host does, a turn the person did not agree to.
-func (f *fakeSession) Send(ctx context.Context, text string, observe func(modelask.Event)) (*Turn, error) {
+func (f *fakeSession) Send(ctx context.Context, text string, io TurnIO) (*Turn, error) {
 	f.mu.Lock()
+	f.io = io
 	if !f.agreed {
 		f.mu.Unlock()
 		f.t.Errorf("Send(%q) without consent", text)
@@ -62,7 +65,7 @@ func (f *fakeSession) Send(ctx context.Context, text string, observe func(modela
 	turn := f.turns[0]
 	f.turns = f.turns[1:]
 	f.mu.Unlock()
-	return turn(ctx, observe)
+	return turn(ctx, io.Observe)
 }
 
 func (f *fakeSession) Header() (string, string) { return f.header[0], f.header[1] }

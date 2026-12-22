@@ -23,10 +23,11 @@ type Session interface {
 	// Consent is what the person must agree to before the next turn, or nil
 	// when they have.
 	Consent(ctx context.Context) (*Consent, error)
-	// Send runs one turn with the person's text, telling observe of it as
-	// it goes. It returns ErrConsentNeeded, sending nothing, when the person
-	// must agree again first; any other error ends the session as failed.
-	Send(ctx context.Context, text string, observe func(modelask.Event)) (*Turn, error)
+	// Send runs one turn with the person's text, reaching the person
+	// through turn as it goes. It returns ErrConsentNeeded, sending
+	// nothing, when the person must agree again first; any other error ends
+	// the session as failed.
+	Send(ctx context.Context, text string, turn TurnIO) (*Turn, error)
 	// Header is the window's header: its left side, and its right.
 	Header() (left, right string)
 	// StatusLine is what the status line shows of the session beside the
@@ -41,6 +42,37 @@ type Session interface {
 // ErrConsentNeeded is a turn that was not sent, since the person must
 // agree to the session's settings again.
 var ErrConsentNeeded = errors.New("agree to the chat's settings first")
+
+// TurnIO is how a running turn reaches the person. Its functions may be
+// called from the goroutine that runs the turn, and from others it starts.
+type TurnIO struct {
+	// Observe is told of the turn's events.
+	Observe func(modelask.Event)
+	// Ask puts question to the person and blocks until they answer it,
+	// returning their answer, a line. It returns ErrQuestionClosed when they
+	// close it without answering, and ctx's error when ctx ends first.
+	Ask func(ctx context.Context, question Question) (string, error)
+	// Activity is what the turn does beside its events, such as waiting
+	// for someone, shown on the status line while it runs; empty clears it.
+	Activity func(text string)
+}
+
+// Question is a question a host puts to the person during a turn. Anyone
+// may have written its text: chatui escapes it.
+type Question struct {
+	// Text is what the person is asked about, shown above the prompt.
+	Text string
+	// Prompt is the question itself.
+	Prompt string
+}
+
+var (
+	// ErrQuestionClosed is a question the person closed without answering.
+	ErrQuestionClosed = errors.New("the question was closed without an answer")
+	// ErrNoQuestions is a question put to a chat that has no window to ask
+	// it in.
+	ErrNoQuestions = errors.New("this chat has no window to ask a question in")
+)
 
 // Consent is what the person agrees to. Text is the host's, escaped.
 type Consent struct {

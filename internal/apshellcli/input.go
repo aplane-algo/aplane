@@ -5,6 +5,7 @@ package apshellcli
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"strings"
 )
@@ -29,7 +30,15 @@ func (r *REPLState) setTemporaryPrompt(prompt string) func() {
 	}
 }
 
+// errChatReadsPromptsOnly is a read of the person's input during a chat
+// other than a prompt's answer: lines pasted or typed into a command, which
+// the chat's window does not take.
+var errChatReadsPromptsOnly = errors.New("this reads lines typed at the shell prompt, which a chat cannot give it")
+
 func (r *REPLState) readInteractiveLine() (string, error) {
+	if r.prompter != nil {
+		return "", errChatReadsPromptsOnly
+	}
 	if r.LineReaderContext != nil {
 		return r.LineReaderContext(r.commandContext())
 	}
@@ -48,7 +57,7 @@ func (r *REPLState) readInteractiveLine() (string, error) {
 }
 
 func (r *REPLState) hasInteractiveLineReader() bool {
-	return r.LineReaderContext != nil || r.LineReader != nil
+	return r.LineReaderContext != nil || r.LineReader != nil || r.prompter != nil
 }
 
 // confirm asks a person to confirm an action, [y/N], and reports whether
@@ -73,8 +82,13 @@ func (r *REPLState) yesNo(prompt string) (bool, error) {
 	return answer == "y" || answer == "yes", nil
 }
 
-// readPromptLine shows prompt and reads one line, trimmed.
+// readPromptLine shows prompt and reads one line, trimmed. During a chat
+// the chat's window asks it.
 func (r *REPLState) readPromptLine(prompt string) (string, error) {
+	if r.prompter != nil {
+		line, err := r.prompter(prompt)
+		return strings.TrimSpace(line), err
+	}
 	restorePrompt := r.setTemporaryPrompt(prompt)
 	defer restorePrompt()
 

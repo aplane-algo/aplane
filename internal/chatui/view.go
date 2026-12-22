@@ -22,6 +22,7 @@ var (
 	stepsStyle    = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).BorderForeground(lipgloss.Color("11")).PaddingLeft(1)
 	blockStyle    = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).BorderForeground(lipgloss.Color("244")).PaddingLeft(1)
 	consentStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("11")).Padding(0, 1)
+	questionStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("14")).Padding(0, 1)
 	headingStyle  = lipgloss.NewStyle().Bold(true).Underline(true)
 	boldStyle     = lipgloss.NewStyle().Bold(true)
 	codeStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -62,7 +63,15 @@ func (w *window) header(width int) string {
 // statusLine is what the window is doing, then the host's account of the
 // session.
 func (w *window) statusLine(width int) string {
-	parts := []string{w.activity}
+	activity := w.activity
+	switch {
+	case w.state == windowLeaving:
+	case w.asked != nil:
+		activity = "a question for you below · enter: answer · esc: decline · ctrl+c: cancel the turn"
+	case w.hostActivity != "" && !w.cancelling:
+		activity = w.hostActivity
+	}
+	parts := []string{activity}
 	if status := w.session.StatusLine(); status != "" && w.state != windowConsent {
 		parts = append(parts, status)
 	}
@@ -79,11 +88,24 @@ func (w *window) body() string {
 		text := strings.TrimRight(w.consent.Text, "\n") + "\n\ny: allow this chat with these settings · n: leave"
 		return consentStyle.Width(width - 2).Render(text)
 	}
-	rendered := make([]string, len(w.entries))
+	rendered := make([]string, len(w.entries), len(w.entries)+1)
 	for i := range w.entries {
 		rendered[i] = w.renderEntry(i, width)
 	}
+	if w.asked != nil {
+		rendered = append(rendered, w.renderQuestion(width))
+	}
 	return strings.Join(rendered, "\n")
+}
+
+// renderQuestion is the question the turn waits on, below the transcript:
+// what it is about, then the prompt, escaped.
+func (w *window) renderQuestion(width int) string {
+	text := strings.TrimRight(termsafe.Lines(w.asked.Text), "\n")
+	if text != "" {
+		text += "\n\n"
+	}
+	return questionStyle.Width(width - 2).Render(text + boldStyle.Render(termsafe.Line(w.asked.Prompt)))
 }
 
 // scrollTo shows entry i when it is out of view.

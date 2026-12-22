@@ -15,7 +15,7 @@ Complete command reference for the APlane shell (`apshell`).
 | **Rekeying** | `rekey list`, `rekey`, `unrekey` |
 | **ASA Management** | `asa list`, `asa add`, `asa remove`, `asa clear` |
 | **Configuration** | `network`, `connect`, `disconnect`, `enroll`, `endpoints`, `cosigner status`, `write`, `verbose`, `loglevel`, `simulate`, `config` |
-| **Automation** | `js`, `jssave`, `jslist`, `script`, `ask` |
+| **Automation** | `js`, `jssave`, `jslist`, `script`, `ask`, `chat` |
 | **Plugins** | `plugins` |
 | **Session** | `help`, `clear`, `quit` |
 
@@ -2253,6 +2253,63 @@ ask write a script that lists my ALGO balances and save it as balances.js
 The bundled model provider is ZeroSignal: enable it, fund its payer and
 manage it with its `zs` commands as described in
 [USER_ZEROSIGNAL.md](USER_ZEROSIGNAL.md).
+
+---
+
+### chat
+
+Talk with a model in a chat window, with the tools an [`ask`](#ask) gives
+it. The model runs in the first model provider plugin `plugins.yaml`
+enables, as an ask's does.
+
+```
+chat
+```
+
+Each message you send is a turn: the model may run commands and scripts,
+under an ask's limits for each turn (20 model turns and 32 tool calls),
+until it answers. The conversation is kept until you leave, and each turn
+gives the model all of it, so you can reply to an answer and build on what
+came before. Each call is one line; Tab moves to the conversation, where Up
+and Down pick a call and Enter shows its arguments, what the command
+printed, and its result. Every transaction waits for its confirmation, and
+the turn stops as an ask does: when a submission fails or its outcome is
+not known, when the signer refuses, when a command fails partway, and when
+you decline a confirmation.
+
+**Confirmations are asked in the window.** A command's prompt, such as
+`send`'s for an address that looks like one you know or a plugin's review
+of its transactions, opens a question below what the command printed:
+type the answer and press Enter. Esc closes the question, which declines
+it, and declining ends the turn. No prompt in a chat reads a secret: one
+that would ask for one is refused, and so is a command that reads pasted
+lines, such as `keyreg` with no arguments. Run those at the shell prompt.
+
+While a sign request waits for the signer's decision, which its operator
+may have to approve, the status line says so. Ctrl-C cancels the turn, and
+a sign request still waiting with it, which apshell withdraws from the
+signer.
+
+Before your first message the window shows what leaves the machine and
+asks to allow it, as an ask does: the provider, its model and whether it
+requires TEE attestation, the network, the signer and the plugins, and a
+payer with its limits. Account details the model reads in one turn are sent
+to the provider again with every later turn. A change of network, signer
+connection, plugins or the provider's settings asks again before the next
+turn, and a call that makes one ends its turn. The header shows the
+network, the signer connection, the provider and TEE.
+
+| Command | Does |
+|---|---|
+| `/balance` | Shows the provider's payer, what it holds as the provider last read it, and its limits |
+| `/save` | Writes the conversation to a new `chats/chat-TIME.md` in the data directory, mode 0600 |
+| `/help` | Lists the commands |
+| `/exit` | Returns to the shell prompt; so does Ctrl-D |
+
+`chat` runs only from a line typed at the interactive `apshell` prompt, on
+a terminal: not in a script, through MCP, in apconsole's shell pane, or
+from the model itself. The provider's own commands, such as `zs`, are typed
+at the shell prompt, never in a chat. `ask` stays the one-shot form.
 
 ---
 
