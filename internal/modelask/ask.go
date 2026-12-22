@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -26,7 +27,16 @@ import (
 type Provider interface {
 	// Status is the provider's current settings, checked.
 	Status(ctx context.Context) (*jsonrpc.ProviderStatus, error)
+	// Complete is one model turn. The error of a turn cancelled after the
+	// provider answered it has a CancelledReply method that gives the
+	// answer, which is not used but whose billing counts.
 	Complete(ctx context.Context, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
+}
+
+// cancelledReply is a turn's error that carries the answer the provider
+// gave before the turn's cancel.
+type cancelledReply interface {
+	CancelledReply() *jsonrpc.CompleteResult
 }
 
 // ToolExecutor is the tool surface an ask offers its model.
@@ -130,11 +140,12 @@ type Result struct {
 	// Calls is the number of tool calls answered, those to a tool the ask
 	// does not offer among them.
 	Calls int
-	// Spent is what the ask's model turns cost, in base units of the
-	// payer's asset, each as its Charge says; Unsettled reports a turn
-	// whose debit was not yet seen to land, counted at the most it may be.
-	Spent     uint64
-	Unsettled bool
+	// Spent is what the ask's model turns cost.
+	Spent Spend
+	// BillingErr is why the billing of the turn that ended the ask could
+	// not be counted, for ProviderFailed: the turn is counted as
+	// Estimated.
+	BillingErr error
 	// History is the history the ask was given, then what the ask added:
 	// each reply that called tools and the results the model was given,
 	// and for Answered the answer. It can always be sent again with the
@@ -142,7 +153,9 @@ type Result struct {
 	// each call of its last reply that did not run as not run, keeps no
 	// result too large to send, and ends with a note of the host's in the
 	// model's place saying how the turn ended, so the person's next message
-	// follows the model's, as providers expect.
+	// follows the model's, as providers expect. An ask that ended before
+	// the model replied keeps no trace of the person's message either, so
+	// a cancelled request is never acted on later.
 	History []jsonrpc.ChatMessage
 }
 
@@ -183,6 +196,9 @@ func closeTurn(end End, history []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
 	history = slices.Clip(history)
 	if end == Answered {
 		return history
+	}
+	if n := len(history); n > 0 && history[n-1].Role == "user" {
+		return history[:n-1]
 	}
 	answered := make(map[string]bool)
 	for i := len(history) - 1; i >= 0 && history[i].Role != "user"; i-- {
@@ -227,7 +243,7 @@ func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool
 		if withTools {
 			request.Tools = offered
 		}
-		if limits.Spend > 0 && result.Spent >= limits.Spend {
+		if limits.Spend > 0 && result.Spent.Amount >= limits.Spend {
 			result.end(SpendReached, errors.New("the ask's turns cost what the host allows an ask"))
 			return messages
 		}
@@ -271,6 +287,13 @@ func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool
 func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompleteParams, withTools bool) (jsonrpc.ChatMessage, bool) {
 	reply, err := a.Provider.Complete(ctx, params)
 	if err != nil {
+		var cancelled cancelledReply
+		var late *jsonrpc.CompleteResult
+		if errors.As(err, &cancelled) {
+			late = cancelled.CancelledReply()
+		}
+		// A turn that fails in transport may still have been charged.
+		_ = a.chargeTurn(result, params.Round, late, true)
 		// err says whether the provider confirmed the turn's cancel.
 		if ctx.Err() != nil {
 			result.end(Interrupted, err)
@@ -279,31 +302,20 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 		}
 		return jsonrpc.ChatMessage{}, false
 	}
-	// What a turn cost counts whatever its reply, a failure's included.
-	if payer := a.Status.Payer; payer != nil {
-		billing := reply.Billing
-		if billing == nil && reply.Failure != nil {
-			billing = reply.Failure.Billing
-		}
-		charge, err := chargeOf(billing, payer)
-		if err != nil {
-			result.end(InvalidReply, fmt.Errorf("the provider's billing: %w", err))
-			return jsonrpc.ChatMessage{}, false
-		}
-		result.charge(charge)
-		if billing != nil {
-			a.observe(Charged{Round: params.Round, Charge: charge})
-		}
-	}
+	billingErr := a.chargeTurn(result, params.Round, reply, false)
 	message, err := acceptReply(reply, withTools)
 	if err != nil {
 		var failure *providerFailureError
 		if errors.As(err, &failure) {
-			result.Failure = failure.failure
+			result.Failure, result.BillingErr = failure.failure, billingErr
 			result.end(ProviderFailed, err)
 		} else {
 			result.end(InvalidReply, err)
 		}
+		return jsonrpc.ChatMessage{}, false
+	}
+	if billingErr != nil {
+		result.end(InvalidReply, billingErr)
 		return jsonrpc.ChatMessage{}, false
 	}
 	// No tool runs, and no answer counts, from a paid turn whose receipt
@@ -317,6 +329,39 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 	return message, true
 }
 
+// chargeTurn counts what a paid turn cost, whatever its reply, a failure's
+// included, and returns why its billing could not be counted. A turn whose
+// reply reports no usable billing is counted at the payer's per-ask limit,
+// the most a turn may cost, when it may have cost anything: it failed in
+// transport, or its billing was not in the payer's asset. A reply that is
+// read and reports no billing says the turn cost nothing.
+func (a Ask) chargeTurn(result *Result, round int, reply *jsonrpc.CompleteResult, failed bool) error {
+	payer := a.Status.Payer
+	if payer == nil {
+		return nil
+	}
+	var billing *jsonrpc.ProviderBilling
+	if reply != nil {
+		billing = reply.Billing
+		if billing == nil && reply.Failure != nil {
+			billing = reply.Failure.Billing
+		}
+	}
+	charge, err := chargeOf(billing, payer)
+	switch {
+	case err != nil:
+		err = fmt.Errorf("the provider's billing: %w", err)
+		charge = estimate(payer)
+	case billing == nil && failed:
+		charge = estimate(payer)
+	case billing == nil:
+		return nil
+	}
+	result.charge(charge)
+	a.observe(Charged{Round: round, Charge: charge})
+	return err
+}
+
 // runCalls runs a round's validated calls one at a time, adding each
 // result to messages, and reports whether the ask goes on.
 func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []jsonrpc.ChatTool, schemas map[string]*toolSchema, messages []jsonrpc.ChatMessage, calls []toolCall) ([]jsonrpc.ChatMessage, bool) {
@@ -327,10 +372,13 @@ func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []
 		}
 		var content string
 		var stop error
-		a.observe(CallStarted{ID: call.id, Name: call.name, Args: call.args, Unknown: call.unknown})
-		if call.unknown {
+		a.observe(CallStarted{ID: call.id, Name: call.name, Args: call.args, Unknown: call.unknown, Refused: call.refused})
+		switch {
+		case call.unknown:
 			content = unknownToolResult(call.name, schemas)
-		} else {
+		case call.refused != nil:
+			content = toolError(fmt.Sprintf("This call was not run: its arguments do not match the schema of %s: %v. Call it again with arguments that do.", call.name, call.refused))
+		default:
 			content, stop = a.Tools.Call(ctx, call.name, call.args)
 		}
 		result.Calls++
@@ -363,8 +411,7 @@ func (r *Result) end(end End, err error) {
 }
 
 func (r *Result) charge(c Charge) {
-	r.Spent = saturatingAdd(r.Spent, c.Amount)
-	r.Unsettled = r.Unsettled || c.Amount > 0 && !c.Settled
+	r.Spent = r.Spent.Plus(Spend{Amount: c.Amount, Unsettled: c.Amount > 0 && !c.Settled, Estimated: c.Estimated})
 }
 
 func (a Ask) observe(event Event) {
@@ -468,16 +515,19 @@ type toolCall struct {
 	id   string
 	name string
 	args map[string]any
-	// unknown is a call to a tool the ask does not offer, which runs nothing.
+	// unknown is a call to a tool the ask does not offer, and refused one
+	// whose arguments its tool's schema refuses: neither runs anything.
 	unknown bool
+	refused error
 }
 
 // validateToolCalls checks a reply's whole batch before any call runs:
 // its size against the round's and the ask's budgets, and each call's ID,
-// function and arguments. A call to a tool the ask does not offer is not
-// an invalid batch: it is answered with an error the model can act on,
-// since a name is the slip a model most often makes and running nothing is
-// safe. Its arguments must still be a JSON object, as every call's must.
+// function and arguments, which must be a JSON object. A call to a tool
+// the ask does not offer, or whose arguments its schema refuses, is not an
+// invalid batch: it is answered with an error the model can act on, since
+// a name or an argument is the slip a model most often makes, and running
+// nothing is safe.
 func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSchema, seenIDs map[string]bool, perRound, remaining int) ([]toolCall, error) {
 	if len(calls) > perRound {
 		return nil, fmt.Errorf("the reply makes %d tool calls; a reply may make %d", len(calls), perRound)
@@ -498,19 +548,17 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSch
 		if call.Type != "function" {
 			return nil, fmt.Errorf("tool call %q has type %q, not function", call.ID, call.Type)
 		}
-		schema, ok := schemas[call.Function.Name]
-		if !ok {
-			if _, err := objectArguments(call.Function.Arguments); err != nil {
-				return nil, fmt.Errorf("tool call %q to %s: %w", call.ID, call.Function.Name, err)
-			}
-			validated[i] = toolCall{id: call.ID, name: call.Function.Name, unknown: true}
-			continue
-		}
-		args, err := schema.check(call.Function.Arguments)
+		args, err := objectArguments(call.Function.Arguments)
 		if err != nil {
 			return nil, fmt.Errorf("tool call %q to %s: %w", call.ID, call.Function.Name, err)
 		}
 		validated[i] = toolCall{id: call.ID, name: call.Function.Name, args: args}
+		schema, ok := schemas[call.Function.Name]
+		if !ok {
+			validated[i].unknown = true
+			continue
+		}
+		validated[i].refused = schema.checkValue("", args)
 	}
 	for id := range batch {
 		seenIDs[id] = true
@@ -539,9 +587,16 @@ func toolMessage(id, content string) jsonrpc.ChatMessage {
 }
 
 // objectArguments decodes a call's arguments, which must be a JSON object.
+// objectArguments are a call's arguments, a JSON object and nothing after
+// it, its numbers kept as written for the schema to check.
 func objectArguments(arguments string) (map[string]any, error) {
+	decoder := json.NewDecoder(strings.NewReader(arguments))
+	decoder.UseNumber()
 	var args map[string]any
-	if err := json.Unmarshal([]byte(arguments), &args); err != nil || args == nil {
+	if err := decoder.Decode(&args); err != nil || args == nil {
+		return nil, errors.New("arguments are not a JSON object")
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("arguments are not a JSON object")
 	}
 	return args, nil

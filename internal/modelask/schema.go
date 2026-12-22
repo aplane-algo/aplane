@@ -6,13 +6,10 @@ package modelask
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math/big"
 	"slices"
-	"strings"
 
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
@@ -133,25 +130,6 @@ func join(at, name string) string {
 // integer is n's value when n is written as an integer.
 func integer(n json.Number) (*big.Int, bool) {
 	return new(big.Int).SetString(string(n), 10)
-}
-
-// check decodes a call's arguments, a JSON object, and checks them against
-// the schema: no unknown or missing properties, and each of its type.
-// Numbers are kept as they were written, as json.Number.
-func (s *toolSchema) check(arguments string) (map[string]any, error) {
-	decoder := json.NewDecoder(strings.NewReader(arguments))
-	decoder.UseNumber()
-	var args map[string]any
-	if err := decoder.Decode(&args); err != nil || args == nil {
-		return nil, errors.New("arguments are not a JSON object")
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("arguments are not a JSON object")
-	}
-	if err := s.checkValue("", args); err != nil {
-		return nil, err
-	}
-	return args, nil
 }
 
 func (s *toolSchema) checkValue(at string, value any) error {

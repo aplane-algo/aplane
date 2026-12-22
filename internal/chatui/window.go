@@ -37,7 +37,8 @@ const (
 	windowBusy
 	// windowLeaving asks whether to leave while a turn runs.
 	windowLeaving
-	// windowEnded shows why the session ended.
+	// windowEnded shows why the session ended, and runs only the commands
+	// that still run.
 	windowEnded
 )
 
@@ -101,7 +102,9 @@ type window struct {
 	composer       textarea.Model
 	width, height  int
 
-	cancel     context.CancelFunc
+	cancel context.CancelFunc
+	// cancelling is a turn the person cancelled, whose events still come.
+	cancelling bool
 	pending    string
 	sent       []string
 	recall     int
@@ -112,11 +115,11 @@ type window struct {
 	err        error
 }
 
-// MinWidth and MinHeight are the smallest window laid out for, as
+// minWidth and minHeight are the smallest window laid out for, as
 // apadmin's.
 const (
-	MinWidth     = 80
-	MinHeight    = 24
+	minWidth     = 80
+	minHeight    = 24
 	composerRows = 3
 	// chrome is the rows around the transcript: the header, two rules, the
 	// status line and the composer.
@@ -128,21 +131,22 @@ func newWindow(ctx context.Context, session Session) *window {
 	composer.Placeholder = "Type a message: enter sends, alt+enter or ctrl+j starts a new line, /help lists the commands"
 	composer.ShowLineNumbers = false
 	composer.Prompt = "> "
-	composer.CharLimit = MaxLine
+	composer.CharLimit = maxLine
 	composer.MaxHeight = 0
 	composer.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
 	composer.SetHeight(composerRows)
 	composer.Focus()
 	return &window{
 		ctx: ctx, session: session, events: make(chan tea.Msg, 256),
-		selected: -1, viewport: viewport.New(MinWidth, MinHeight-chrome), composer: composer, activity: "starting",
+		selected: -1, viewport: viewport.New(minWidth, minHeight-chrome), composer: composer, activity: "starting",
 	}
 }
 
 // RunWindow runs session in a full-screen window on the terminal in and
 // out until the person leaves, then prints why the session ended, if it
-// did. What the client logs meanwhile shows in the transcript, and goes to
-// logs after. It returns the session's failure, or nil.
+// did and did not fail. What the client logs meanwhile shows in the
+// transcript, and goes to logs after. It returns the session's failure,
+// which the caller prints, or nil.
 func RunWindow(ctx context.Context, session Session, in, out *os.File, logs io.Writer) error {
 	w := newWindow(ctx, session)
 	clientlog.SetSink(clientlog.WriterSink(noticeWriter{w.events}))
@@ -151,10 +155,19 @@ func RunWindow(ctx context.Context, session Session, in, out *os.File, logs io.W
 	if _, err := program.Run(); err != nil && !errors.Is(err, tea.ErrProgramKilled) {
 		return err
 	}
+	return w.finish(out)
+}
+
+// finish prints why the session ended, once the window has closed, and
+// returns its failure: a failure is the caller's to print.
+func (w *window) finish(out io.Writer) error {
+	if w.err != nil {
+		return w.err
+	}
 	if w.ended != "" {
 		_, _ = fmt.Fprintln(out, w.ended)
 	}
-	return w.err
+	return nil
 }
 
 // noticeWriter gives the window what the client logs, a line at a time. A
@@ -222,7 +235,7 @@ func (w *window) handle(msg tea.Msg) tea.Cmd {
 	case commandDoneMsg:
 		w.add(&entry{kind: entryBlock, text: msg.text})
 		w.cancel()
-		w.state, w.activity = windowIdle, "waiting for you"
+		w.idle()
 	case noticeMsg:
 		w.notice(termsafe.Line(msg.text))
 	}
@@ -253,16 +266,28 @@ func (w *window) fail(err error) {
 }
 
 // end shows why the session ended; the window stays until the person
-// leaves, and RunWindow prints the reason after it.
+// leaves, so they can still save it, and RunWindow prints the reason
+// after it.
 func (w *window) end(text string) {
-	w.ended, w.state, w.activity = text, windowEnded, "the chat has ended · ctrl+d: leave"
+	w.ended = text
 	w.notice(text)
+	w.idle()
+}
+
+// idle waits for the person, who once the session has ended may only run
+// the commands that still run.
+func (w *window) idle() {
+	if w.ended != "" {
+		w.state, w.activity = windowEnded, "the chat has ended · "+afterEnd(w.session.Commands())+" · ctrl+d: leave"
+		return
+	}
+	w.state, w.activity = windowIdle, "waiting for you"
 }
 
 func (w *window) startTurn() tea.Cmd {
 	ctx, cancel := context.WithCancel(w.ctx)
 	text := w.pending
-	w.cancel, w.state, w.activity, w.turnCost = cancel, windowTurn, "thinking", 0
+	w.cancel, w.cancelling, w.state, w.activity, w.turnCost = cancel, false, windowTurn, "thinking", 0
 	return func() tea.Msg {
 		turn, err := w.session.Send(ctx, text, func(event modelask.Event) { w.events <- eventMsg{event: event} })
 		w.events <- turnDoneMsg{turn: turn, err: err}
@@ -273,21 +298,29 @@ func (w *window) startTurn() tea.Cmd {
 func (w *window) event(event modelask.Event) {
 	switch e := event.(type) {
 	case modelask.RoundStarted:
-		w.activity = "thinking"
+		w.turnActivity("thinking")
 	case modelask.Charged:
 		w.turnCost += e.Charge.Amount
 	case modelask.Said:
 		w.add(&entry{kind: entryModel, text: e.Text})
 	case modelask.CallStarted:
 		w.add(&entry{kind: entryCall, call: e})
-		w.activity = "calling " + termsafe.Line(e.Name)
+		w.turnActivity("calling " + termsafe.Line(e.Name))
 	case modelask.CallFinished:
 		for _, item := range w.entries {
 			if item.kind == entryCall && item.call.ID == e.ID && item.finished == nil {
 				item.finished = &e
 			}
 		}
-		w.activity = "thinking"
+		w.turnActivity("thinking")
+	}
+}
+
+// turnActivity is what the running turn does, unless the status line asks
+// the person something or says the turn is being cancelled.
+func (w *window) turnActivity(text string) {
+	if w.state == windowTurn && !w.cancelling {
+		w.activity = text
 	}
 }
 
@@ -298,7 +331,7 @@ func (w *window) turnDone(msg turnDoneMsg) tea.Cmd {
 		return w.askConsent()
 	}
 	w.pending = ""
-	w.state, w.activity = windowIdle, "waiting for you"
+	w.idle()
 	switch {
 	case errors.Is(msg.err, ErrConsentNeeded):
 	case msg.err != nil:
@@ -342,6 +375,9 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 		return w.consentKey(msg)
 	case windowLeaving:
 		w.state, w.activity = windowTurn, "thinking"
+		if w.cancelling {
+			w.activity = "cancelling"
+		}
 		if msg.String() == "y" {
 			w.leaveAfter = true
 			w.interrupt()
@@ -371,7 +407,7 @@ func (w *window) interrupt() {
 	switch w.state {
 	case windowTurn, windowLeaving:
 		w.cancel()
-		w.state, w.activity = windowTurn, "cancelling"
+		w.cancelling, w.state, w.activity = true, windowTurn, "cancelling"
 	case windowBusy:
 		w.cancel()
 	}
@@ -395,7 +431,7 @@ func (w *window) consentKey(msg tea.KeyMsg) tea.Cmd {
 		if w.pending != "" {
 			return w.startTurn()
 		}
-		w.state, w.activity = windowIdle, "waiting for you"
+		w.idle()
 		w.refresh()
 		return nil
 	case "n", "N", "esc":
@@ -491,22 +527,43 @@ func (w *window) recalling() bool {
 	return value == "" || w.recall < len(w.sent) && value == w.sent[w.recall]
 }
 
-// submit sends the composer's text, or runs the command it is.
+// submit sends the composer's text, or runs the command it is. Once the
+// session has ended only the commands that still run do.
 func (w *window) submit() tea.Cmd {
 	text := strings.TrimSpace(w.composer.Value())
-	if text == "" || w.state != windowIdle {
+	if text == "" || w.state != windowIdle && w.state != windowEnded {
 		return nil
 	}
+	name, arg, isCommand := parseCommand(text)
 	w.sent = append(w.sent, text)
 	w.recall = len(w.sent)
 	w.composer.Reset()
-	if name, arg, ok := parseCommand(text); ok {
+	if w.state == windowEnded && !w.runsAfterEnd(name, isCommand) {
+		w.notice("The chat has ended; the commands that still work are " + afterEnd(w.session.Commands()) + ".")
+		w.refresh()
+		return nil
+	}
+	if isCommand {
 		return w.command(name, arg)
 	}
 	w.pending = text
 	w.add(&entry{kind: entryYou, text: text})
 	w.refresh()
 	return w.askConsent()
+}
+
+// runsAfterEnd reports whether the command name, if the text is one, still
+// runs once the session has ended.
+func (w *window) runsAfterEnd(name string, isCommand bool) bool {
+	if !isCommand {
+		return false
+	}
+	switch name {
+	case "/exit", "/quit", "/help":
+		return true
+	}
+	command := findCommand(w.session.Commands(), name)
+	return command != nil && command.AfterEnd
 }
 
 func (w *window) command(name, arg string) tea.Cmd {
@@ -533,14 +590,14 @@ func (w *window) command(name, arg string) tea.Cmd {
 }
 
 func (w *window) tooSmall() bool {
-	return w.width > 0 && w.height > 0 && (w.width < MinWidth || w.height < MinHeight)
+	return w.width > 0 && w.height > 0 && (w.width < minWidth || w.height < minHeight)
 }
 
 // layout sizes the transcript and the composer to the window.
 func (w *window) layout() {
-	w.viewport.Width = max(w.width, MinWidth)
-	w.viewport.Height = max(w.height-chrome, MinHeight-chrome)
-	w.composer.SetWidth(max(w.width, MinWidth))
+	w.viewport.Width = max(w.width, minWidth)
+	w.viewport.Height = max(w.height-chrome, minHeight-chrome)
+	w.composer.SetWidth(max(w.width, minWidth))
 	w.refresh()
 }
 

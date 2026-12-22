@@ -17,7 +17,8 @@ before it was renamed `enroll`.
   provider. The person agrees first to what leaves the machine, and again
   when the provider's settings or the nodes change. With a payer, the
   session ends once its turns cost `--max-spend` (1 in the payer's units).
-  The conversation is kept in memory; `/save` writes it to the workspace.
+  The conversation is kept in memory; `/save` writes it to the workspace,
+  and with `/cost` still works after the session ends.
   apdeploy finds the provider in apshell's client data directory
   (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
   time, and its credential directory defaults to the `apdeploy` directory
@@ -35,7 +36,32 @@ before it was renamed `enroll`.
   no longer set: a plugin that reads it must read the new one. The
   bundled ZeroSignal plugin and the haystack example do. apshell's `ask`
   loop moved into its own package, `internal/modelask`, for apdeploy to
-  share; `ask` behaves as before.
+  share.
+
+- **`ask` answers a call with bad arguments instead of ending.** A tool
+  call whose arguments do not match the tool's schema now runs nothing and
+  is answered with an error giving the reason, counting against the ask's
+  calls, so the model can call it again; it used to end the ask. A batch
+  that is too large, repeats an ID, or has arguments that are not one JSON
+  object still ends it.
+
+- **A paid turn that fails without billing counts at the per-ask limit.**
+  When a metered provider's turn fails, or is cancelled, without billing the
+  host can count, `ask` and `apdeploy chat` count it at the payer's per-ask
+  limit and say the figure is an estimate; a failure also says why its
+  billing could not be counted. A turn's answer that the provider wrote
+  before confirming its cancel is now kept, and its billing counts: it used
+  to be dropped. A turn the model never replied to leaves nothing in the
+  conversation, the message that started it included.
+
+- **A model provider may report its payer's balance and today's spend.**
+  `providerStatus`'s payer takes two optional fields, `balance` and
+  `spent_today`, in base units; the host shows them and does not ask for
+  consent again when they change. ZeroSignal reports the payer's USDC, read
+  from mainnet at most once a minute, and what today's asks count against
+  the daily cap. `ask` shows them when it asks you to allow asks, and
+  `apdeploy chat` at consent, in `/cost` and, the balance, in the status
+  line.
 
 - **apagent is now apdeploy.** The binary and its command are renamed, and
   so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema

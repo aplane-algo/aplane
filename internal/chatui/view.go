@@ -39,12 +39,12 @@ func (w *window) View() string {
 	if w.tooSmall() {
 		return termsafe.Screen(lipgloss.NewStyle().MaxWidth(w.width).MaxHeight(w.height).Render(fmt.Sprintf(
 			"Window too small\n\nThe chat needs at least %dx%d; this window is %dx%d.\nEnlarge the window to continue.\n\nctrl+c: cancel the turn · ctrl+d: leave",
-			MinWidth, MinHeight, w.width, w.height)))
+			minWidth, minHeight, w.width, w.height)))
 	}
-	width := max(w.width, MinWidth)
+	width := max(w.width, minWidth)
 	rule := ruleStyle.Render(strings.Repeat("─", width))
 	composer := strings.Repeat("\n", composerRows-1)
-	if w.state != windowConsent && w.state != windowEnded {
+	if w.state != windowConsent {
 		composer = w.composer.View()
 	}
 	return termsafe.Screen(strings.Join([]string{w.header(width), rule, w.viewport.View(), rule, w.statusLine(width), composer}, "\n"))

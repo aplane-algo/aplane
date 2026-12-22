@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +70,9 @@ func requireNoControl(t *testing.T, what, text string) {
 // and warns once that other providers were passed over; everything a node
 // or the provider wrote is escaped.
 func TestChatConsentShowsWhatThePersonAgreesTo(t *testing.T) {
-	chat := &fakeChat{consent: testConsent(testPayer(), false)}
+	payer := testPayer()
+	payer.Balance, payer.SpentToday = "2500000", "120000"
+	chat := &fakeChat{consent: testConsent(payer, false)}
 	session := newChatSession(chat, "model-a", []string{"model-b"})
 	consent, err := session.Consent(t.Context())
 	if err != nil || consent == nil {
@@ -77,7 +81,8 @@ func TestChatConsentShowsWhatThePersonAgreesTo(t *testing.T) {
 	for _, want := range []string{
 		"Several model provider plugins are enabled: using model-a, the first in plugins.yaml, and not model-b.",
 		"model provider model-a",
-		"payer      PAYER on mainnet, which the provider lets spend 0.5 USDC a turn and 5 USDC a day",
+		"payer      PAYER on mainnet, which the provider lets spend 0.5 USDC a turn and 5 USDC a day\n" +
+			"             which holds 2.5 USDC, and today's asks count 0.12 USDC of its daily limit\n",
 		"this chat  ends once its turns cost 1 USDC",
 		"finance-signer  signer",
 		"finance-cosigner  unavailable",
@@ -128,7 +133,7 @@ func TestChatWithoutAPayerShowsNoSpend(t *testing.T) {
 		t.Fatalf("/cost = %q", got)
 	}
 
-	chat = &fakeChat{consent: testConsent(testPayer(), true), turn: chat.turn, spend: apdeployapp.ChatSpend{Spent: 250000, Cap: 1_000_000}}
+	chat = &fakeChat{consent: testConsent(testPayer(), true), turn: chat.turn, spend: apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000}, Cap: 1_000_000}}
 	session = newChatSession(chat, "model-a", nil)
 	consent, _ = session.Consent(t.Context())
 	consent.Agree()
@@ -137,6 +142,31 @@ func TestChatWithoutAPayerShowsNoSpend(t *testing.T) {
 	}
 	if got := session.StatusLine(1500); got != "turn 0.0015 · session 0.25 / 1 USDC · context 12%" {
 		t.Fatalf("StatusLine() = %q", got)
+	}
+
+	// A turn that failed before its cost was known makes the spend an
+	// estimate, which the status line and /cost say.
+	chat.spend.Spend = modelask.Spend{Amount: 500000, Unsettled: true, Estimated: true}
+	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.StatusLine(500000); got != "turn 0.5 · session 0.5 / 1 USDC (an estimate: /cost says why) · context 12%" {
+		t.Fatalf("StatusLine() = %q", got)
+	}
+	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "counted at the payer's per-ask limit, so this is an estimate") {
+		t.Fatalf("/cost = %q", got)
+	}
+
+	// What the payer holds and has spent today, once the provider says.
+	chat.spend = apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000}, Cap: 1_000_000, Balance: "2500000", SpentToday: "120000"}
+	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.StatusLine(0); got != "turn 0 · session 0.25 / 1 USDC · payer holds 2.5 · context 12%" {
+		t.Fatalf("StatusLine() = %q", got)
+	}
+	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "It holds 2.5 USDC, and today's asks count 0.12 USDC of its daily limit, as the provider last said.") {
+		t.Fatalf("/cost = %q", got)
 	}
 }
 
@@ -159,6 +189,24 @@ func TestChatTurnsAsTheyAreShown(t *testing.T) {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
 	requireNoControl(t, "the notices", strings.Join(turn.Notices, "\n"))
+
+	// A failure whose billing could not be counted is still the failure;
+	// a message the model never answered is said to be dropped.
+	chat.turn = &apdeployapp.ChatTurn{Dropped: true, Result: &modelask.Result{End: modelask.ProviderFailed,
+		Failure:    &jsonrpc.ProviderFailure{Kind: "recovery_required", Message: "settle failed"},
+		BillingErr: errors.New("the turn was billed in ALGO, not the payer's USDC")}}
+	turn, err = session.Send(t.Context(), "Hi", nil)
+	if err != nil || len(turn.Notices) != 2 || !strings.HasPrefix(turn.Notices[0], "model-a failed (recovery_required): settle failed Its billing could not be counted: the turn was billed in ALGO") ||
+		!strings.Contains(turn.Notices[1], "keeps nothing of it") || turn.Ended != "" {
+		t.Fatalf("Send() = %+v, %v", turn, err)
+	}
+
+	// A message too large to send is refused, and the session goes on.
+	chat.err = fmt.Errorf("%w: with it the conversation is 600 KiB", apdeployapp.ErrMessageTooLarge)
+	turn, err = session.Send(t.Context(), "Hi", nil)
+	if err != nil || len(turn.Notices) != 1 || !strings.Contains(turn.Notices[0], "Not sent: the message is too large") || turn.Ended != "" {
+		t.Fatalf("Send() of a message too large = %+v, %v", turn, err)
+	}
 }
 
 func toolResult(t *testing.T, value any, failed bool) string {
@@ -199,6 +247,25 @@ func TestChatCallsAsTheyAreShown(t *testing.T) {
 	}
 	if unknown := session.Call(modelask.CallStarted{ID: "3", Name: "sign", Unknown: true}, &modelask.CallFinished{ID: "3", Name: "sign"}); unknown.Outcome != "no such tool" {
 		t.Fatalf("an unknown call = %+v", unknown)
+	}
+	refused := session.Call(modelask.CallStarted{ID: "4", Name: "node_status", Refused: errors.New(`argument "node" is not a string`)},
+		&modelask.CallFinished{ID: "4", Name: "node_status", Result: toolResult(t, "its arguments do not match", true)})
+	if refused.Outcome != "arguments refused" || !strings.Contains(refused.Detail, "its arguments do not match") {
+		t.Fatalf("a refused call = %+v", refused)
+	}
+}
+
+// Saving and the spend still work once the session has ended; nothing
+// else does.
+func TestChatSavesAfterItEnds(t *testing.T) {
+	var after []string
+	for _, command := range newChatSession(&fakeChat{}, "model-a", nil).Commands() {
+		if command.AfterEnd {
+			after = append(after, command.Name)
+		}
+	}
+	if !slices.Equal(after, []string{"/cost", "/save"}) {
+		t.Fatalf("commands after the end = %q", after)
 	}
 }
 

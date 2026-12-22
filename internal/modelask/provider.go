@@ -15,6 +15,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 // maxDecimals is the most decimal places an amount may have: a uint64 has
@@ -100,11 +101,18 @@ func (c Consent[S]) Covers(scope S, status *jsonrpc.ProviderStatus) bool {
 		return false
 	}
 	a, b := c.Status, *status
-	if (a.Payer == nil) != (b.Payer == nil) || a.Payer != nil && *a.Payer != *b.Payer {
+	if (a.Payer == nil) != (b.Payer == nil) || a.Payer != nil && payerTerms(*a.Payer) != payerTerms(*b.Payer) {
 		return false
 	}
 	a.Payer, b.Payer = nil, nil
 	return a == b
+}
+
+// payerTerms is what a person agrees to of a payer: not what it holds or
+// has spent, which change with every turn.
+func payerTerms(payer jsonrpc.ProviderPayer) jsonrpc.ProviderPayer {
+	payer.Balance, payer.SpentToday = "", ""
+	return payer
 }
 
 // CheckProviderStatus checks what a person is shown before they allow
@@ -140,6 +148,14 @@ func CheckProviderStatus(status *jsonrpc.ProviderStatus) error {
 	}
 	if err := CheckAmount("daily limit", payer.DailyLimit); err != nil {
 		return err
+	}
+	for _, known := range []struct{ what, amount string }{{"balance", payer.Balance}, {"spend today", payer.SpentToday}} {
+		if known.amount == "" {
+			continue
+		}
+		if err := CheckAmount(known.what, known.amount); err != nil {
+			return err
+		}
 	}
 	for _, command := range []struct{ what, text string }{
 		{"status", payer.StatusCommand},
@@ -188,6 +204,39 @@ type Charge struct {
 	// the most the turn may still come to: the larger of what it reserved
 	// and what its receipt charged.
 	Settled bool
+	// Estimated is a turn whose cost the provider did not report, which
+	// failed or was cancelled before it could: Amount is the payer's
+	// per-ask limit, the most a turn may cost.
+	Estimated bool
+}
+
+// estimate is the charge of a turn whose cost is not known.
+func estimate(payer *jsonrpc.ProviderPayer) Charge {
+	// CheckProviderStatus checked the limit.
+	limit, _ := strconv.ParseUint(payer.PerAskLimit, 10, 64)
+	return Charge{Amount: limit, Estimated: true}
+}
+
+// Spend is what model turns cost, in base units of the payer's asset.
+type Spend struct {
+	// Amount counts each turn as its Charge says.
+	Amount uint64
+	// Unsettled reports a turn whose debit was not yet seen to land,
+	// counted at the most it may come to.
+	Unsettled bool
+	// Estimated reports a turn whose cost the provider did not report,
+	// counted at the payer's per-ask limit.
+	Estimated bool
+}
+
+// Plus is s and t together. An amount past the largest uint64 stays
+// there.
+func (s Spend) Plus(t Spend) Spend {
+	amount := s.Amount + t.Amount
+	if amount < s.Amount {
+		amount = math.MaxUint64
+	}
+	return Spend{Amount: amount, Unsettled: s.Unsettled || t.Unsettled, Estimated: s.Estimated || t.Estimated}
 }
 
 // chargeOf is what billing says a turn cost, which must be in the payer's
@@ -217,11 +266,19 @@ func chargeOf(billing *jsonrpc.ProviderBilling, payer *jsonrpc.ProviderPayer) (C
 	return Charge{Amount: max(amounts[1], amounts[2])}, nil
 }
 
-func saturatingAdd(a, b uint64) uint64 {
-	if a > math.MaxUint64-b {
-		return math.MaxUint64
+// PayerFundsText is what a checked payer holds and has spent today, as far
+// as the provider knows, in the payer's units, escaped, or empty when it
+// knows neither.
+func PayerFundsText(payer *jsonrpc.ProviderPayer) string {
+	asset := " " + termsafe.Line(payer.Asset)
+	var parts []string
+	if payer.Balance != "" {
+		parts = append(parts, "holds "+AmountText(payer.Balance, payer.Decimals)+asset)
 	}
-	return a + b
+	if payer.SpentToday != "" {
+		parts = append(parts, "today's asks count "+AmountText(payer.SpentToday, payer.Decimals)+asset+" of its daily limit")
+	}
+	return strings.Join(parts, ", and ")
 }
 
 // AmountText is a checked amount in base units in its asset's units, with

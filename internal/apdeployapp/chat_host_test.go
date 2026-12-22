@@ -59,7 +59,7 @@ func installPlugins(t *testing.T, names ...string) string {
 // The host takes the first enabled model provider, and starts no other
 // plugin: asking the provider starts the provider alone.
 func TestModelHostRunsTheModelProviderOnly(t *testing.T) {
-	if _, err := OpenModelHost(""); !errors.Is(err, ErrNoClientData) {
+	if _, err := OpenModelHost(""); !errors.Is(err, errNoClientData) {
 		t.Fatalf("OpenModelHost(\"\") = %v", err)
 	}
 	if _, err := OpenModelHost(installPlugins(t, "swap")); !errors.Is(err, modelask.ErrNoProvider) {
@@ -78,16 +78,18 @@ func TestModelHostRunsTheModelProviderOnly(t *testing.T) {
 		t.Fatalf("OpenModelHost() with the first provider broken = %+v, %v, want model-next", host, err)
 	}
 
-	host, err := OpenModelHost(installPlugins(t, "swap", "model-zs", "tinyman"))
-	if err != nil || host.Name != "model-zs" {
-		t.Fatalf("OpenModelHost() = %+v, %v", host, err)
-	}
-	defer host.Close()
+	root = installPlugins(t, "swap", "model-zs", "tinyman")
+	plugins := manager.NewManagerWithDataDir(root)
 	var started []string
-	host.plugins.SetTestHooks(manager.TestHooks{StartPluginInstance: func(plugin *discovery.Plugin) (*manager.Instance, error) {
+	plugins.SetTestHooks(manager.TestHooks{StartPluginInstance: func(plugin *discovery.Plugin) (*manager.Instance, error) {
 		started = append(started, plugin.Manifest.Name)
 		return nil, errors.New("not started in this test")
 	}})
+	host, err := openModelHost(plugins, root)
+	if err != nil || host.Name != "model-zs" {
+		t.Fatalf("openModelHost() = %+v, %v", host, err)
+	}
+	defer host.Close()
 	provider := host.Provider()
 	if _, err := provider.Status(t.Context()); err == nil {
 		t.Fatal("Status() of a provider that did not start = nil")

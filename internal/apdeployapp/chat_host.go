@@ -9,19 +9,33 @@ import (
 	"fmt"
 
 	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
 )
 
-// ErrNoClientData is a chat with no client data root to find its model
+// errNoClientData is a chat with no client data root to find its model
 // provider plugin in.
-var ErrNoClientData = errors.New("no client data directory: use -client-data DIR or set APCLIENT_DATA")
+var errNoClientData = errors.New("no client data directory: use -client-data DIR or set APCLIENT_DATA")
+
+// modelPlugins is all of the plugin manager a chat may use: it finds the
+// enabled plugins, asks a model provider for its status and its turns, and
+// stops what it started. It cannot run a plugin's commands or have one
+// sign.
+type modelPlugins interface {
+	DiscoverPluginsCached() ([]*discovery.Plugin, error)
+	ProviderStatus(ctx context.Context, pluginName string) (*jsonrpc.ProviderStatus, error)
+	Complete(ctx context.Context, pluginName string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
+	StopAll()
+}
+
+var _ modelPlugins = (*manager.Manager)(nil)
 
 // ModelHost runs the first model provider plugin enabled in a client data
 // root, among the plugins apshell runs, and no other plugin: it asks the
 // provider only for its status and for model turns.
 type ModelHost struct {
-	plugins *manager.Manager
+	plugins modelPlugins
 	// Name is the provider plugin's name.
 	Name string
 	// PassedOver are the other model providers enabled, which it does not
@@ -33,9 +47,12 @@ type ModelHost struct {
 // data root clientData.
 func OpenModelHost(clientData string) (*ModelHost, error) {
 	if clientData == "" {
-		return nil, ErrNoClientData
+		return nil, errNoClientData
 	}
-	plugins := manager.NewManagerWithDataDir(clientData)
+	return openModelHost(manager.NewManagerWithDataDir(clientData), clientData)
+}
+
+func openModelHost(plugins modelPlugins, clientData string) (*ModelHost, error) {
 	discovered, err := plugins.DiscoverPluginsCached()
 	if err != nil {
 		return nil, err
@@ -52,33 +69,10 @@ func OpenModelHost(clientData string) (*ModelHost, error) {
 
 // Provider is the provider plugin, as a chat asks it.
 func (h *ModelHost) Provider() modelask.Provider {
-	return hostedProvider{modelask.PluginProvider{Host: h.plugins, Name: h.Name}}
+	return modelask.PluginProvider{Host: h.plugins, Name: h.Name}
 }
 
 // Close stops the provider plugin, if it runs.
 func (h *ModelHost) Close() {
 	h.plugins.StopAll()
-}
-
-// hostedProvider says plainly when another host holds the provider's
-// state, as an apshell or another apdeploy running it does.
-type hostedProvider struct {
-	modelask.PluginProvider
-}
-
-func (p hostedProvider) Status(ctx context.Context) (*jsonrpc.ProviderStatus, error) {
-	status, err := p.PluginProvider.Status(ctx)
-	return status, p.inUse(err)
-}
-
-func (p hostedProvider) Complete(ctx context.Context, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
-	result, err := p.PluginProvider.Complete(ctx, params)
-	return result, p.inUse(err)
-}
-
-func (p hostedProvider) inUse(err error) error {
-	if errors.Is(err, manager.ErrPluginStateInUse) {
-		return fmt.Errorf("the model provider %s is in use by another apshell or apdeploy; close it, or wait: %w", p.Name, err)
-	}
-	return err
 }

@@ -24,12 +24,14 @@ type Said struct {
 	Answer bool
 }
 
-// CallStarted is a validated call about to run, or for a tool the ask does
-// not offer, about to be answered as unknown.
+// CallStarted is a validated call about to run, or one about to be
+// answered with an error, running nothing: Unknown, for a tool the ask
+// does not offer, or Refused, why its tool's schema refuses its arguments.
 type CallStarted struct {
 	ID, Name string
 	Args     map[string]any
 	Unknown  bool
+	Refused  error
 }
 
 // CallFinished is a call's result as the tool returned it, and the error

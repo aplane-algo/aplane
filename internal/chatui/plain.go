@@ -15,18 +15,21 @@ import (
 	"unicode"
 
 	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// MaxLine bounds one message the person types.
-const MaxLine = 1 << 20
+// maxLine bounds one line the person types: no message longer fits in a
+// request.
+const maxLine = jsonrpc.MaxCompleteBytes
 
 // plain is a chat line by line: a prompt, the model's text, and a line for
 // each tool call. It serves scripts and terminals without the window.
 type plain struct {
 	session Session
-	in      *bufio.Scanner
+	in      *bufio.Reader
 	out     io.Writer
+	sent    bool
 	// turnCost is what the running turn has cost; calls are its calls by
 	// ID.
 	turnCost uint64
@@ -37,12 +40,11 @@ type plain struct {
 // until they leave or the session ends. Ctrl-C cancels a running turn or
 // command. It returns the session's failure, or nil.
 func RunPlain(ctx context.Context, session Session, in io.Reader, out io.Writer) error {
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(nil, MaxLine)
-	p := &plain{session: session, in: scanner, out: out}
+	p := &plain{session: session, in: bufio.NewReader(in), out: out}
 	for {
 		agreed, err := p.consented(ctx)
 		if err != nil || !agreed {
+			p.afterEnd(ctx)
 			return err
 		}
 		p.write("> ")
@@ -62,7 +64,27 @@ func RunPlain(ctx context.Context, session Session, in io.Reader, out io.Writer)
 		}
 		ended, err := p.send(ctx, line)
 		if err != nil || ended {
+			p.afterEnd(ctx)
 			return err
+		}
+	}
+}
+
+// afterEnd offers the person, once, the commands that still run once the
+// session has ended, so they can save it before they leave.
+func (p *plain) afterEnd(ctx context.Context) {
+	if !p.sent {
+		return
+	}
+	p.write("The chat has ended; the commands that still work are " + afterEnd(p.session.Commands()) + ", and anything else leaves: ")
+	line, ok := p.read()
+	if !ok {
+		p.writeln("")
+		return
+	}
+	if name, arg, ok := parseCommand(line); ok {
+		if command := findCommand(p.session.Commands(), name); command != nil && command.AfterEnd {
+			p.run(ctx, command, arg)
 		}
 	}
 }
@@ -70,11 +92,31 @@ func RunPlain(ctx context.Context, session Session, in io.Reader, out io.Writer)
 func (p *plain) write(text string)   { _, _ = io.WriteString(p.out, text) }
 func (p *plain) writeln(text string) { _, _ = fmt.Fprintln(p.out, text) }
 
+// read is the person's next line, trimmed, and false at the end of their
+// input. A line longer than maxLine is skipped, and read as empty.
 func (p *plain) read() (string, bool) {
-	if !p.in.Scan() {
-		return "", false
+	var line []byte
+	over := false
+	for {
+		chunk, err := p.in.ReadSlice('\n')
+		if !over {
+			line = append(line, chunk...)
+			if over = len(line) > maxLine; over {
+				line = nil
+			}
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil && len(line) == 0 && !over {
+			return "", false
+		}
+		break
 	}
-	return strings.TrimSpace(p.in.Text()), true
+	if over {
+		p.writeln(fmt.Sprintf("That line is over the %d KiB a request may carry, so it was not read.", maxLine>>10))
+	}
+	return strings.TrimSpace(string(line)), true
 }
 
 // consented asks the person to agree when the session needs it, and
@@ -109,17 +151,22 @@ func (p *plain) command(ctx context.Context, name, arg string) bool {
 		p.writeln("No command " + termsafe.Line(name) + ": /help lists them.")
 		return true
 	}
+	p.run(ctx, command, arg)
+	return true
+}
+
+// run runs a host's command, which Ctrl-C cancels.
+func (p *plain) run(ctx context.Context, command *Command, arg string) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 	p.writeln(command.Run(ctx, arg))
-	return true
 }
 
 // send runs one turn, and reports whether the session ended with it.
 func (p *plain) send(ctx context.Context, line string) (bool, error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	p.turnCost, p.calls = 0, map[string]modelask.CallStarted{}
+	p.turnCost, p.calls, p.sent = 0, map[string]modelask.CallStarted{}, true
 	turn, err := p.session.Send(ctx, line, p.observe)
 	if errors.Is(err, ErrConsentNeeded) {
 		p.writeln("The chat's settings changed before the message was sent. Agree to them, then type it again.")

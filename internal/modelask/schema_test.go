@@ -32,6 +32,15 @@ func parseOne(t *testing.T, parameters string) (*toolSchema, error) {
 	return schemas["t"], nil
 }
 
+// checkArgs is a call's arguments checked as the loop checks them.
+func checkArgs(schema *toolSchema, arguments string) (map[string]any, error) {
+	args, err := objectArguments(arguments)
+	if err != nil {
+		return nil, err
+	}
+	return args, schema.checkValue("", args)
+}
+
 func TestSchemaChecksArgumentsOfEveryKind(t *testing.T) {
 	schema, err := parseOne(t, deploySchema)
 	if err != nil {
@@ -39,14 +48,14 @@ func TestSchemaChecksArgumentsOfEveryKind(t *testing.T) {
 	}
 	good := `{"files":[{"path":"a.yaml","content":"x"}],"asset":{"network":"localnet","asset_id":12},` +
 		`"parameters":{"spend_effects":"pay"},"paths":["a.yaml"],"held":true}`
-	args, err := schema.check(good)
+	args, err := checkArgs(schema, good)
 	if err != nil {
-		t.Fatalf("check(good) = %v", err)
+		t.Fatalf("checkArgs(good) = %v", err)
 	}
 	if id := args["asset"].(map[string]any)["asset_id"]; id != json.Number("12") {
 		t.Fatalf("asset_id = %#v, want the number as written", id)
 	}
-	if _, err := schema.check(`{"files":[],"asset":{"network":"n","asset_id":0}}`); err != nil {
+	if _, err := checkArgs(schema, `{"files":[],"asset":{"network":"n","asset_id":0}}`); err != nil {
 		t.Fatalf("the least value is refused: %v", err)
 	}
 	for _, tc := range []struct{ args, want string }{
@@ -70,8 +79,8 @@ func TestSchemaChecksArgumentsOfEveryKind(t *testing.T) {
 		{`[]`, `not a JSON object`},
 		{`null`, `not a JSON object`},
 	} {
-		if _, err := schema.check(tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("check(%s) = %v, want %q", tc.args, err, tc.want)
+		if _, err := checkArgs(schema, tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("checkArgs(%s) = %v, want %q", tc.args, err, tc.want)
 		}
 	}
 }

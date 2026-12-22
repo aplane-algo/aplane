@@ -643,12 +643,13 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
 | `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
 | `relay_required`, `tee_required` | The provider's routing and attestation requirements |
 | `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, and `status_command` and `recover_command`, the provider's commands as a person types them that show what the payer spent and recover its unfinished payments, which the host shows when it asks the person to allow asks |
+| `payer.balance`, `payer.spent_today` | Optional: what the payer can still spend on asks, and what today's asks count against `daily_limit`, in base units, as far as the provider knows; left out when it does not. The host shows them and does not bind consent to them: they change with every turn. ZeroSignal reports the payer's USDC, read from mainnet at most once a minute, and its spend ledger's figure for the UTC day |
 
 Money amounts here and in `complete` are unsigned base-10 integer strings in
 base units that fit in 64 bits. The host refuses an ask on a status it cannot
 check: no model or revision, or a payer with a bad address, asset, decimals
-(at most 19) or limit, or a status or recovery command that is empty or over
-64 bytes.
+(at most 19), limit, balance or spend today, or a status or recovery command
+that is empty or over 64 bytes.
 
 #### complete
 
@@ -775,13 +776,19 @@ The provider keeps reading its input while it generates, so the cancel
 reaches it. It cancels only that turn's work, and answers `cancelled` once it
 has stopped starting new work for the turn and recorded what may still be
 charged, or `already_finished` for a turn it had finished or never started; a
-duplicate or late cancel is harmless. The turn's own late answer is dropped.
-A provider that confirms keeps running. One that does not answer in time,
-answers anything else, or cannot be written to is stopped, and the ask says
-so (`manager.CompleteCancelledError`, `Unconfirmed`). Either way the
-cancelled turn's billing is lost: a confirmed cancel says the provider
-stopped the turn, not what it had cost by then. Other plugins' calls keep
-the one-second abandonment.
+duplicate or late cancel is harmless. A provider that confirms keeps
+running. One that does not answer in time, answers anything else, or cannot
+be written to is stopped, and the ask says so
+(`manager.CompleteCancelledError`, `Unconfirmed`). The turn's own answer,
+when the provider wrote it before the cancel's (`jsonrpc.Client.CallCancelling`
+takes it from the same connection, whose replies arrive in order), is kept
+as `CompleteCancelledError.Reply`, and its billing counts; ZeroSignal writes
+a turn's answer before confirming its cancel. An answer written after the
+cancel's is dropped. A cancelled turn with no answer has no billing, since
+a confirmed cancel says the provider stopped the turn, not what it had cost
+by then: the host counts such a turn of a metered provider at the payer's
+per-ask limit, as an estimate (see [ARCH_SHELL.md](ARCH_SHELL.md#embedded-agent-ask)).
+Other plugins' calls keep the one-second abandonment.
 
 ### Model Providers
 

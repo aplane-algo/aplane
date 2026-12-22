@@ -69,6 +69,9 @@ type server struct {
 	// slotsChecked is the ledger compared with the chain, once a process,
 	// before its first paid admission.
 	slotsChecked bool
+	// balance is the payer's balance as providerStatus last read it, on the
+	// serving goroutine.
+	balance readBalance
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
 	// ops are the settings changes waiting for their confirmation, read and
@@ -198,7 +201,7 @@ func (s *server) dispatch(req request) (any, *rpcError) {
 		if s.state == nil {
 			return nil, &rpcError{Code: errCodeInvalidRequest, Message: errNotInitialized.Error()}
 		}
-		return s.state.settings.status(), nil
+		return s.providerStatus(), nil
 	case methodCancelComplete:
 		var params cancelCompleteParams
 		if err := decodeParams(req.Params, &params); err != nil {

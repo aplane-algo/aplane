@@ -43,6 +43,9 @@ var (
 	// ErrChatTooLarge ends a session whose conversation no longer fits in a
 	// request.
 	ErrChatTooLarge = errors.New("the conversation is too large to send")
+	// ErrMessageTooLarge is a message that would make the conversation too
+	// large to send: it is not sent, and the session goes on.
+	ErrMessageTooLarge = errors.New("the message is too large to send")
 )
 
 // ChatScope is what a person agrees to when they allow a chat, beside the
@@ -104,11 +107,13 @@ type Chat struct {
 	consent *modelask.Consent[ChatScope]
 	cap     uint64
 	history []jsonrpc.ChatMessage
-	// spent is what the session's turns cost, in base units of the payer's
-	// asset; unsettled reports one counted at the most it may come to.
-	spent     uint64
-	unsettled bool
-	ended     error
+	// notes are the positions in history of the host's notes in the
+	// model's place, which say how a turn ended.
+	notes map[int]bool
+	spent modelask.Spend
+	// payer is the payer as the provider last reported it.
+	payer *jsonrpc.ProviderPayer
+	ended error
 }
 
 // NewChat is a chat with the model provider plugin name, through provider,
@@ -137,6 +142,7 @@ func (c *Chat) Consent(ctx context.Context) (*ChatConsent, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.payer = status.Payer
 	scope, err := c.scope()
 	if err != nil {
 		return nil, err
@@ -170,6 +176,9 @@ func (c *Chat) Agree(consent *ChatConsent) {
 // ChatTurn is one of the person's turns as it ended.
 type ChatTurn struct {
 	Result *modelask.Result
+	// Dropped reports a turn that ended before the model replied, which
+	// keeps nothing of it, the person's message included.
+	Dropped bool
 	// Ended is why the session ended with the turn, or nil when it goes on:
 	// ErrChatSpent or ErrChatTooLarge.
 	Ended error
@@ -181,16 +190,22 @@ type ChatTurn struct {
 // Send gives the model the person's text, under the consent given, and
 // runs its calls until it answers or the turn ends. observe, when set, is
 // told of the turn as it goes. Send refuses, sending nothing, a turn that
-// consent does not cover (ErrConsentNeeded) and any turn after the session
-// ended.
+// consent does not cover (ErrConsentNeeded), a message that would make the
+// conversation too large to send (ErrMessageTooLarge), and any turn after
+// the session ended. A turn cancelled before anything was sent ends as
+// Interrupted.
 func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Event)) (*ChatTurn, error) {
 	if c.ended != nil {
 		return nil, c.ended
 	}
 	status, err := c.provider.Status(ctx)
+	if err != nil && ctx.Err() != nil {
+		return &ChatTurn{Result: &modelask.Result{End: modelask.Interrupted, Err: err}, Dropped: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
+	c.payer = status.Payer
 	scope, err := c.scope()
 	if err != nil {
 		return nil, err
@@ -200,24 +215,29 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 	}
 	ask := c.ask(status, scope, observe)
 	history := append(slices.Clip(c.history), modelask.TextMessage("user", text))
-	// The seam for compaction: until then a conversation too large ends the
-	// session before anything is sent.
-	if ask.RequestSize(history) > jsonrpc.MaxCompleteBytes {
-		c.ended = ErrChatTooLarge
-		return &ChatTurn{Ended: c.ended}, nil
+	// The seam for compaction: until then a message that would make the
+	// conversation too large is refused, and a turn that grows it too large
+	// ends the session.
+	if size := ask.RequestSize(history); size > jsonrpc.MaxCompleteBytes {
+		return nil, fmt.Errorf("%w: with it the conversation is %d KiB, over the %d KiB a request may carry", ErrMessageTooLarge, size>>10, jsonrpc.MaxCompleteBytes>>10)
 	}
 	result, err := ask.Run(ctx, history)
 	if err != nil {
 		return nil, err
 	}
+	turn := &ChatTurn{Result: result, Dropped: len(result.History) == len(c.history)}
+	if result.End != modelask.Answered && !turn.Dropped {
+		if c.notes == nil {
+			c.notes = make(map[int]bool)
+		}
+		c.notes[len(result.History)-1] = true
+	}
 	c.history = result.History
-	c.spent = saturatingAdd(c.spent, result.Spent)
-	c.unsettled = c.unsettled || result.Unsettled
-	turn := &ChatTurn{Result: result}
+	c.spent = c.spent.Plus(result.Spent)
 	switch {
 	case result.End == modelask.TooLarge:
 		c.ended = ErrChatTooLarge
-	case c.cap > 0 && c.spent >= c.cap:
+	case c.cap > 0 && c.spent.Amount >= c.cap:
 		c.ended = ErrChatSpent
 	}
 	// The consent stays: it no longer covers the scope, so the next turn
@@ -232,24 +252,29 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 func (c *Chat) ask(status *jsonrpc.ProviderStatus, scope ChatScope, observe func(modelask.Event)) modelask.Ask {
 	limits := chatLimits
 	if c.cap > 0 {
-		limits.Spend = c.cap - min(c.spent, c.cap)
+		limits.Spend = c.cap - min(c.spent.Amount, c.cap)
 	}
 	return modelask.Ask{Provider: c.provider, Status: status, Tools: newChatTools(c, scope), System: chatSystemPrompt, Limits: limits, Observe: observe}
 }
 
 // ChatSpend is what a session has spent, and may.
 type ChatSpend struct {
-	// Spent and Cap are in base units of the payer's asset; Cap is 0 for a
-	// provider without a payer.
-	Spent, Cap uint64
-	// Unsettled reports a turn counted at the most it may come to, its
-	// debit not yet seen to land.
-	Unsettled bool
+	modelask.Spend
+	// Cap is in base units of the payer's asset, and 0 for a provider
+	// without a payer.
+	Cap uint64
+	// Balance and SpentToday are the payer's, as the provider last
+	// reported them, and empty when it did not know.
+	Balance, SpentToday string
 }
 
 // Spend is what the session has spent, and may.
 func (c *Chat) Spend() ChatSpend {
-	return ChatSpend{Spent: c.spent, Cap: c.cap, Unsettled: c.unsettled}
+	spend := ChatSpend{Spend: c.spent, Cap: c.cap}
+	if c.payer != nil {
+		spend.Balance, spend.SpentToday = c.payer.Balance, c.payer.SpentToday
+	}
+	return spend
 }
 
 // ContextUsed is how much of a request the conversation takes, in percent,
@@ -262,16 +287,6 @@ func (c *Chat) ContextUsed() int {
 	return ask.RequestSize(c.history) * 100 / jsonrpc.MaxCompleteBytes
 }
 
-// History is the conversation so far, as the model is given it.
-func (c *Chat) History() []jsonrpc.ChatMessage {
-	return slices.Clip(c.history)
-}
-
-// Ended is why the session ended, or nil while it goes on.
-func (c *Chat) Ended() error {
-	return c.ended
-}
-
 // DeploymentStatus is where the deployment of file, in the chat's
 // workspace, stands: what deployment_status gives, for the person, at no
 // cost. It writes nothing.
@@ -279,11 +294,4 @@ func (c *Chat) DeploymentStatus(ctx context.Context, file string) (DeploymentSta
 	c.tools.mu.Lock()
 	defer c.tools.mu.Unlock()
 	return c.tools.agent.deploymentStatus(ctx, c.tools.workspace.forTool(), file, "")
-}
-
-func saturatingAdd(a, b uint64) uint64 {
-	if a+b < a {
-		return ^uint64(0)
-	}
-	return a + b
 }

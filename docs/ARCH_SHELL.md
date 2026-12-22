@@ -2136,11 +2136,13 @@ under any other. Declining sends nothing.
    assistant choice. Text with `finish_reason` `stop`
    is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
    checked whole before any call runs: at most four, within what is left of
-   the ask's 32, unique IDs, and arguments that are a JSON object matching
-   the tool's schema, with no unknown or missing argument. A call to a tool
-   the ask does not offer runs nothing and counts against the 32: it is
-   answered with an error result naming the tools there are, so the model
-   can try again. Anything else ends the ask; nothing is retried.
+   the ask's 32, unique IDs, and arguments that are one JSON object. A call
+   whose arguments do not match the tool's schema (an unknown, missing or
+   mistyped argument) runs nothing and counts against the 32: it is
+   answered with an error result giving the reason, so the model can call
+   it again. So is a call to a tool the ask does not offer, whose error
+   names the tools there are. Anything else ends the ask; nothing is
+   retried.
 4. Calls run one at a time. The person sees each call that acts
    (`execute`, `js`, `jssave`, `jslist`) before it runs, with its outcome
    after; document reads and calls to unknown tools are not shown. Before
@@ -2151,6 +2153,14 @@ under any other. Declining sends nothing.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
+   A turn of a metered provider that fails, or is cancelled, without
+   billing the host can count (none, or in another asset) counts at the
+   payer's per-ask limit, marked as an estimate (`modelask.Spend`,
+   `Charge.Estimated`), and a failure says why its billing could not be
+   counted (`Result.BillingErr`). A cancelled turn whose answer the provider
+   wrote first is billed as answered ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)).
+   A turn the model never replied to leaves nothing in the conversation, the
+   message that started it included.
 5. A call whose outcome ends the ask is its last: one the watch halts the
    ask on (below), or one that changes the ask's scope.
 6. Round 20, or any round after the 32nd call, offers no tools, so the
@@ -3014,13 +3024,21 @@ provider with no payer shows no spend and has no cap.
 
 **Spend.** Each turn's charges come from the provider's billing, checked to
 be in the payer's asset: a settled debit at its total, an unsettled one at
-the most it may come to. The session ends once its turns cost the cap,
+the most it may come to, and a paid turn that failed without billing the
+host can count at the payer's per-ask limit, an estimate the status line and
+`/cost` say is one. The session ends once its turns cost the cap,
 `--max-spend` in the payer's units (default 1), and each turn's ask gets
 what is left as `Limits.Spend`, which ends it before a round once spent.
+The status before each turn also gives the payer's balance and today's
+spend when the provider knows them; they are shown, at consent, in `/cost`
+and, the balance, in the status line, and consent is not bound to them.
 
 **The size end.** Before a turn, the request the history makes
 (`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Over it,
 the session ends and nothing is sent. This is where compaction will go.
+A message that alone would take the request over is refused and the session
+goes on (`ErrMessageTooLarge`); the window's composer and plain mode's line
+reader take no more than that much.
 
 **The window** (`internal/chatui`) renders the engine's events
 (`modelask.Event`: a round started, a charge, the model's text, a call
@@ -3033,14 +3051,18 @@ last (`termsafe.Screen`), after the host escaped its text and chatui the
 model's. Plain mode (`chatui.RunPlain`) runs the same session line by line,
 when asked for or when stdin or stdout is no terminal. The conversation is
 kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
-through the workspace's confined create.
+through the workspace's confined create. Every text in it is fenced, so no
+model or tool text can forge a heading, and the host's notes go under
+`## Host`. A command whose `chatui.Command.AfterEnd` is set (`/save` and
+`/cost`) still runs once the session has ended: the window stays open, and
+plain mode offers them once before it leaves.
 
 ### Boundary Tests
 
 - `test/arch/chat_boundary_test.go` keeps `cmd/apdeploy`,
-  `internal/apdeployapp` and `internal/chatui` from calling a plugin's
+  `internal/apdeployapp` and `internal/chatui` from naming a plugin's
   commands, its signing, a plugin start of their own or apshell's list of
-  the plugins a model may run, and `internal/chatui` from importing any
+  the plugins a model may run, called or taken as a method value, and `internal/chatui` from importing any
   host or plugin package but the JSON-RPC types.
 - `test/arch/binary_dependencies_test.go` keeps `apdeploy` off every
   signer store package, and off every `internal/signerapp` package but

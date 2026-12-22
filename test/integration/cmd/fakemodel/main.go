@@ -3,9 +3,11 @@
 
 // fakemodel is a model provider plugin whose model follows a script, so
 // that a test can drive a host's chat through the real plugin manager
-// without a model. It reads script.json from its directory: a list of the
-// model's turns, each what it says and the tools it calls. A turn that
-// calls no tool is its answer. It names no payer, so nothing is charged.
+// without a model. It reads script.json from its directory: the model's
+// turns, each what it says and the tools it calls, and the payer it names,
+// if any. A turn that calls no tool is its answer. With a payer every turn
+// is billed what it costs, settled, under a verified receipt, as a paid
+// provider bills it; no payment is made.
 package main
 
 import (
@@ -17,13 +19,21 @@ import (
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
-// step is one model turn of the script.
+// script is the model's turns, and its payer.
+type script struct {
+	Payer *jsonrpc.ProviderPayer `json:"payer"`
+	Steps []step                 `json:"steps"`
+}
+
+// step is one model turn of the script. Cost is what it is billed, in base
+// units of the payer's asset.
 type step struct {
 	Say   string `json:"say"`
 	Calls []struct {
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
 	} `json:"calls"`
+	Cost string `json:"cost"`
 }
 
 type request struct {
@@ -50,7 +60,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var script []step
+	var script script
 	if err := json.Unmarshal(data, &script); err != nil {
 		return fmt.Errorf("script.json: %w", err)
 	}
@@ -68,14 +78,19 @@ func run() error {
 		case jsonrpc.MethodInitialize:
 			reply.Result = jsonrpc.InitializeResult{Success: true, Protocol: jsonrpc.PluginProtocol}
 		case jsonrpc.MethodProviderStatus:
-			reply.Result = jsonrpc.ProviderStatus{Model: "scripted", SettingsRevision: "1", TEERequired: true}
+			reply.Result = jsonrpc.ProviderStatus{Model: "scripted", SettingsRevision: "1", TEERequired: true, Payer: script.Payer}
 		case jsonrpc.MethodComplete:
-			if len(script) == 0 {
+			if len(script.Steps) == 0 {
 				reply.Result = jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureFailed, Message: "the script is at its end"}}
 				break
 			}
-			reply.Result = turn(script[0], &made)
-			script = script[1:]
+			result := turn(script.Steps[0], &made)
+			if payer := script.Payer; payer != nil {
+				result.Billing = &jsonrpc.ProviderBilling{Asset: payer.Asset, Decimals: payer.Decimals, Reserved: script.Steps[0].Cost,
+					TotalDebit: script.Steps[0].Cost, Receipt: jsonrpc.ReceiptVerified, Settlement: jsonrpc.SettlementConfirmed}
+			}
+			reply.Result = result
+			script.Steps = script.Steps[1:]
 		case jsonrpc.MethodCancelComplete:
 			reply.Result = jsonrpc.CancelCompleteResult{Status: jsonrpc.CancelCompleteAlreadyFinished}
 		case jsonrpc.MethodShutdown:

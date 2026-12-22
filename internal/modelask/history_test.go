@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +43,9 @@ func requireSendable(t *testing.T, history []jsonrpc.ChatMessage) {
 				open = append(open, call.ID)
 			}
 		}
+	}
+	if len(history) == 0 {
+		return
 	}
 	last := history[len(history)-1]
 	if last.Role != "assistant" || len(last.ToolCalls) != 0 {
@@ -94,8 +98,13 @@ func TestAskLeavesAHistoryThatCanBeSent(t *testing.T) {
 				t.Fatalf("Run() = %+v, %v, want %v", result, err, tc.end)
 			}
 			requireSendable(t, result.History)
-			if note := *result.History[len(result.History)-1].Content; !strings.Contains(note, tc.end.note()) {
-				t.Fatalf("the host's note %q does not say how the turn ended", note)
+			switch {
+			case tc.end == ProviderFailed:
+				if len(result.History) != 0 {
+					t.Fatalf("history = %q, want nothing of a turn the model never answered", historyText(result.History))
+				}
+			case !strings.Contains(*result.History[len(result.History)-1].Content, tc.end.note()):
+				t.Fatalf("the host's note %q does not say how the turn ended", *result.History[len(result.History)-1].Content)
 			}
 			if tc.reply == twoCalls && !strings.Contains(strings.Join(historyText(result.History), "\n"), "This call was not run") {
 				t.Fatalf("history %q answers no call as not run", historyText(result.History))
@@ -196,8 +205,8 @@ func TestAskTellsItsObserver(t *testing.T) {
 	if !slices.Equal(events, want) {
 		t.Fatalf("events = %q, want %q", events, want)
 	}
-	if result.Spent != 2400 || !result.Unsettled {
-		t.Fatalf("spent %d unsettled %v, want 2400 with one unsettled", result.Spent, result.Unsettled)
+	if result.Spent != (Spend{Amount: 2400, Unsettled: true}) {
+		t.Fatalf("spent %+v, want 2400 with one unsettled", result.Spent)
 	}
 }
 
@@ -229,8 +238,9 @@ func verifiedCharge(settlement, total, reserved, charge string) jsonrpc.Provider
 }
 
 // A turn's charge is its whole debit once settled; until then the most it
-// may come to. A failed turn's counts too, and billing that cannot be read
-// ends the ask.
+// may come to. A failed turn's counts too. A failure whose billing cannot
+// be counted is still the failure, its turn counted at the per-ask limit;
+// a response's ends the ask.
 func TestAskCountsWhatEachTurnCost(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -245,7 +255,7 @@ func TestAskCountsWhatEachTurnCost(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := runTestAsk(t, context.Background(), meteredProvider(t, reply(billed(answer("done"), tc.billing))), &recordingTools{})
-			if result.End != Answered || result.Spent != tc.spent || result.Unsettled != tc.unsettled {
+			if result.End != Answered || result.Spent != (Spend{Amount: tc.spent, Unsettled: tc.unsettled}) {
 				t.Fatalf("result = %+v, want %d spent, unsettled %v", result, tc.spent, tc.unsettled)
 			}
 		})
@@ -254,7 +264,7 @@ func TestAskCountsWhatEachTurnCost(t *testing.T) {
 	failure := &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureRecoveryRequired, Message: "settle failed",
 		Billing: &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Reserved: "4000"}}
 	result := runTestAsk(t, context.Background(), meteredProvider(t, reply(&jsonrpc.CompleteResult{Failure: failure})), &recordingTools{})
-	if result.End != ProviderFailed || result.Spent != 4000 {
+	if result.End != ProviderFailed || result.Spent != (Spend{Amount: 4000, Unsettled: true}) || result.BillingErr != nil {
 		t.Fatalf("result = %+v, want the failed turn's reserve counted", result)
 	}
 
@@ -265,16 +275,23 @@ func TestAskCountsWhatEachTurnCost(t *testing.T) {
 		"asset":    {Asset: "ALGO", Decimals: 6, Reserved: "1"},
 		"decimals": {Asset: "USDC", Decimals: 2, Reserved: "1"},
 	} {
-		turn := &jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: "failed", Message: "no", Billing: &billing}}
+		turn := &jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureRecoveryRequired, Message: "no", Billing: &billing}}
 		result := runTestAsk(t, context.Background(), meteredProvider(t, reply(turn)), &recordingTools{})
-		if result.End != InvalidReply || !strings.Contains(result.Err.Error(), "billing") {
-			t.Errorf("a bad %s: result = %+v, want the billing refused", name, result)
+		if result.End != ProviderFailed || result.Failure.Kind != jsonrpc.ProviderFailureRecoveryRequired ||
+			result.BillingErr == nil || !strings.Contains(result.BillingErr.Error(), "billing") ||
+			result.Spent != (Spend{Amount: 500000, Unsettled: true, Estimated: true}) {
+			t.Errorf("a failure with a bad %s: result = %+v, want the failure, the billing refused and the turn estimated", name, result)
+		}
+		paid := billed(answer("done"), billing)
+		result = runTestAsk(t, context.Background(), meteredProvider(t, reply(paid)), &recordingTools{})
+		if result.End != InvalidReply || result.Spent != (Spend{Amount: 500000, Unsettled: true, Estimated: true}) {
+			t.Errorf("a response with a bad %s: result = %+v, want it refused and the turn estimated", name, result)
 		}
 	}
 
 	// A provider without a payer charges nothing, whatever it says.
 	result = runTestAsk(t, context.Background(), provide(t, reply(billed(answer("done"), verifiedCharge("confirmed", "x", "", "")))), &recordingTools{})
-	if result.End != Answered || result.Spent != 0 {
+	if result.End != Answered || result.Spent != (Spend{}) {
 		t.Fatalf("result = %+v, want an unmetered turn uncounted", result)
 	}
 }
@@ -290,7 +307,7 @@ func TestAskStopsAtItsSpendLimit(t *testing.T) {
 	ask := testAsk(provider, &provider.status, tools)
 	ask.Limits.Spend = 1000
 	result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
-	if err != nil || result.End != SpendReached || len(provider.requests) != 2 || len(tools.calls) != 2 || result.Spent != 1000 {
+	if err != nil || result.End != SpendReached || len(provider.requests) != 2 || len(tools.calls) != 2 || result.Spent.Amount != 1000 {
 		t.Fatalf("Run() = %+v, %v after %d requests, calls %q, want the limit reached after the second turn's call", result, err, len(provider.requests), tools.calls)
 	}
 	requireSendable(t, result.History)
@@ -303,5 +320,32 @@ func TestAskStopsAtItsSpendLimit(t *testing.T) {
 	ask.Limits.Spend = 1000
 	if result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")}); err != nil || result.End != Answered {
 		t.Fatalf("Run() = %+v, %v, want a turn under the limit asked for", result, err)
+	}
+}
+
+// A payer's funds are said as far as the provider knows them.
+func TestPayerFundsText(t *testing.T) {
+	payer := jsonrpc.ProviderPayer{Asset: "USDC\x1b[2J", Decimals: 6}
+	for _, tc := range []struct{ balance, spent, want string }{
+		{"", "", ""},
+		{"2500000", "", `holds 2.5 USDC\x1b[2J`},
+		{"", "120000", `today's asks count 0.12 USDC\x1b[2J of its daily limit`},
+		{"0", "0", `holds 0 USDC\x1b[2J, and today's asks count 0 USDC\x1b[2J of its daily limit`},
+	} {
+		payer.Balance, payer.SpentToday = tc.balance, tc.spent
+		if got := PayerFundsText(&payer); got != tc.want {
+			t.Errorf("PayerFundsText(%q, %q) = %q, want %q", tc.balance, tc.spent, got, tc.want)
+		}
+	}
+}
+
+// Spends add up, and an amount past the largest uint64 stays there.
+func TestSpendAddsUp(t *testing.T) {
+	sum := Spend{Amount: 2, Unsettled: true}.Plus(Spend{Amount: 3, Estimated: true})
+	if sum != (Spend{Amount: 5, Unsettled: true, Estimated: true}) {
+		t.Fatalf("Plus() = %+v", sum)
+	}
+	if sum := (Spend{Amount: math.MaxUint64 - 1}).Plus(Spend{Amount: 2}); sum.Amount != math.MaxUint64 {
+		t.Fatalf("Plus() past the largest amount = %d", sum.Amount)
 	}
 }

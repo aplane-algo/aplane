@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,7 +36,7 @@ func TestPlainTalksLineByLine(t *testing.T) {
 		"model  Hello.\n       Two lines.\n",
 		"NOTICE after the turn\nspent $$\n",
 		"STANDS deployment.yaml\n",
-		"/where  where it stands\n/help",
+		"/where  where it stands\n/keep  keep the conversation\n/help",
 		"No command /nothing: /help lists them.",
 	} {
 		if !strings.Contains(out, want) {
@@ -79,8 +80,9 @@ func TestPlainFollowsTheSession(t *testing.T) {
 		},
 		func(context.Context, func(modelask.Event)) (*Turn, error) { return &Turn{Ended: "ENDED: the cap"}, nil },
 	}
-	out, err := runPlain(t, session, "y\nOne.\ny\nTwo.\nThree.\n")
-	if err != nil || session.asked != 2 || len(session.sent) != 2 || !strings.HasSuffix(out, "ENDED: the cap\n") {
+	out, err := runPlain(t, session, "y\nOne.\ny\nTwo.\nThree.\n/keep\n")
+	if err != nil || session.asked != 2 || len(session.sent) != 2 || len(session.ran) != 0 ||
+		!strings.HasSuffix(out, "ENDED: the cap\nThe chat has ended; the commands that still work are /keep, /exit, and anything else leaves: ") {
 		t.Fatalf("RunPlain() = %v after %d consents, sent %q, output %q", err, session.asked, session.sent, out)
 	}
 
@@ -90,6 +92,43 @@ func TestPlainFollowsTheSession(t *testing.T) {
 	}}
 	if _, err := runPlain(t, session, "y\nOne.\n"); !errors.Is(err, failure) {
 		t.Fatalf("RunPlain() with a failing turn = %v", err)
+	}
+}
+
+// Once the session ends, plain mode offers once the commands that still
+// run, so the person can save it; no other command runs.
+func TestPlainOffersToSaveOnceTheSessionEnds(t *testing.T) {
+	ends := func(context.Context, func(modelask.Event)) (*Turn, error) { return &Turn{Ended: "ENDED: the cap"}, nil }
+	fails := func(context.Context, func(modelask.Event)) (*Turn, error) {
+		return nil, errors.New("the provider failed")
+	}
+	for _, tc := range []struct {
+		name, input string
+		turn        func(context.Context, func(modelask.Event)) (*Turn, error)
+		ran         []string
+	}{
+		{"saved", "y\nOne.\n/keep\n/keep\n", ends, []string{"/keep"}},
+		{"saved after a failure", "y\nOne.\n/keep\n", fails, []string{"/keep"}},
+		{"another command", "y\nOne.\n/where x\n", ends, nil},
+		{"the end of the input", "y\nOne.\n", ends, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){tc.turn}}
+			out, _ := runPlain(t, session, tc.input)
+			if !slices.Equal(session.ran, tc.ran) || !strings.Contains(out, "the commands that still work are /keep, /exit") {
+				t.Fatalf("ran %q, output %q, want %q run", session.ran, out, tc.ran)
+			}
+		})
+	}
+}
+
+// A line longer than a request can carry is skipped, and the session goes
+// on.
+func TestPlainSkipsALineTooLong(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Hello.")}}
+	out, err := runPlain(t, session, "y\n"+strings.Repeat("x", maxLine+1)+"\nHello?\n")
+	if err != nil || !strings.Contains(out, "so it was not read") || !slices.Equal(session.sent, []string{"Hello?"}) {
+		t.Fatalf("RunPlain() = %v, sent %d lines, output %.200q", err, len(session.sent), out)
 	}
 }
 

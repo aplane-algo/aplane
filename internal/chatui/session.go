@@ -15,9 +15,10 @@ import (
 	"github.com/aplane-algo/aplane/internal/modelask"
 )
 
-// Session is a host's chat, as the window and plain mode drive it. Only
-// StatusLine is called while a turn runs; the rest are called between
-// turns.
+// Session is a host's chat, as the window and plain mode drive it. Consent,
+// Send and a command's Run each run on a goroutine of their own, one at a
+// time; the window calls the rest whenever it draws, while a turn or a
+// command runs too, so a host guards what they read.
 type Session interface {
 	// Consent is what the person must agree to before the next turn, or nil
 	// when they have.
@@ -79,6 +80,21 @@ type Command struct {
 	// Run runs it with the rest of the line; its text is the host's,
 	// escaped. ctx ends when the person cancels it.
 	Run func(ctx context.Context, arg string) string
+	// AfterEnd is a command that still runs once the session has ended,
+	// as saving it does.
+	AfterEnd bool
+}
+
+// afterEnd names the commands that still run once the session has ended,
+// /exit among them.
+func afterEnd(commands []Command) string {
+	var names []string
+	for _, command := range commands {
+		if command.AfterEnd {
+			names = append(names, command.Name)
+		}
+	}
+	return strings.Join(append(names, "/exit"), ", ")
 }
 
 // builtinUsage is /help's lines for the commands chatui runs itself.

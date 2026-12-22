@@ -187,10 +187,37 @@ func TestAskKeepsTheConversationItIsGiven(t *testing.T) {
 
 // A reply the host refuses is not kept: the host's note stands in for it.
 func TestAskKeepsNoRefusedReply(t *testing.T) {
-	result := runTestAsk(t, context.Background(), provide(t, reply(callTools(toolCallOf("", "execute", `{"command":"status"}`)))), &recordingTools{})
-	if result.End != InvalidReply || len(result.History) != 2 || result.History[0].Role != "user" ||
-		result.History[1].Role != "assistant" || len(result.History[1].ToolCalls) != 0 || !strings.Contains(*result.History[1].Content, "refused a reply") {
+	result := runTestAsk(t, context.Background(), provide(t,
+		reply(callTools(toolCallOf("1", "mcp_manual", `{}`))),
+		reply(callTools(toolCallOf("", "execute", `{"command":"status"}`))),
+	), &recordingTools{})
+	history := result.History
+	if result.End != InvalidReply || len(history) != 4 || history[0].Role != "user" || len(history[1].ToolCalls) != 1 || history[2].Role != "tool" ||
+		history[3].Role != "assistant" || len(history[3].ToolCalls) != 0 || !strings.Contains(*history[3].Content, "refused a reply") {
 		t.Fatalf("result = %+v, want the refused reply left out of the history, and the host's note", result)
+	}
+}
+
+// A turn that ends before the model replied keeps nothing of it, the
+// person's message included, so a request they cancelled is never acted
+// on later; the conversation before it is kept as it was.
+func TestAskDropsTheMessageOfATurnTheModelNeverAnswered(t *testing.T) {
+	earlier := []jsonrpc.ChatMessage{TextMessage("user", "Plan it."), TextMessage("assistant", "Here is the plan.")}
+	failure := &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureUnavailable, Message: "busy"}
+	for name, provider := range map[string]*scriptedProvider{
+		"a failure":      provide(t, reply(&jsonrpc.CompleteResult{Failure: failure})),
+		"a refusal":      provide(t, reply(callTools(toolCallOf("", "mcp_manual", `{}`)))),
+		"a cancel":       provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, context.Canceled }),
+		"a transport":    provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, errors.New("plugin exited") }),
+		"a paid refusal": meteredProvider(t, reply(answer("unbilled"))),
+	} {
+		ask := testAsk(provider, &provider.status, &recordingTools{})
+		result, err := ask.Run(context.Background(), append(slices.Clip(earlier), TextMessage("user", "Apply it.")))
+		if err != nil || result.End == Answered || !slices.EqualFunc(result.History, earlier, func(a, b jsonrpc.ChatMessage) bool {
+			return a.Role == b.Role && *a.Content == *b.Content
+		}) {
+			t.Errorf("%s: history = %q, want the conversation before the message", name, historyText(result.History))
+		}
 	}
 }
 
@@ -273,10 +300,6 @@ func TestAskRefusesAnInvalidBatchBeforeAnyCall(t *testing.T) {
 		{"null arguments", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "mcp_manual", `null`)}, "not a JSON object"},
 		{"empty arguments", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "mcp_manual", ``)}, "not a JSON object"},
 		{"trailing data", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "mcp_manual", `{} {}`)}, "not a JSON object"},
-		{"unknown argument", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "execute", `{"command":"status","wait":false}`)}, `unknown argument "wait"`},
-		{"wrong type", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "jssave", `{"path":"x","last":"true"}`)}, `"last" is not a boolean`},
-		{"not a string", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "execute", `{"command":true}`)}, `"command" is not a string`},
-		{"missing argument", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "jssave", `{"last":true}`)}, `missing argument "path"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tools := &recordingTools{}
@@ -286,6 +309,41 @@ func TestAskRefusesAnInvalidBatchBeforeAnyCall(t *testing.T) {
 			}
 			if len(tools.calls) != 0 || result.Calls != 0 {
 				t.Fatalf("calls = %q, want none", tools.calls)
+			}
+		})
+	}
+}
+
+// A call whose arguments its tool's schema refuses runs nothing and is
+// answered with an error saying why; the batch's other calls run, and the
+// model can call it again.
+func TestAskAnswersRefusedArgumentsWithAnError(t *testing.T) {
+	for _, tc := range []struct{ name, call, want string }{
+		{"unknown argument", `{"command":"status","wait":false}`, `unknown argument \"wait\"`},
+		{"not a string", `{"command":true}`, `argument \"command\" is not a string`},
+		{"null", `{"command":null}`, `argument \"command\" is not a string`},
+		{"missing argument", `{}`, `missing argument \"command\"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := provide(t,
+				reply(callTools(toolCallOf("bad", "execute", tc.call), toolCallOf("ok", "mcp_manual", `{}`))),
+				reply(answer("Fixed.")),
+			)
+			tools := &recordingTools{}
+			var refused error
+			ask := testAsk(provider, &provider.status, tools)
+			ask.Observe = func(event Event) {
+				if started, ok := event.(CallStarted); ok && started.ID == "bad" {
+					refused = started.Refused
+				}
+			}
+			result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
+			if err != nil || result.End != Answered || result.Calls != 2 || strings.Join(tools.calls, "\n") != "mcp_manual {}" || refused == nil {
+				t.Fatalf("Run() = %+v, %v, calls %q, refused %v, want the refused call answered and the other run", result, err, tools.calls, refused)
+			}
+			message := provider.requests[1].Request.Messages[3]
+			if message.Role != "tool" || message.ToolCallID != "bad" || !strings.Contains(*message.Content, tc.want) || !strings.Contains(*message.Content, `"isError":true`) {
+				t.Fatalf("message = %+v %q, want an error for bad saying %s", message, *message.Content, tc.want)
 			}
 		})
 	}
@@ -465,6 +523,54 @@ func TestAskEndsOnAProviderFailure(t *testing.T) {
 	}), &recordingTools{})
 	if result.End != ProviderError || !errors.Is(result.Err, broken) {
 		t.Fatalf("result = %+v, want the transport error", result)
+	}
+}
+
+// cancelledWithReply is a turn's error that carries the answer the
+// provider gave before its cancel, as the plugin manager's does.
+type cancelledWithReply struct{ reply *jsonrpc.CompleteResult }
+
+func (e cancelledWithReply) Error() string                           { return "cancelled" }
+func (e cancelledWithReply) Unwrap() error                           { return context.Canceled }
+func (e cancelledWithReply) CancelledReply() *jsonrpc.CompleteResult { return e.reply }
+
+// A paid turn that failed in transport or was cancelled counts the billing
+// of the answer the provider gave first, when there is one, and otherwise
+// counts at the payer's per-ask limit, an estimate. An unmetered one counts
+// nothing.
+func TestAskCountsAFailedPaidTurn(t *testing.T) {
+	billing := verifiedCharge("pending", "", "1500", "")
+	for _, tc := range []struct {
+		name  string
+		err   error
+		spent Spend
+	}{
+		{"cancelled after an answer", cancelledWithReply{&jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureCancelled, Billing: &billing}}},
+			Spend{Amount: 1500, Unsettled: true}},
+		{"cancelled after an answer it billed in another asset", cancelledWithReply{billed(answer("x"), jsonrpc.ProviderBilling{Asset: "ALGO", Reserved: "1"})},
+			Spend{Amount: 500000, Unsettled: true, Estimated: true}},
+		{"cancelled before an answer", cancelledWithReply{}, Spend{Amount: 500000, Unsettled: true, Estimated: true}},
+		{"cancelled", context.Canceled, Spend{Amount: 500000, Unsettled: true, Estimated: true}},
+		{"in transport", errors.New("plugin exited"), Spend{Amount: 500000, Unsettled: true, Estimated: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var charged []Charge
+			provider := meteredProvider(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, tc.err })
+			ask := testAsk(provider, &provider.status, &recordingTools{})
+			ask.Observe = func(event Event) {
+				if e, ok := event.(Charged); ok {
+					charged = append(charged, e.Charge)
+				}
+			}
+			result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
+			if err != nil || result.Spent != tc.spent || len(charged) != 1 || charged[0].Estimated != tc.spent.Estimated {
+				t.Fatalf("Run() = %+v, %v, charged %+v, want %+v spent", result, err, charged, tc.spent)
+			}
+			unmetered := provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, tc.err })
+			if result := runTestAsk(t, context.Background(), unmetered, &recordingTools{}); result.Spent != (Spend{}) {
+				t.Fatalf("an unmetered turn spent %+v, want nothing", result.Spent)
+			}
+		})
 	}
 }
 
@@ -667,6 +773,12 @@ func TestAskConsentCoversItsSettingsOnly(t *testing.T) {
 	if !consent.Covers(scope, &same) {
 		t.Fatal("consent does not cover the settings it was given for")
 	}
+	// What the payer holds and has spent today changes with every turn,
+	// and is no new provider.
+	payer.Balance, payer.SpentToday = "1234", "500"
+	if !consent.Covers(scope, &same) {
+		t.Fatal("consent does not cover the payer after its balance and spend changed")
+	}
 	for name, change := range map[string]func(*testScope, *jsonrpc.ProviderStatus){
 		"network":  func(s *testScope, _ *jsonrpc.ProviderStatus) { s.network = "mainnet" },
 		"model":    func(_ *testScope, p *jsonrpc.ProviderStatus) { p.Model = "other" },
@@ -704,6 +816,8 @@ func TestProviderStatusIsChecked(t *testing.T) {
 		"daily":    func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
 		"status":   func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
 		"recover":  func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
+		"balance":  func(s *jsonrpc.ProviderStatus) { s.Payer.Balance = "1.5" },
+		"spend":    func(s *jsonrpc.ProviderStatus) { s.Payer.SpentToday = "-1" },
 	} {
 		status := valid
 		payer := *valid.Payer
@@ -712,6 +826,13 @@ func TestProviderStatusIsChecked(t *testing.T) {
 		if err := CheckProviderStatus(&status); err == nil {
 			t.Errorf("checkProviderStatus with a bad %s = nil", name)
 		}
+	}
+	known := valid
+	payer := *valid.Payer
+	payer.Balance, payer.SpentToday = "2500000", "0"
+	known.Payer = &payer
+	if err := CheckProviderStatus(&known); err != nil {
+		t.Errorf("CheckProviderStatus with a balance and spend = %v", err)
 	}
 	if err := CheckProviderStatus(nil); err == nil {
 		t.Error("CheckProviderStatus(nil) = nil")

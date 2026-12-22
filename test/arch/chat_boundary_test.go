@@ -46,7 +46,8 @@ func productionFiles(t *testing.T, dirs ...string) map[string]*ast.File {
 // providers and nothing more: its chat asks a provider for its status and
 // for model turns, and it never runs a plugin's commands, asks one to sign,
 // starts a plugin by itself or offers plugin commands to the model. No
-// function or method of those names is called anywhere in it.
+// identifier of those names appears anywhere in it: not a call, a method
+// value, a function value, nor an interface's method.
 func TestApdeployRunsModelProvidersOnly(t *testing.T) {
 	// The plugin manager's ways to run a plugin other than as a model
 	// provider, and apshell's list of the plugins whose commands its model
@@ -58,19 +59,9 @@ func TestApdeployRunsModelProvidersOnly(t *testing.T) {
 	}
 	for path, file := range files {
 		ast.Inspect(file, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			var name string
-			switch fun := call.Fun.(type) {
-			case *ast.SelectorExpr:
-				name = fun.Sel.Name
-			case *ast.Ident:
-				name = fun.Name
-			}
-			if slices.Contains(forbidden, name) {
-				t.Errorf("%s calls %s: apdeploy runs model providers only, for their status and model turns", path, name)
+			// A selector's name is an identifier too.
+			if ident, ok := node.(*ast.Ident); ok && slices.Contains(forbidden, ident.Name) {
+				t.Errorf("%s names %s: apdeploy runs model providers only, for their status and model turns", path, ident.Name)
 			}
 			return true
 		})

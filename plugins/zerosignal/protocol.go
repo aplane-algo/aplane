@@ -186,6 +186,8 @@ type providerPayer struct {
 	DailyLimit     string `json:"daily_limit"`
 	StatusCommand  string `json:"status_command"`
 	RecoverCommand string `json:"recover_command"`
+	Balance        string `json:"balance,omitempty"`
+	SpentToday     string `json:"spent_today,omitempty"`
 }
 
 type completeParams struct {

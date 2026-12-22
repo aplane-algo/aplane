@@ -5,7 +5,9 @@ package chatui
 
 import (
 	"context"
+	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -87,6 +89,11 @@ func (f *fakeSession) Commands() []Command {
 		defer f.mu.Unlock()
 		f.ran = append(f.ran, arg)
 		return "STANDS " + arg
+	}}, {Name: "/keep", Usage: "/keep  keep the conversation", AfterEnd: true, Run: func(context.Context, string) string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.ran = append(f.ran, "/keep")
+		return "KEPT"
 	}}}
 }
 
@@ -442,6 +449,79 @@ func TestWindowEndsWithTheSession(t *testing.T) {
 	if len(session.sent) != 1 || p.w.ended != "The chat has spent its cap." {
 		t.Fatalf("sent %q, ended %q", session.sent, p.w.ended)
 	}
+	var out strings.Builder
+	if err := p.w.finish(&out); err != nil || out.String() != "The chat has spent its cap.\n" {
+		t.Fatalf("finish() = %v, printed %q", err, out.String())
+	}
+}
+
+// Once the session ends, the window stays, and the person can still run
+// the commands that do, to save it; nothing else runs. A failure is not
+// printed twice: RunWindow returns it for the caller to print.
+func TestWindowSavesAfterTheSessionEnds(t *testing.T) {
+	failure := errors.New("the provider failed")
+	for name, turn := range map[string]func(context.Context, func(modelask.Event)) (*Turn, error){
+		"an end":    func(context.Context, func(modelask.Event)) (*Turn, error) { return &Turn{Ended: "ENDED"}, nil },
+		"a failure": func(context.Context, func(modelask.Event)) (*Turn, error) { return nil, failure },
+	} {
+		t.Run(name, func(t *testing.T) {
+			session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){turn}}
+			p := agreed(t, session, 80, 24)
+			p.typed("Go.")
+			p.keys(enter)
+			p.until("the end", func() bool { return p.w.state == windowEnded })
+			if screen := p.w.View(); !strings.Contains(screen, "the chat has ended · /keep, /exit · ctrl+d: leave") || !strings.Contains(screen, "> ") {
+				t.Fatalf("the ended screen offers no command:\n%s", screen)
+			}
+			p.typed("/where x")
+			p.keys(enter)
+			p.typed("/keep")
+			p.keys(enter)
+			p.until("the command", func() bool { return p.w.state == windowEnded && strings.Contains(p.w.body(), "KEPT") })
+			if !slices.Equal(session.ran, []string{"/keep"}) || p.quit {
+				t.Fatalf("ran %q, quit %t, want /keep alone run and the window kept", session.ran, p.quit)
+			}
+			p.typed("/exit")
+			p.keys(enter)
+			var out strings.Builder
+			err := p.w.finish(&out)
+			if name == "a failure" && (!errors.Is(err, failure) || out.Len() != 0) {
+				t.Fatalf("finish() = %v, printed %q, want the failure returned only", err, out.String())
+			}
+		})
+	}
+}
+
+// While the window asks whether to leave, or cancels a turn, the turn's
+// events do not overwrite what the status line says.
+func TestWindowKeepsTheLeavePromptWhileATurnRuns(t *testing.T) {
+	release := make(chan struct{})
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
+			<-release
+			observe(modelask.CallStarted{ID: "1", Name: "node_status"})
+			observe(modelask.RoundStarted{Round: 2})
+			<-ctx.Done()
+			return &Turn{}, nil
+		},
+	}}
+	p := agreed(t, session, 80, 24)
+	p.typed("Wait.")
+	p.keys(enter)
+	p.until("the turn", func() bool { return p.w.state == windowTurn })
+	p.keys(tea.KeyMsg{Type: tea.KeyCtrlD})
+	close(release)
+	p.until("the call", func() bool { return len(p.w.entries) > 1 && p.w.entries[len(p.w.entries)-1].kind == entryCall })
+	time.Sleep(50 * time.Millisecond)
+	p.until("the events", func() bool { return len(p.msgs) == 0 })
+	if p.w.state != windowLeaving || !strings.Contains(p.w.activity, "leave anyway?") {
+		t.Fatalf("state %d, status %q, want the prompt kept", p.w.state, p.w.activity)
+	}
+	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}, tea.KeyMsg{Type: tea.KeyCtrlC})
+	if p.w.activity != "cancelling" {
+		t.Fatalf("status %q, want cancelling", p.w.activity)
+	}
+	p.until("the cancel", p.idle)
 }
 
 // A turn refused for consent asks again, and sends the message once the

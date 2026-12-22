@@ -124,10 +124,12 @@ func (s *chatSession) Consent(ctx context.Context) (*chatui.Consent, error) {
 
 func (s *chatSession) Send(ctx context.Context, text string, observe func(modelask.Event)) (*chatui.Turn, error) {
 	turn, err := s.chat.Send(ctx, text, observe)
-	if errors.Is(err, apdeployapp.ErrConsentNeeded) {
+	switch {
+	case errors.Is(err, apdeployapp.ErrConsentNeeded):
 		return nil, fmt.Errorf("%w: %w", chatui.ErrConsentNeeded, err)
-	}
-	if err != nil {
+	case errors.Is(err, apdeployapp.ErrMessageTooLarge):
+		return &chatui.Turn{Notices: []string{"Not sent: " + termsafe.Line(err.Error()) + ". Send less at a time; the chat goes on."}}, nil
+	case err != nil:
 		return nil, err
 	}
 	spend, used := s.chat.Spend(), s.chat.ContextUsed()
@@ -139,6 +141,9 @@ func (s *chatSession) Send(ctx context.Context, text string, observe func(modela
 		if text := turnEndText(s.provider, turn.Result); text != "" {
 			shown.Notices = append(shown.Notices, text)
 		}
+	}
+	if turn.Dropped {
+		shown.Notices = append(shown.Notices, "The model never answered this message, so the conversation keeps nothing of it: send it again to ask again.")
 	}
 	if turn.ScopeChanged != nil {
 		shown.Notices = append(shown.Notices, termsafe.Line(turn.ScopeChanged.Error()))
@@ -196,6 +201,8 @@ func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.Call
 	switch {
 	case started.Unknown:
 		view.Outcome = "no such tool"
+	case started.Refused != nil:
+		view.Outcome = "arguments refused"
 	case finished == nil:
 		return view
 	default:
@@ -214,8 +221,8 @@ func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.Call
 func (s *chatSession) Commands() []chatui.Command {
 	return []chatui.Command{
 		{Name: "/status", Usage: "/status [FILE]  where the deployment of FILE (deployment.yaml) stands, as deployment status says", Run: s.status},
-		{Name: "/cost", Usage: "/cost  what this chat has spent, and the payer's limits", Run: s.cost},
-		{Name: "/save", Usage: "/save  write the conversation to a new chat-<time>.md in the workspace, mode 0600", Run: s.save},
+		{Name: "/cost", Usage: "/cost  what this chat has spent, the payer's limits and its balance", Run: s.cost, AfterEnd: true},
+		{Name: "/save", Usage: "/save  write the conversation to a new chat-<time>.md in the workspace, mode 0600", Run: s.save, AfterEnd: true},
 	}
 }
 
@@ -264,6 +271,9 @@ func consentText(provider string, consent *apdeployapp.ChatConsent) string {
 		asset := termsafe.Line(p.Asset)
 		fmt.Fprintf(&b, "  payer      %s on %s, which the provider lets spend %s %s a turn and %s %s a day\n",
 			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
+		if funds := modelask.PayerFundsText(p); funds != "" {
+			fmt.Fprintf(&b, "             which %s\n", funds)
+		}
 		fmt.Fprintf(&b, "  this chat  ends once its turns cost %s %s\n", modelask.AmountText(strconv.FormatUint(consent.Cap, 10), p.Decimals), asset)
 	} else {
 		b.WriteString("  payer      none named, so this chat counts no spend\n")
@@ -323,9 +333,15 @@ func spendText(spend apdeployapp.ChatSpend, turn uint64, payer *jsonrpc.Provider
 		return ""
 	}
 	units := func(n uint64) string { return modelask.AmountText(strconv.FormatUint(n, 10), payer.Decimals) }
-	text := fmt.Sprintf("turn %s · session %s / %s %s", units(turn), units(spend.Spent), units(spend.Cap), termsafe.Line(payer.Asset))
-	if spend.Unsettled {
+	text := fmt.Sprintf("turn %s · session %s / %s %s", units(turn), units(spend.Amount), units(spend.Cap), termsafe.Line(payer.Asset))
+	switch {
+	case spend.Estimated:
+		text += " (an estimate: /cost says why)"
+	case spend.Unsettled:
 		text += " (some not yet settled, counted at the most)"
+	}
+	if spend.Balance != "" {
+		text += " · payer holds " + modelask.AmountText(spend.Balance, payer.Decimals)
 	}
 	return text
 }
@@ -338,12 +354,20 @@ func costText(spend apdeployapp.ChatSpend, payer *jsonrpc.ProviderPayer) string 
 	units := func(n string) string {
 		return modelask.AmountText(n, payer.Decimals) + " " + termsafe.Line(payer.Asset)
 	}
-	text := fmt.Sprintf("This chat has spent %s of its %s.", units(strconv.FormatUint(spend.Spent, 10)), units(strconv.FormatUint(spend.Cap, 10)))
+	text := fmt.Sprintf("This chat has spent %s of its %s.", units(strconv.FormatUint(spend.Amount, 10)), units(strconv.FormatUint(spend.Cap, 10)))
 	if spend.Unsettled {
 		text += " A turn not yet settled is counted at the most it may cost."
 	}
-	return text + fmt.Sprintf("\nThe payer %s on %s may spend %s a turn and %s a day. `%s` in apshell shows its balance and today's spend.",
-		payer.Address, termsafe.Line(payer.Network), units(payer.PerAskLimit), units(payer.DailyLimit), termsafe.Line(payer.StatusCommand))
+	if spend.Estimated {
+		text += " A turn that failed before the provider said what it cost is counted at the payer's per-ask limit, so this is an estimate."
+	}
+	text += fmt.Sprintf("\nThe payer %s on %s may spend %s a turn and %s a day.", payer.Address, termsafe.Line(payer.Network), units(payer.PerAskLimit), units(payer.DailyLimit))
+	known := *payer
+	known.Balance, known.SpentToday = spend.Balance, spend.SpentToday
+	if funds := modelask.PayerFundsText(&known); funds != "" {
+		text += " It " + funds + ", as the provider last said."
+	}
+	return text + fmt.Sprintf(" `%s` in apshell shows its balance and today's spend.", termsafe.Line(payer.StatusCommand))
 }
 
 // endText is why the session ended, for the person.
@@ -370,7 +394,11 @@ func turnEndText(provider string, result *modelask.Result) string {
 		}
 		return text
 	case modelask.ProviderFailed:
-		return fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
+		text := fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
+		if result.BillingErr != nil {
+			text += " Its billing could not be counted: " + termsafe.Line(result.BillingErr.Error())
+		}
+		return text
 	case modelask.ProviderError:
 		return fmt.Sprintf("%s failed: %s", termsafe.Line(provider), termsafe.Line(result.Err.Error()))
 	case modelask.InvalidReply:

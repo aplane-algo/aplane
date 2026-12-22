@@ -2207,7 +2207,8 @@ The first ask in a session shows the provider and its model, network, signer
 and plugins, what is sent to the provider, and what the model can do, then
 asks you to allow it. A provider that charges for inference also shows the
 account it pays from, the network it pays on (whatever network apshell is
-on), and its per-ask and daily limits. A change of network, signer
+on), its per-ask and daily limits, and, when the provider knows them, what
+the account holds and has spent today. A change of network, signer
 connection, plugins or the provider's settings asks again, and a tool call
 that changes the network, signer connection or plugins ends the ask. A
 provider that charges is used only when it reports a verified receipt for

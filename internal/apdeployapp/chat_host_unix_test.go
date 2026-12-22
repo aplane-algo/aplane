@@ -17,7 +17,7 @@ import (
 )
 
 // Another host running the provider holds its state: the chat says so
-// plainly, naming what to do.
+// plainly.
 func TestModelHostSaysWhenAnotherHostHoldsTheProvider(t *testing.T) {
 	root := installPlugins(t, "model-zs")
 	state := filepath.Join(root, "plugin-state", "model-zs")
@@ -39,7 +39,7 @@ func TestModelHostSaysWhenAnotherHostHoldsTheProvider(t *testing.T) {
 	defer host.Close()
 	_, err = host.Provider().Status(t.Context())
 	if !errors.Is(err, manager.ErrPluginStateInUse) ||
-		!strings.Contains(err.Error(), "the model provider model-zs is in use by another apshell or apdeploy; close it, or wait") {
+		!strings.Contains(err.Error(), "in use by another apshell or apdeploy") {
 		t.Fatalf("Status() = %v, want the provider in use by another host", err)
 	}
 }

@@ -73,7 +73,10 @@ type ProviderStatus struct {
 // base-10 integer strings in base units of Asset. StatusCommand and
 // RecoverCommand are the provider's commands, as a person types them, that
 // show what the payer spent and recover its unfinished payments: the host
-// shows them when it asks a person to allow asks.
+// shows them when it asks a person to allow asks. Balance, what the payer
+// can still spend on asks, and SpentToday, what today's asks count against
+// DailyLimit, are what the provider knows of them, and empty when it does
+// not know.
 type ProviderPayer struct {
 	Network        string `json:"network"`
 	Address        string `json:"address"`
@@ -83,6 +86,8 @@ type ProviderPayer struct {
 	DailyLimit     string `json:"daily_limit"`
 	StatusCommand  string `json:"status_command"`
 	RecoverCommand string `json:"recover_command"`
+	Balance        string `json:"balance,omitempty"`
+	SpentToday     string `json:"spent_today,omitempty"`
 }
 
 // ChatRequest is the conversation so far and the tools the model may call.

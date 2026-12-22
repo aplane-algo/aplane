@@ -26,6 +26,9 @@ escrow, and pays the node operator's charge plus a 10% protocol fee out of
 it; the rest comes back. The payer counts every ticket at its ceiling until
 it is settled, against two limits: per ask (0.50 USDC to start) and per UTC
 day (5 USDC). `zs status` shows what today's asks count against the daily cap.
+`apdeploy chat`, and `ask` when it asks you to allow asks, show that figure
+too, with the payer's USDC as the plugin last read it from mainnet, at most
+once a minute.
 
 What the model sees goes to a ZeroSignal node: your question, the tool
 descriptions, and every tool result the model asks for, such as balances
