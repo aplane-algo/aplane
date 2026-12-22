@@ -2313,7 +2313,9 @@ starts the wait once more, and a separate Enter after it gives it; any
 other key takes the pick back and starts the wait again. So a `y` counts
 only after a quiet moment, and so does the Enter after it: a message typed
 straight through a question, with a `y` in it and an Enter at its end, a
-paste, several runes read at once and a held Enter never answer it. The
+paste, several runes read at once and a held Enter do not answer it. After
+a key of a message, typed in the composer or at the question, the wait is
+1.5 s, so a slow typist's "why" does not answer with its last letter. The
 scroll keys move through what it asks about at any time and count as no
 answer. Esc declines a question or the consent, and stays at the leave
 prompt. A question taller than the transcript shows, beside its prompt, how

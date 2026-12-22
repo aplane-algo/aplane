@@ -123,6 +123,12 @@ type reply struct {
 // when it has.
 const dwell = 300 * time.Millisecond
 
+// typingDwell is the quiet a question waits for after a key of a message,
+// typed in the composer or at the question. It is longer than a slow
+// typist's pause between two keys, so the y that ends a message such as
+// "why" is not an answer.
+const typingDwell = 1500 * time.Millisecond
+
 // window is the full-screen chat: a header, the transcript, a status line
 // and the composer.
 type window struct {
@@ -158,9 +164,11 @@ type window struct {
 	// or 'n', which enter gives; keys reach the question only once settled,
 	// when it, or the pick, has been shown for dwell. dwellSeq tells the
 	// dwell that settles it from older ones.
-	picked     rune
-	settled    bool
-	dwellSeq   int
+	picked   rune
+	settled  bool
+	dwellSeq int
+	// typedAt is when the person last typed a key of a message.
+	typedAt    time.Time
 	leaveAfter bool
 	ended      string
 	err        error
@@ -430,12 +438,13 @@ func (w *window) withdraw() {
 }
 
 // await drops the keys for what the window now asks until it has been
-// shown for dwell.
+// shown for dwell, and the person has typed no message for typingDwell.
 func (w *window) await() tea.Cmd {
 	w.dwellSeq++
 	w.settled = false
 	seq := w.dwellSeq
-	return tea.Tick(dwell, func(time.Time) tea.Msg { return dwellMsg{seq: seq} })
+	quiet := max(dwell, typingDwell-time.Since(w.typedAt))
+	return tea.Tick(quiet, func(time.Time) tea.Msg { return dwellMsg{seq: seq} })
 }
 
 // pick reads a key at a yes-or-no question that has settled: y or n,
@@ -445,14 +454,19 @@ func (w *window) await() tea.Cmd {
 // message typed ahead, and never answer.
 func (w *window) pick(msg tea.KeyMsg) (yes, given bool, cmd tea.Cmd) {
 	switch {
-	case msg.Type == tea.KeyEnter && w.picked != 0:
+	case msg.Type == tea.KeyEnter && !msg.Alt && w.picked != 0:
 		return w.picked == 'y', true, nil
-	case msg.Type == tea.KeyRunes && !msg.Paste && !msg.Alt && len(msg.Runes) == 1 && strings.ContainsRune("yYnN", msg.Runes[0]):
+	case isYesNo(msg):
 		w.picked = unicode.ToLower(msg.Runes[0])
 		return false, false, w.await()
 	}
 	w.picked = 0
 	return false, false, w.await()
+}
+
+// isYesNo reports whether msg is y or n, read alone.
+func isYesNo(msg tea.KeyMsg) bool {
+	return msg.Type == tea.KeyRunes && !msg.Paste && !msg.Alt && len(msg.Runes) == 1 && strings.ContainsRune("yYnN", msg.Runes[0])
 }
 
 func (w *window) event(event modelask.Event) {
@@ -551,6 +565,9 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 		w.transcriptKey(msg)
 		return nil
 	}
+	if msg.Type != tea.KeyEnter {
+		w.typedAt = time.Now()
+	}
 	return w.composerKey(msg)
 }
 
@@ -572,6 +589,9 @@ func (w *window) yesNoKey(msg tea.KeyMsg) tea.Cmd {
 		w.viewport, cmd = w.viewport.Update(msg)
 		w.syncQuestionHint()
 		return cmd
+	}
+	if !isYesNo(msg) && msg.Type != tea.KeyEnter {
+		w.typedAt = time.Now()
 	}
 	if !w.settled {
 		w.picked = 0

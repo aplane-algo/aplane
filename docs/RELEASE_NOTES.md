@@ -19,7 +19,7 @@ before it was renamed `enroll`.
   a line is refused. The window, `apdeploy chat`'s too, takes `y` or `n`,
   then a separate Enter, for its consent and questions, each only after a
   quiet moment: a key before it is dropped and starts the moment again, so
-  a message typed straight through a question never answers it. A question
+  a message typed straight through a question does not answer it. A question
   taller than the window says how much of it is out of view. The status
   line says when a sign request waits for the signer's decision, and
   Ctrl-C cancels the turn and the request. `/balance` shows the payer and `/save`

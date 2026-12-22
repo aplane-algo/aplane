@@ -2287,7 +2287,8 @@ Enter once the status line shows your answer. The window takes a key as
 an answer only after a quiet moment: any key before then, or between your
 answer and Enter, is dropped and starts the moment again, and pasted text
 or a word typed in one go is not an answer, so nothing you type ahead,
-even a message with a `y` in it and an Enter at its end, answers it. Esc
+even a message with a `y` in it and an Enter at its end, answers it. Right
+after you have been typing a message, the moment is a second and a half. Esc
 declines it, and declining ends the
 turn. A chat asks only yes or no: a command that would read a line from
 you, such as `keyreg` with no arguments, is refused, so no answer you give

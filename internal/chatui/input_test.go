@@ -230,6 +230,49 @@ func TestKeysTypedAheadAnswerNoQuestion(t *testing.T) {
 	}
 }
 
+// A message typed slowly, each key longer than the dwell after the last,
+// does not answer with the y it ends in, whether the question comes before
+// that y or before the whole message.
+func TestAMessageTypedSlowlyAnswersNoQuestion(t *testing.T) {
+	const slow = 2 * dwell
+	for _, tt := range []struct {
+		name  string
+		delay time.Duration
+		// ready is what the window shows as the person starts to type.
+		ready string
+	}{
+		{"before the message", 0, "question below"},
+		{"before its y", 13 * slow / 4, "calling execute"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := make(chan reply, 1)
+			session := &fakeSession{t: t, agreed: true}
+			session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
+				asksAfter(session, tt.delay, Question{Prompt: "Send anyway? [y/N]: "}, got),
+			}
+			term := runOverPipes(t, session)
+			term.waitFor(0, "waiting for you")
+			mark := term.mark()
+			term.write("Go.\r")
+			term.waitFor(mark, tt.ready)
+			term.typeKeys("retry", slow)
+			term.waitFor(mark, "question below")
+			term.write("\r")
+			term.requireUnanswered("retry, then enter", func() bool { return len(got) > 0 })
+			term.answer()
+			select {
+			case answer := <-got:
+				if answer.err != nil || !answer.yes {
+					t.Fatalf("the call got %+v, want yes", answer)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("y, then enter once it showed picked, did not answer")
+			}
+		})
+	}
+}
+
 // The leave prompt reads keys as every question does: "yes" typed a key
 // at a time, then enter, does not leave; y alone, then enter, does.
 func TestKeysTypedAheadDoNotLeave(t *testing.T) {
@@ -323,6 +366,13 @@ func TestKeysBeforeAQuestionSettlesAreDropped(t *testing.T) {
 	p.keys(enter)
 	if p.w.state != windowLeaving || p.w.leaveAfter {
 		t.Fatal("y, another key, then enter left")
+	}
+	p.settle()
+	p.keys(yes)
+	p.settle()
+	p.keys(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	if p.w.picked != 0 || p.w.leaveAfter {
+		t.Fatal("alt+enter, a new line in a message, gave the answer")
 	}
 	p.settle()
 	p.keys(yes, enter)
