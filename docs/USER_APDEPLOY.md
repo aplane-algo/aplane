@@ -831,10 +831,12 @@ ask no model and cost nothing:
 | `/status [FILE]` | Shows where the deployment of `FILE` (`deployment.yaml`) stands, as `deployment status` prints it |
 | `/balance` | Asks the provider for the payer's balance, and shows it as the provider last read it, with the payer's limits; a balance it could not read is unknown |
 | `/save` | Writes the conversation to a new `chat-TIME.md` in the workspace, mode 0600: every turn, one the model was never given again included. Your messages, the model's and each call are in fenced blocks or code spans, and the chat's own notes under `## Host` |
+| `/clear` | Empties the chat and starts a new conversation; `/save` first to keep the old one |
 | `/help` | Lists the commands |
 
-`/balance` and `/save` still work once the session has ended: the window
-stays open until you leave, and `--plain` offers them once before it does.
+`/balance` and `/save` still work once a provider failure has ended the
+session: the window stays open until you leave, and `--plain` offers them
+once before it does.
 
 When the model calls a tool with arguments that do not fit it, the call
 does not run, and the model is told why and may call it again; the line
@@ -849,9 +851,11 @@ it gave was one of these, the turn ends and the conversation sent to the model k
 nothing of that message, though `/save` does: send it again to ask again.
 A message too large to send is not sent, and the chat goes on.
 
-The conversation is kept in memory only. When it grows too large to send,
-the session ends; start a new chat to go on. What was done is in the
-workspace and on the nodes, and the model reads it again from there.
+The conversation is kept in memory only. Once it fills what a request may
+carry, the chat takes no more messages: `/save` it if you want to keep it,
+then `/clear` it to go on. The model then remembers nothing of the old
+conversation, but what was done is in the workspace and on the nodes, and
+it reads it again from there.
 
 `--plain`, or a stdin or stdout that is not a terminal, talks line by line
 instead of in the window. This is for scripts.

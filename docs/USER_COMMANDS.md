@@ -2315,8 +2315,14 @@ network, the signer connection, the provider and TEE.
 |---|---|
 | `/balance` | Shows the provider's payer, what it holds as the provider last read it, and its limits |
 | `/save` | Writes the conversation to a new `chats/chat-TIME.md` in the data directory, mode 0600 |
+| `/clear` | Empties the chat and starts a new conversation; `/save` first to keep the old one |
 | `/help` | Lists the commands |
 | `/exit` | Returns to the shell prompt; so does Ctrl-D |
+
+The status line shows how much of a request the conversation takes. At
+100% the chat is full and takes no more messages: `/save` it if you want to
+keep it, then `/clear` it to go on. The model then remembers nothing of the
+old conversation.
 
 `chat` runs only from a line typed at the interactive `apshell` prompt, on
 a terminal: not in a script, through MCP, in apconsole's shell pane, or

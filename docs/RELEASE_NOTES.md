@@ -23,7 +23,9 @@ before it was renamed `enroll`.
   taller than the window says how much of it is out of view. The status
   line says when a sign request waits for the signer's decision, and
   Ctrl-C cancels the turn and the request. `/balance` shows the payer and `/save`
-  writes the conversation to `chats/` in the data directory. `ask` stays the
+  writes the conversation to `chats/` in the data directory. A conversation
+  that fills a request takes no more messages until `/clear` empties it, in
+  `apdeploy chat` too. `ask` stays the
   one-shot form. The conversation engine `apdeploy chat` ran on moved into
   `internal/modelask`, where both share it. See
   [USER_COMMANDS.md](USER_COMMANDS.md#chat).
@@ -39,8 +41,8 @@ before it was renamed `enroll`.
   consent shows with the payer's balance; `/balance` shows the balance
   again. The conversation is kept in memory; `/save` writes it to the
   workspace, every turn included, those the conversation sent to the model
-  keeps nothing of among them, and with `/balance` still works after the
-  session ends.
+  keeps nothing of among them, and with `/balance` still works after a
+  failure ends the session.
   apdeploy finds the provider in apshell's client data directory
   (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
   time, and its credential directory defaults to the `apdeploy` directory

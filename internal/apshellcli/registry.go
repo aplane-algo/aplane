@@ -460,7 +460,8 @@ the same limits, until it answers, and the conversation is kept until you leave 
 /exit or Ctrl-D. Ctrl-C cancels the running turn, and a sign request waiting for the
 signer's approval with it. A command's confirmation is asked in the window, and
 declining ends the turn. /balance shows the provider's payer, and /save writes the
-conversation to chats/ in the data directory.
+conversation to chats/ in the data directory. /clear empties the chat, which a full one
+needs before it takes another message.
 
 The chat shows what leaves the machine and asks to allow it before its first message,
 and again when the network, signer, plugins or the provider's settings change. It runs

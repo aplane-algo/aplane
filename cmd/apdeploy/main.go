@@ -410,8 +410,9 @@ or $APCLIENT_DATA: its plugins.yaml, plugins.available and plugin-state.
            what its payer holds. --plain, or a stdin or stdout that is no
            terminal, talks line by line instead. Ctrl-C cancels a turn,
            ctrl-d or exit leaves; /help lists the commands. The
-           conversation is kept in memory only, and /save writes it to the
-           workspace. A provider runs for one host at a time: close the
+           conversation is kept in memory only; /save writes it to the
+           workspace, and /clear empties it, which a full chat needs
+           before it takes another message. A provider runs for one host at a time: close the
            apshell, or the other chat, that runs it.
 `)
 }

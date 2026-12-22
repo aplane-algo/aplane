@@ -281,6 +281,24 @@ func TestChatAsksBelowAllTheCallWrote(t *testing.T) {
 	}
 }
 
+// Clear forgets what the calls wrote with the conversation, and a full
+// chat's status line goes with it.
+func TestChatClearForgetsTheCallsOutput(t *testing.T) {
+	state, _, _ := newAskTestState(t)
+	session := openChat(t, state)
+	session.output.observe(modelask.CallStarted{ID: "c1", Name: "execute"})
+	state.println("FIRST")
+	session.output.observe(modelask.CallFinished{ID: "c1", Name: "execute"})
+	session.contextUsed = 100
+	if got, status := session.output.of("c1"), session.StatusLine(); got != "FIRST" || status != "chat full: /clear to go on" {
+		t.Fatalf("before Clear() the call wrote %q, status line %q", got, status)
+	}
+	session.Clear()
+	if got, status := session.output.of("c1"), session.StatusLine(); got != "" || status != "context 0%" {
+		t.Fatalf("after Clear() the call wrote %q, status line %q", got, status)
+	}
+}
+
 // A second question in the same call shows only what the call wrote since
 // the first.
 func TestChatAsksBelowWhatIsNew(t *testing.T) {

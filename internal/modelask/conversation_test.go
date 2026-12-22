@@ -169,7 +169,7 @@ func TestConversationEndsATurnWhoseScopeChanged(t *testing.T) {
 	provider.then(reply(callTools(toolCallOf("c1", "execute", `{"command":"network b"}`), toolCallOf("c2", "execute", `{"command":"balance"}`))))
 	conv := agreedConversation(t, provider, host)
 	turn := sendTurn(t, conv, host, "Move.")
-	if turn.Result.End != Stopped || !errors.Is(turn.Result.Err, changed) || turn.Dropped || turn.Ended != nil || len(host.tools.calls) != 1 {
+	if turn.Result.End != Stopped || !errors.Is(turn.Result.Err, changed) || turn.Dropped || turn.Full || len(host.tools.calls) != 1 {
 		t.Fatalf("turn = %+v, want it stopped after the first call", turn)
 	}
 	requireSendable(t, conv.history)
@@ -205,7 +205,7 @@ func TestConversationCancelEndsTheTurnOnly(t *testing.T) {
 			cancel()
 		}
 	})
-	if err != nil || turn.Result.End != Interrupted || turn.Result.Calls != 1 || turn.Ended != nil || turn.Dropped {
+	if err != nil || turn.Result.End != Interrupted || turn.Result.Calls != 1 || turn.Full || turn.Dropped {
 		t.Fatalf("Send() = %+v, %v, want the turn cancelled after one call", turn, err)
 	}
 	requireSendable(t, conv.history)
@@ -223,7 +223,7 @@ func TestConversationCancelBeforeSendingDropsTheTurn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	turn, err := conv.Send(ctx, "Apply it.", host, nil)
-	if err != nil || turn.Result.End != Interrupted || !turn.Dropped || len(provider.requests) != 0 || conv.ended != nil || len(conv.history) != 0 {
+	if err != nil || turn.Result.End != Interrupted || !turn.Dropped || len(provider.requests) != 0 || conv.full || len(conv.history) != 0 {
 		t.Fatalf("Send() = %+v, %v, want the turn cancelled before sending", turn, err)
 	}
 	provider.then(reply(answer("Here.")))
@@ -251,13 +251,14 @@ func TestConversationDropsAMessageTheModelNeverAnswered(t *testing.T) {
 	}
 }
 
-// A message too large to send is refused, and the session goes on; a
-// result that leaves the conversation too large ends the session.
-func TestConversationEndsWhenTooLarge(t *testing.T) {
+// A message too large to send is refused, and a shorter one is sent; a
+// conversation a result, or an answer, fills takes no message until Clear,
+// which forgets it and its transcript and keeps the consent.
+func TestConversationTakesNoMessageOnceFull(t *testing.T) {
 	provider, host := stepping(t), newTestHost()
 	conv := agreedConversation(t, provider, host)
 	_, err := conv.Send(t.Context(), strings.Repeat("x", jsonrpc.MaxCompleteBytes), host, nil)
-	if !errors.Is(err, ErrMessageTooLarge) || len(provider.requests) != 0 || len(conv.history) != 0 || conv.ended != nil {
+	if !errors.Is(err, ErrMessageTooLarge) || len(provider.requests) != 0 || len(conv.history) != 0 || conv.full {
 		t.Fatalf("Send() = %v after %d requests, want the message refused before sending", err, len(provider.requests))
 	}
 	provider.then(reply(answer("Hello.")))
@@ -268,20 +269,55 @@ func TestConversationEndsWhenTooLarge(t *testing.T) {
 	provider, host = stepping(t), newTestHost()
 	conv = agreedConversation(t, provider, host)
 	baseline := conv.ask(&conv.consent.Status, host.tools, nil).RequestSize([]jsonrpc.ChatMessage{TextMessage("user", "")})
-	question := strings.Repeat("q", jsonrpc.MaxCompleteBytes-baseline-400)
+	// The conversation fits a request again once the result is replaced by
+	// the host's word that it was too large, and is full all the same.
+	question := strings.Repeat("q", jsonrpc.MaxCompleteBytes-baseline-3000)
 	host.tools.result = func(string, map[string]any) (string, error) { return strings.Repeat("r", 4<<10), nil }
 	provider.then(reply(callTools(toolCallOf("c1", "execute", `{"command":"big"}`))))
 	turn := sendTurn(t, conv, host, question)
-	if turn.Result.End != TooLarge || !errors.Is(turn.Ended, ErrChatTooLarge) {
-		t.Fatalf("turn = %+v, want the session ended on the result too large", turn)
+	if turn.Result.End != TooLarge || !turn.Full {
+		t.Fatalf("turn = %+v, want the conversation full on the result too large", turn)
+	}
+	if size := conv.ask(&conv.consent.Status, host.tools, nil).RequestSize(conv.history); size >= jsonrpc.MaxCompleteBytes {
+		t.Fatalf("the conversation kept takes %d bytes, want one that fits", size)
 	}
 	// The question itself is past what requireSendable takes.
 	requireSendable(t, conv.history[1:])
-	if _, err := conv.Send(t.Context(), "Hello?", host, nil); !errors.Is(err, ErrChatTooLarge) {
-		t.Fatalf("Send() after the size end = %v", err)
+	requireFullUntilCleared(t, provider, conv, host)
+
+	provider, host = stepping(t), newTestHost()
+	conv = agreedConversation(t, provider, host)
+	provider.then(reply(answer(strings.Repeat("z", jsonrpc.MaxCompleteBytes))))
+	if turn := sendTurn(t, conv, host, "Talk."); turn.Result.End != Answered || !turn.Full {
+		t.Fatalf("turn ended %v, full %t, want an answer that fills the conversation", turn.Result.End, turn.Full)
 	}
-	if _, err := conv.Consent(t.Context(), host); !errors.Is(err, ErrChatTooLarge) {
-		t.Fatalf("Consent() after the size end = %v", err)
+	requireFullUntilCleared(t, provider, conv, host)
+}
+
+// requireFullUntilCleared fails unless conv, which is full, sends nothing
+// and asks for no consent until Clear, and then starts anew.
+func requireFullUntilCleared(t *testing.T, provider *payingProvider, conv *Conversation[testScope], host *testHost) {
+	t.Helper()
+	sent := len(provider.requests)
+	if _, err := conv.Send(t.Context(), "Hello?", host, nil); !errors.Is(err, ErrChatFull) || len(provider.requests) != sent {
+		t.Fatalf("Send() to a full conversation = %v after %d more requests", err, len(provider.requests)-sent)
+	}
+	agreed := conv.consent
+	conv.Agree(nil)
+	if consent, err := conv.Consent(t.Context(), host); consent != nil || err != nil {
+		t.Fatalf("Consent() of a full conversation = %v, %v, want nothing to agree to", consent, err)
+	}
+	conv.Agree(agreed)
+	if used := conv.ContextUsed(host); used != 100 {
+		t.Fatalf("a full conversation takes %d%% of a request", used)
+	}
+	conv.Clear()
+	if text := conv.Transcript("T"); text != "# T\n" {
+		t.Fatalf("the transcript after Clear = %.200q", text)
+	}
+	provider.then(reply(answer("Hello.")))
+	if turn := sendTurn(t, conv, host, "Hello again."); turn.Result.End != Answered || turn.Full || len(conv.history) != 2 {
+		t.Fatalf("the turn after Clear = %+v with %d messages kept", turn.Result, len(conv.history))
 	}
 }
 

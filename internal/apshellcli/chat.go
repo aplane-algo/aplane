@@ -274,8 +274,10 @@ func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (
 	switch {
 	case errors.Is(err, modelask.ErrConsentNeeded):
 		return nil, fmt.Errorf("%w: %w", chatui.ErrConsentNeeded, err)
+	case errors.Is(err, modelask.ErrChatFull):
+		return &chatui.Turn{Notices: []string{"Not sent. " + modelask.FullText}}, nil
 	case errors.Is(err, modelask.ErrMessageTooLarge):
-		return &chatui.Turn{Notices: []string{"Not sent: " + termsafe.Line(err.Error()) + ". Send less at a time; the chat goes on."}}, nil
+		return &chatui.Turn{Notices: []string{"Not sent: " + termsafe.Line(err.Error()) + ". Send less at a time, or /clear the chat."}}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -298,8 +300,8 @@ func (s *chatSession) shown(turn *modelask.Turn) *chatui.Turn {
 	if turn.Dropped {
 		shown.Notices = append(shown.Notices, "The model never answered this message, so the conversation keeps nothing of it: send it again to ask again.")
 	}
-	if errors.Is(turn.Ended, modelask.ErrChatTooLarge) {
-		shown.Ended = "The conversation is too large to send, so the chat ends here. Type chat at the prompt to start a new one."
+	if turn.Full {
+		shown.Notices = append(shown.Notices, modelask.FullText)
 	}
 	return shown
 }
@@ -343,7 +345,7 @@ func (s *chatSession) Header() (string, string) {
 func (s *chatSession) StatusLine() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return fmt.Sprintf("context %d%%", s.contextUsed)
+	return modelask.ContextText(s.contextUsed)
 }
 
 // Call is a call's view, made once the call has finished: the window asks
@@ -441,6 +443,15 @@ func argsLine(args map[string]any) string {
 	return termsafe.Line(string(data))
 }
 
+// Clear forgets the conversation, for the next message to start anew.
+func (s *chatSession) Clear() {
+	s.chat.Clear()
+	s.output.clear()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.contextUsed = 0
+}
+
 // Commands are what the person may type instead of a message. None asks
 // the model, and none costs anything.
 func (s *chatSession) Commands() []chatui.Command {
@@ -474,7 +485,7 @@ func (s *chatSession) save(context.Context, string) string {
 // leaves the machine, and again when it changes.
 func chatConsentText(consent *modelask.Consent[apshellapp.AskScope]) string {
 	return providerConsentText("chat sends what you type", "a turn", consent.Scope, &consent.Status) + `
-The conversation is kept until you leave the chat, and each turn sends all of it again: what the model
+The conversation is kept until you clear or leave the chat, and each turn sends all of it again: what the model
 read in one turn, account details among them, reaches the provider again with every later one. A
 command that asks you to confirm asks here, and declining ends the turn.
 `
@@ -608,6 +619,13 @@ func (o *chatOutput) unshown() (string, bool) {
 	text, whole := out.unshown.String(), !out.tooLong
 	out.unshown, out.tooLong = strings.Builder{}, false
 	return strings.Trim(text, "\n"), whole
+}
+
+// clear forgets every call's output.
+func (o *chatOutput) clear() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.calls = map[string]*callOutput{}
 }
 
 // takeLoose is what was written outside any call, escaped, and forgets it.

@@ -2257,7 +2257,7 @@ REPL line "chat"  -->  chatui.RunWindow  -->  chatSession.Send  -->  apshellapp.
 **The engine** (`modelask.Conversation`) is the one apdeploy's chat runs
 on: the kept history, closing and dropping a turn that did not finish,
 consent checked before each send against the host's scope and the
-provider's settings, the size end, and the log `/save` renders, with the
+provider's settings, the size limit, and the log `/save` renders, with the
 host's notes marked. A host gives it its prompt and limits, and for each
 turn its scope and tools (`modelask.Host`). `apshellapp.Chat` is apshell's:
 its chat prompt (the person replies and confirms in the window, a decline
@@ -2479,7 +2479,7 @@ apdeploy --version
 | `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apdeployapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
 | `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
-| `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then, or when the session ends at its size. See [apdeploy chat](#apdeploy-chat) |
+| `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then. See [apdeploy chat](#apdeploy-chat) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
@@ -3119,9 +3119,8 @@ that ended without an answer closes with the host's note of why. A call ID
 the conversation used before is refused. The session's log, which `/save`
 writes, keeps more than the history: every turn, one the history keeps
 nothing of included, with the person's message and the host's note of why
-it stopped. Beside the history the session keeps which of its messages are
-the host's, from each turn's `Result.Notes`, for
-compaction to tell them from the model's and the person's.
+it stopped, and marks which messages are the host's, from each turn's
+`Result.Notes`.
 
 **Consent.** The person agrees before the first turn to `ChatScope` (the
 provider's name, the workspace, the nodes in `nodes.yaml`) and the
@@ -3140,11 +3139,14 @@ it, with its limits; a balance the provider could not read, or gave
 malformed, is unknown, which never holds up consent, a turn or the
 session. The status line shows no money.
 
-**The size end.** Before a turn, the request the history makes
-(`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Over it,
-the session ends and nothing is sent. This is where compaction will go.
-A message that alone would take the request over is refused and the session
-goes on (`ErrMessageTooLarge`); the window's composer and plain mode's line
+**The size limit.** After a turn, the request the history makes
+(`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Once it
+reaches that, or a turn ended because it would, the conversation is full: it
+sends nothing more (`ErrChatFull`), and the status line says so, until the
+person types `/clear`. That empties the history, the log `/save` writes and
+the window, and keeps the consent. Nothing is summarised or dropped without
+the person asking. A message that would take the request over the limit is
+refused, and a shorter one may be sent (`ErrMessageTooLarge`); the window's composer and plain mode's line
 reader take no more than that much.
 
 **The window** (`internal/chatui`) renders the engine's events
@@ -3164,7 +3166,7 @@ kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
 through the workspace's confined create. Every text in it is fenced, so no
 model or tool text can forge a heading, and the host's notes go under
 `## Host`. A command whose `chatui.Command.AfterEnd` is set (`/save` and
-`/balance`) still runs once the session has ended: the window stays open, and
+`/balance`) still runs once a failure has ended the session: the window stays open, and
 plain mode offers them once before it leaves.
 
 ### Boundary Tests
@@ -3359,7 +3361,7 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apdeployapp/apply.go` | `Agent.Apply`, its rounds and writes |
 | `internal/apdeployapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
 | `cmd/apdeploy/apply.go` | An apply's result as text and JSON |
-| `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent, balance and size end; its tools; the model provider host; `/save` |
+| `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent and balance; its tools; the model provider host; `/save` |
 | `internal/chatui/` | The chat window and plain mode, over a host's `Session` |
 | `cmd/apdeploy/chat.go` | The chat command, and the session as the window shows it |
 
