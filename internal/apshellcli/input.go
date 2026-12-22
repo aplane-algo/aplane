@@ -31,8 +31,8 @@ func (r *REPLState) setTemporaryPrompt(prompt string) func() {
 }
 
 // errChatReadsPromptsOnly is a read of the person's input during a chat
-// other than a prompt's answer: lines pasted or typed into a command, which
-// the chat's window does not take.
+// other than a [y/N] question's answer: a line typed or pasted into a
+// command, which the chat's window does not take.
 var errChatReadsPromptsOnly = errors.New("this reads lines typed at the shell prompt, which a chat cannot give it")
 
 func (r *REPLState) readInteractiveLine() (string, error) {
@@ -72,8 +72,12 @@ func (r *REPLState) confirm(prompt string) (bool, error) {
 }
 
 // yesNo asks a [y/N] question and reports whether the answer was y or yes,
-// in any case. Anything else, an empty answer included, is no.
+// in any case. Anything else, an empty answer included, is no. During a
+// chat the chat's window asks it.
 func (r *REPLState) yesNo(prompt string) (bool, error) {
+	if r.prompter != nil {
+		return r.prompter(prompt)
+	}
 	answer, err := r.readPromptLine(prompt)
 	if err != nil {
 		return false, err
@@ -82,13 +86,8 @@ func (r *REPLState) yesNo(prompt string) (bool, error) {
 	return answer == "y" || answer == "yes", nil
 }
 
-// readPromptLine shows prompt and reads one line, trimmed. During a chat
-// the chat's window asks it.
+// readPromptLine shows prompt and reads one line, trimmed.
 func (r *REPLState) readPromptLine(prompt string) (string, error) {
-	if r.prompter != nil {
-		line, err := r.prompter(prompt)
-		return strings.TrimSpace(line), err
-	}
 	restorePrompt := r.setTemporaryPrompt(prompt)
 	defer restorePrompt()
 

@@ -76,9 +76,11 @@ type ChatConsent struct {
 // tools, on the shared conversation engine: apdeploy gives it its prompt,
 // limits, scope and tools.
 type Chat struct {
+	// The conversation gives Payer as it is; Chat passes itself as the
+	// host to the rest.
+	*modelask.Conversation[ChatScope]
 	name  string
 	tools *Toolset
-	conv  *modelask.Conversation[ChatScope]
 }
 
 var _ modelask.Host[ChatScope] = (*Chat)(nil)
@@ -86,7 +88,7 @@ var _ modelask.Host[ChatScope] = (*Chat)(nil)
 // NewChat is a chat with the model provider plugin name, through provider,
 // over tools.
 func NewChat(provider modelask.Provider, name string, tools *Toolset) *Chat {
-	return &Chat{name: name, tools: tools, conv: modelask.NewConversation[ChatScope](provider, chatSystemPrompt, chatLimits)}
+	return &Chat{Conversation: modelask.NewConversation[ChatScope](provider, chatSystemPrompt, chatLimits), name: name, tools: tools}
 }
 
 // Scope is the chat's scope as it is now.
@@ -107,7 +109,7 @@ func (c *Chat) Tools(scope ChatScope) (modelask.ToolExecutor, error) {
 // when they have. It reads the provider's settings, and when they must be
 // agreed to, every node's status.
 func (c *Chat) Consent(ctx context.Context) (*ChatConsent, error) {
-	agree, err := c.conv.Consent(ctx, c)
+	agree, err := c.Conversation.Consent(ctx, c)
 	if err != nil || agree == nil {
 		return nil, err
 	}
@@ -120,14 +122,7 @@ func (c *Chat) Consent(ctx context.Context) (*ChatConsent, error) {
 
 // Agree records the person's consent to what Consent showed them.
 func (c *Chat) Agree(consent *ChatConsent) {
-	c.conv.Agree(&modelask.Consent[ChatScope]{Scope: consent.Scope, Status: consent.Status})
-}
-
-// Payer is the provider's payer, as its status reports it now, with the
-// balance it last read, or nil for a provider that names none. It sends
-// nothing to the model.
-func (c *Chat) Payer(ctx context.Context) (*jsonrpc.ProviderPayer, error) {
-	return c.conv.Payer(ctx)
+	c.Conversation.Agree(&modelask.Consent[ChatScope]{Scope: consent.Scope, Status: consent.Status})
 }
 
 // ChatTurn is one of the person's turns as it ended.
@@ -142,7 +137,7 @@ type ChatTurn struct {
 // runs its calls until it answers or the turn ends, as
 // modelask.Conversation.Send does.
 func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Event)) (*ChatTurn, error) {
-	turn, err := c.conv.Send(ctx, text, c, observe)
+	turn, err := c.Conversation.Send(ctx, text, c, observe)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +151,7 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 // ContextUsed is how much of a request the conversation takes, in percent,
 // before the model adds to it.
 func (c *Chat) ContextUsed() int {
-	return c.conv.ContextUsed(c)
+	return c.Conversation.ContextUsed(c)
 }
 
 // DeploymentStatus is where the deployment of file, in the chat's

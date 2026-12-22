@@ -166,7 +166,7 @@ func (p *plain) send(ctx context.Context, line string) (bool, error) {
 	defer stop()
 	p.calls, p.sent = map[string]modelask.CallStarted{}, true
 	turn, err := p.session.Send(ctx, line, TurnIO{Observe: p.observe, Activity: func(string) {},
-		Ask: func(context.Context, Question) (string, error) { return "", ErrNoQuestions }})
+		Ask: func(context.Context, Question) (bool, error) { return false, ErrNoQuestions }})
 	if errors.Is(err, ErrConsentNeeded) {
 		p.writeln("The chat's settings changed before the message was sent. Agree to them, then type it again.")
 		return false, nil

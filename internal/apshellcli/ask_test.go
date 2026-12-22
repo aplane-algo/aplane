@@ -32,11 +32,16 @@ type askTestPlugins struct {
 	status   jsonrpc.ProviderStatus
 	replies  []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult
 	requests []jsonrpc.CompleteParams
+	// statusHook, when set, runs in each status read, before it answers.
+	statusHook func()
 }
 
 func (p *askTestPlugins) ProviderStatus(_ context.Context, name string) (*jsonrpc.ProviderStatus, error) {
 	if name != "zs" {
 		p.t.Fatalf("ProviderStatus() sent to %q, want the provider zs", name)
+	}
+	if p.statusHook != nil {
+		p.statusHook()
 	}
 	status := p.status
 	if status.Payer != nil {

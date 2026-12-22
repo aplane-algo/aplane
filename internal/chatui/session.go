@@ -49,16 +49,17 @@ type TurnIO struct {
 	// Observe is told of the turn's events.
 	Observe func(modelask.Event)
 	// Ask puts question to the person and blocks until they answer it,
-	// returning their answer, a line. It returns ErrQuestionClosed when they
-	// close it without answering, and ctx's error when ctx ends first.
-	Ask func(ctx context.Context, question Question) (string, error)
+	// returning true for yes and false for no, which Esc answers too. It
+	// returns ErrQuestionClosed when the question closes unanswered, as when
+	// the turn is cancelled, and ctx's error when ctx ends first.
+	Ask func(ctx context.Context, question Question) (bool, error)
 	// Activity is what the turn does beside its events, such as waiting
 	// for someone, shown on the status line while it runs; empty clears it.
 	Activity func(text string)
 }
 
-// Question is a question a host puts to the person during a turn. Anyone
-// may have written its text: chatui escapes it.
+// Question is a yes-or-no question a host puts to the person during a
+// turn. Anyone may have written its text: chatui escapes it.
 type Question struct {
 	// Text is what the person is asked about, shown above the prompt.
 	Text string
@@ -67,7 +68,8 @@ type Question struct {
 }
 
 var (
-	// ErrQuestionClosed is a question the person closed without answering.
+	// ErrQuestionClosed is a question closed without an answer: the turn
+	// was cancelled or ended, or another question took its place.
 	ErrQuestionClosed = errors.New("the question was closed without an answer")
 	// ErrNoQuestions is a question put to a chat that has no window to ask
 	// it in.

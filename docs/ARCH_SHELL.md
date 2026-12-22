@@ -2271,8 +2271,10 @@ prompt (`Command.Interactive`), with the automation policy blocked; and the
 REPL's terminal (`REPLState.terminal`, set by `StartREPL`, stdin and stdout
 both terminals). So scripts, MCP, the agent's `execute`, JS, apconsole's
 pane and the basic REPL cannot start one. The command holds `runtimeMu` for
-the whole chat, as an ask does; the window's goroutine runs each turn, and
-`chatSession.close` waits for it before the shell is given back.
+the whole chat, as an ask does; the window's goroutines run each turn, each
+read of the provider's settings for the consent and each command such as
+`/balance`, and `chatSession.close` cancels and waits for all of them
+before the shell is given back.
 
 **Each turn** runs as an ask: a fresh `AskWatch` over the window's turn
 context, bound as the command context, so every command and signer request
@@ -2281,27 +2283,43 @@ session serves the whole chat. `askTools` runs in window mode: it prints
 no `[ask]` lines, and the window shows each call (`chatSession.Call`).
 
 **The shell's input and output.** While the window is open
-(`REPLState.enterChat`), `REPLState.Out` is a `chatOutput`, which files
-what each command writes under the running call (by the `CallStarted` ID),
-escaped when shown, and turns what is written outside a call into the
-turn's notices. Every prompt read through `readPromptLine`, so `confirm`
-and `yesNo` too, goes to `chatSession.prompt`, which raises a chatui
-question (`TurnIO.Ask`) with what the call printed since the last question
-and blocks the call until the person answers; Esc or a cancel closes it,
-which `confirm` takes as a decline (`HaltDeclined`). Any other read of the
-person's input (`readInteractiveLine`, so `readLinesUntil` too) is refused.
-A prompt that names a secret (a passphrase, password, mnemonic, seed,
-secret or private key) is refused before anything is asked; no shell prompt
-names one (`TestNoShellPromptAsksForASecret`, through the prompt wrappers),
-and no package apshell links reads a hidden line
+(`REPLState.enterChat`), `REPLState.Out` is the session, which files what
+each command writes under the running call (`chatOutput`, by the
+`CallStarted` ID) and turns what is written outside a call into the turn's
+notices. A call's output is kept twice: a copy to show under the call, cut
+at 64 KiB and escaped once each time it grows, and what a question has yet
+to show, which is never cut. Every `[y/N]` question, `confirm`'s and
+`yesNo`'s, goes to `chatSession.prompt`, which raises a chatui question
+(`TurnIO.Ask`) below all the call wrote since the last question, APlane's
+own review last, and blocks the call until the person answers. A question
+below more than 1 MiB is not asked: `confirm` takes the refusal as a
+decline (`HaltDeclined`), as it does no, Esc, and a question closed by a
+cancel. Any other read of the person's input (`readPromptLine`'s line,
+`readInteractiveLine`, so `readLinesUntil` too) is refused
+(`errChatReadsPromptsOnly`), so a chat reads no secret: the only answers it
+takes are yes and no. No package apshell links reads a hidden line, masks
+one or puts the terminal in raw mode, and only the listed REPL, line
+reader, script and MCP functions use standard input
 (`test/arch/shell_secret_reads_test.go`). The restore runs however the
 window ends, a panic, which `RunWindow` returns, or a cancel included.
 
-**Signer waits.** `signerclient.WithApprovalWait` puts a waiter on a
-context; each sign request made under it says when it starts waiting for
-the signer's decision and when that ends. The chat's turn context carries
-one that sets the window's status line (`TurnIO.Activity`). A cancel ends
-the request's context, and the client withdraws it with `/sign/cancel`.
+**Answering a question.** The window asks yes or no for the consent, a
+turn's question and whether to leave while a turn runs, and takes the
+answer one way: it drops every key until what it asks has been shown for a
+moment (a bubbletea tick, 300 ms); then `y` or `n`, a key read alone,
+picks the answer, and a separate Enter, once the pick has been shown in
+turn, gives it. A paste or several runes read at once picks nothing, and
+any other key takes a pick back, so keys typed ahead of a question, a
+message's text among them, never answer it. Esc declines a question or the
+consent, and stays at the leave prompt. Plain mode, for no terminal, reads
+its consent as a line and refuses a host's question (`ErrNoQuestions`).
+
+**Signer waits.** During a chat the shell's progress lines
+(`REPLState.ProgressLine`), the signer client's "Waiting for approval from
+Signer..." among them, go into the call's output and onto the window's
+status line (`TurnIO.Activity`) until the call writes more or ends. A
+cancel ends the sign request's context, and the client withdraws it with
+`/sign/cancel`.
 
 **Confirmations a chat cannot reach.** A model provider's commands run only
 when typed at the prompt (`ErrProviderCommand`), and the window takes no
@@ -3125,7 +3143,10 @@ to people, the status line and the slash commands. It knows no host and no
 plugin (`test/arch/chat_boundary_test.go`). It lays out at 80x24 and
 larger, says when a window is too small, and escapes the whole screen
 last (`termsafe.Screen`), after the host escaped its text and chatui the
-model's. Plain mode (`chatui.RunPlain`) runs the same session line by line,
+model's. It reads the consent, the leave prompt and a host's questions as
+[apshell's chat](#chat-chat) describes under *Answering a question*: `y` or
+`n` alone, then a separate Enter, and no key before the question has been
+shown. Plain mode (`chatui.RunPlain`) runs the same session line by line,
 when asked for or when stdin or stdout is no terminal. The conversation is
 kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
 through the workspace's confined create. Every text in it is fenced, so no

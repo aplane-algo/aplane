@@ -108,24 +108,8 @@ func (p *terminalProcess) screen() string {
 // waitFor waits for the program to write want, and moves past it.
 func (p *terminalProcess) waitFor(want string) string {
 	p.t.Helper()
-	deadline := time.Now().Add(3 * time.Minute)
-	for time.Now().Before(deadline) {
-		p.mu.Lock()
-		raw := p.out.String()[p.read:]
-		p.mu.Unlock()
-		text := ansi.ReplaceAllString(raw, "")
-		if strings.Contains(text, want) {
-			p.mu.Lock()
-			p.read += len(raw)
-			p.mu.Unlock()
-			return text
-		}
-		select {
-		case err := <-p.done:
-			p.done <- err
-			p.t.Fatalf("the program ended (%v) before writing %q:\n%s", err, want, text)
-		case <-time.After(50 * time.Millisecond):
-		}
+	if text, ok := p.waitUpTo(want, 3*time.Minute); ok {
+		return text
 	}
 	p.mu.Lock()
 	raw := p.out.String()
@@ -135,6 +119,51 @@ func (p *terminalProcess) waitFor(want string) string {
 	}
 	p.t.Fatalf("the program did not write %q:\n%s", want, p.screen())
 	return ""
+}
+
+// waitUpTo waits up to wait for the program to write want, and moves past
+// it if it did.
+func (p *terminalProcess) waitUpTo(want string, wait time.Duration) (string, bool) {
+	p.t.Helper()
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		p.mu.Lock()
+		raw := p.out.String()[p.read:]
+		p.mu.Unlock()
+		text := ansi.ReplaceAllString(raw, "")
+		if strings.Contains(text, want) {
+			p.mu.Lock()
+			p.read += len(raw)
+			p.mu.Unlock()
+			return text, true
+		}
+		select {
+		case err := <-p.done:
+			p.done <- err
+			p.t.Fatalf("the program ended (%v) before writing %q:\n%s", err, want, text)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return "", false
+}
+
+// answer answers the yes-or-no question the window asks, as a person
+// does: key, which the window takes once the question has been shown a
+// moment, then, once it shows the answer picked, a separate enter.
+func (p *terminalProcess) answer(key string) {
+	p.t.Helper()
+	for range 20 {
+		if _, err := p.pty.WriteString(key); err != nil {
+			p.t.Fatal(err)
+		}
+		if _, ok := p.waitUpTo("answer "+key+" · enter: give it", time.Second); ok {
+			if _, err := p.pty.WriteString("\r"); err != nil {
+				p.t.Fatal(err)
+			}
+			return
+		}
+	}
+	p.t.Fatalf("the window never took %q for its answer:\n%s", key, p.screen())
 }
 
 // typed types text a key at a time, as a person does, then enter.
@@ -194,25 +223,29 @@ func TestApshellChatConfirmsASendInTheWindow(t *testing.T) {
 	}
 
 	shell.typed("chat")
-	consent := shell.waitFor("y: allow this chat")
+	consent := shell.waitFor("y, then enter: allow this chat")
 	for _, want := range []string{"model provider fakemodel", "account details among them"} {
 		if !strings.Contains(consent, want) {
 			t.Errorf("the consent lacks %q:\n%s", want, consent)
 		}
 	}
-	if _, err := shell.pty.WriteString("y"); err != nil {
-		t.Fatal(err)
-	}
-	// As a person does, type once the window says it waits: keys that
-	// reach a busy window together arrive as one, which the consent does
-	// not take for its answer.
+	shell.answer("y")
 	shell.waitFor("waiting for you")
 	shell.typed("Send 0.2 ALGO to " + to + ".")
 	asked := shell.waitFor("Send anyway? [y/N]")
-	if !strings.Contains(asked, "enter: answer") {
+	if !strings.Contains(asked, "y or n, then enter") {
 		t.Fatalf("the send's confirmation was not asked in the window:\n%s", asked)
 	}
-	shell.typed("y")
+	// Keys typed ahead of the question, y and enter together, answer
+	// nothing.
+	if _, err := shell.pty.WriteString("y\r"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if strings.Contains(shell.screen(), "Sent the 0.2 ALGO.") || algoBalance(t, env, to) != 0 {
+		t.Fatal("y and enter typed together answered the send's confirmation")
+	}
+	shell.answer("y")
 	shell.waitFor("Sent the 0.2 ALGO.")
 	if got := algoBalance(t, env, to); got != 200_000 {
 		t.Fatalf("the lookalike holds %d microALGO after yes, want 200000", got)
@@ -220,7 +253,7 @@ func TestApshellChatConfirmsASendInTheWindow(t *testing.T) {
 
 	shell.typed("Again.")
 	shell.waitFor("Send anyway? [y/N]")
-	shell.typed("n")
+	shell.answer("n")
 	shell.waitFor("Turn stopped")
 	if got := algoBalance(t, env, to); got != 200_000 {
 		t.Fatalf("the lookalike holds %d microALGO after no, want 200000", got)

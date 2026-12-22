@@ -13,10 +13,14 @@ before it was renamed `enroll`.
   `chat` opens the window `apdeploy chat` uses, with the tools an `ask`
   gives the model and an ask's limits for each turn, and keeps the
   conversation until `/exit`. A command's confirmation, such as `send`'s for
-  a lookalike address or a plugin's review, is asked in the window, and
-  declining ends the turn; no prompt there reads a secret. The status line
-  says when a sign request waits for the signer's decision, and Ctrl-C
-  cancels the turn and the request. `/balance` shows the payer and `/save`
+  a lookalike address or a plugin's review, is asked in the window below
+  all the command printed, and declining ends the turn. A chat asks only
+  yes or no, so no answer given there is a secret: a command that would read
+  a line is refused. The window, `apdeploy chat`'s too, takes `y` or `n`,
+  then a separate Enter, for its consent and questions, and drops keys
+  typed before the question was shown, so a message typed ahead never
+  answers one. The status line says when a sign request waits for the
+  signer's decision, and Ctrl-C cancels the turn and the request. `/balance` shows the payer and `/save`
   writes the conversation to `chats/` in the data directory. `ask` stays the
   one-shot form. The conversation engine `apdeploy chat` ran on moved into
   `internal/modelask`, where both share it. See

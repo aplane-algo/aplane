@@ -190,16 +190,34 @@ var (
 	up    = tea.KeyMsg{Type: tea.KeyUp}
 	pgUp  = tea.KeyMsg{Type: tea.KeyPgUp}
 	yes   = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}
+	no    = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}
 )
 
 func (p *pump) idle() bool { return p.w.state == windowIdle }
+
+// settle pumps until what the window asks has been shown long enough to
+// take keys.
+func (p *pump) settle() {
+	p.t.Helper()
+	p.until("the question to settle", func() bool { return p.w.settled })
+}
+
+// answer picks key's answer to the yes-or-no question the window asks,
+// then gives it with enter, each once what it answers has been shown.
+func (p *pump) answer(key tea.KeyMsg) {
+	p.t.Helper()
+	p.settle()
+	p.keys(key)
+	p.settle()
+	p.keys(enter)
+}
 
 // agreed is a window whose consent the person gave.
 func agreed(t *testing.T, session *fakeSession, width, height int) *pump {
 	t.Helper()
 	p := newPump(t, session, width, height)
 	p.until("the consent", func() bool { return p.w.state == windowConsent })
-	p.keys(yes)
+	p.answer(yes)
 	p.until("the window to wait", p.idle)
 	return p
 }
@@ -231,11 +249,11 @@ func TestWindowAsksForConsentFirst(t *testing.T) {
 	p := newPump(t, session, 80, 24)
 	p.until("the consent", func() bool { return p.w.state == windowConsent })
 	screen := p.w.View()
-	if !strings.Contains(screen, "CONSENT: what leaves the machine") || !strings.Contains(screen, "y: allow this chat") {
+	if !strings.Contains(screen, "CONSENT: what leaves the machine") || !strings.Contains(screen, "y, then enter: allow this chat") {
 		t.Fatalf("the consent screen:\n%s", screen)
 	}
 	requireFits(t, screen, 80, 24)
-	p.keys(yes)
+	p.answer(yes)
 	p.until("the window to wait", p.idle)
 
 	p.typed("Hello?")
@@ -257,7 +275,7 @@ func TestWindowLeavesWhenTheConsentIsDeclined(t *testing.T) {
 	session := &fakeSession{t: t}
 	p := newPump(t, session, 80, 24)
 	p.until("the consent", func() bool { return p.w.state == windowConsent })
-	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	p.answer(no)
 	p.until("the window to close", func() bool { return p.quit })
 	if p.w.ended != "Nothing was sent." || len(session.sent) != 0 {
 		t.Fatalf("ended %q after sending %q", p.w.ended, session.sent)
@@ -399,7 +417,8 @@ func TestWindowCancelsATurn(t *testing.T) {
 	if p.w.state != windowLeaving {
 		t.Fatalf("ctrl+d during a turn: state %d, want it to ask", p.w.state)
 	}
-	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}, tea.KeyMsg{Type: tea.KeyCtrlC})
+	p.answer(no)
+	p.keys(tea.KeyMsg{Type: tea.KeyCtrlC})
 	p.until("the cancel", p.idle)
 	if p.quit || !strings.Contains(p.w.View(), "Turn cancelled.") {
 		t.Fatalf("after ctrl+c, quit %t, the screen:\n%s", p.quit, p.w.View())
@@ -516,10 +535,11 @@ func TestWindowKeepsTheLeavePromptWhileATurnRuns(t *testing.T) {
 	p.until("the call", func() bool { return len(p.w.entries) > 1 && p.w.entries[len(p.w.entries)-1].kind == entryCall })
 	time.Sleep(50 * time.Millisecond)
 	p.until("the events", func() bool { return len(p.msgs) == 0 })
-	if p.w.state != windowLeaving || !strings.Contains(p.w.activity, "leave anyway?") {
-		t.Fatalf("state %d, status %q, want the prompt kept", p.w.state, p.w.activity)
+	if status := p.w.statusLine(80); p.w.state != windowLeaving || !strings.Contains(status, "leave anyway?") {
+		t.Fatalf("state %d, status %q, want the prompt kept", p.w.state, status)
 	}
-	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}, tea.KeyMsg{Type: tea.KeyCtrlC})
+	p.answer(no)
+	p.keys(tea.KeyMsg{Type: tea.KeyCtrlC})
 	if p.w.activity != "cancelling" {
 		t.Fatalf("status %q, want cancelling", p.w.activity)
 	}
@@ -543,7 +563,7 @@ func TestWindowAsksAgainWhenTheSettingsChange(t *testing.T) {
 	p.typed("Hello?")
 	p.keys(enter)
 	p.until("the consent again", func() bool { return p.w.state == windowConsent })
-	p.keys(yes)
+	p.answer(yes)
 	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 2 })
 	if session.sent[1] != "Hello?" || session.asked != 2 {
 		t.Fatalf("sent %q after %d consents", session.sent, session.asked)

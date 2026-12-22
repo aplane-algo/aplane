@@ -23,8 +23,8 @@ func asking(session *fakeSession, q Question, got chan<- reply) func(context.Con
 		session.mu.Lock()
 		ask := session.io.Ask
 		session.mu.Unlock()
-		text, err := ask(ctx, q)
-		got <- reply{text: text, err: err}
+		yes, err := ask(ctx, q)
+		got <- reply{yes: yes, err: err}
 		observe(modelask.CallFinished{ID: "1", Name: "execute", Result: "{}"})
 		return &Turn{}, nil
 	}
@@ -37,8 +37,9 @@ func (p *pump) waitForQuestion() {
 }
 
 // A question raised during a turn shows below the transcript, escaped,
-// with what it is about above its prompt; the answer typed goes back to
-// the call that waits for it, and the composer gets back what it held.
+// with what it is about above its prompt, in place of the composer, which
+// keeps its message for after; the answer goes back to the call that
+// waits for it.
 func TestWindowAsksAQuestionDuringATurn(t *testing.T) {
 	got := make(chan reply, 1)
 	session := &fakeSession{t: t}
@@ -48,20 +49,27 @@ func TestWindowAsksAQuestionDuringATurn(t *testing.T) {
 	p := agreed(t, session, 80, 24)
 	p.typed("Send it.")
 	p.keys(enter)
+	p.typed("next")
 	p.waitForQuestion()
+	p.keys(yes, enter)
+	if p.w.picked != 0 || len(got) != 0 {
+		t.Fatal("keys pressed before the question settled reached it")
+	}
+	p.settle()
 	p.typed("draft? no: ")
 	screen := p.w.View()
 	requireFits(t, screen, 80, 24)
-	for _, want := range []string{"Send 1 ALGO to X", "Send anyway? [y/N]:", `evil\x1b]0;owned\a`, "a question for you below", "esc: decline"} {
+	for _, want := range []string{"Send 1 ALGO to X", "Send anyway? [y/N]:", `evil\x1b]0;owned\a`, "a question for you below", "y or n, then enter", "esc: decline"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, screen)
 		}
 	}
-	p.update(tea.KeyMsg{Type: tea.KeyCtrlU})
-	p.typed(" yes ")
-	p.keys(enter)
-	if answer := <-got; answer.err != nil || answer.text != "yes" {
-		t.Fatalf("the call got %+v, want the answer yes", answer)
+	if strings.Contains(screen, "next") || p.w.composer.Value() != "next" {
+		t.Errorf("the composer shows, or lost, its message during the question:\n%s", screen)
+	}
+	p.answer(yes)
+	if answer := <-got; answer.err != nil || !answer.yes {
+		t.Fatalf("the call got %+v, want yes", answer)
 	}
 	p.until("the turn to end", p.idle)
 	if p.w.asked != nil || strings.Contains(p.w.View(), "Send anyway?") {
@@ -69,9 +77,9 @@ func TestWindowAsksAQuestionDuringATurn(t *testing.T) {
 	}
 }
 
-// Esc closes a question unanswered; ctrl-c closes it and cancels the turn.
-// Either way the call that waits is told, and nothing is answered for the
-// person.
+// Esc declines a question, an answer picked or not; ctrl-c closes it and
+// cancels the turn. Either way the call that waits is told, and nothing is
+// answered yes for the person.
 func TestWindowClosesAQuestion(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -87,15 +95,15 @@ func TestWindowClosesAQuestion(t *testing.T) {
 			p.typed("Go.")
 			p.keys(enter)
 			p.waitForQuestion()
-			p.typed("y")
+			p.settle()
+			p.keys(yes)
+			p.settle()
 			p.keys(tc.key)
-			if answer := <-got; !errors.Is(answer.err, ErrQuestionClosed) && !errors.Is(answer.err, context.Canceled) || answer.text != "" {
-				t.Fatalf("the call got %+v, want the question closed", answer)
+			answer := <-got
+			if tc.name == "esc" && answer.err != nil || tc.name != "esc" && !errors.Is(answer.err, ErrQuestionClosed) && !errors.Is(answer.err, context.Canceled) || answer.yes {
+				t.Fatalf("the call got %+v, want the question declined, or closed", answer)
 			}
 			p.until("the turn to end", p.idle)
-			if p.w.composer.Value() != "" {
-				t.Fatalf("the composer holds %q, the answer not given", p.w.composer.Value())
-			}
 		})
 	}
 }

@@ -4,7 +4,7 @@
 package clientstate
 
 import (
-	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,7 +107,7 @@ func (w *CacheWatcher) run() {
 			if !ok {
 				return
 			}
-			_, _ = fmt.Fprintf(os.Stderr, "Warning: cache watcher error: %v\n", err)
+			slog.With("component", "clientstate").Warn("cache watcher error", "error", err)
 		case <-w.done:
 			return
 		}

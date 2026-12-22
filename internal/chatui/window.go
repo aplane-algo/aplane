@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -84,21 +86,32 @@ type (
 	questionMsg     struct{ question *question }
 	questionGoneMsg struct{ question *question }
 	activityMsg     struct{ text string }
+	// dwellMsg ends the dwell seq: what the window asks has been shown long
+	// enough for keys to reach it.
+	dwellMsg struct{ seq int }
 	// channelMsg is a message read from the channel; the next is read once
 	// it is handled.
 	channelMsg struct{ msg tea.Msg }
 )
 
 // question is a question put to the person, and where their answer goes.
+// rendered is it drawn at width, kept since its text may be long.
 type question struct {
 	Question
-	answer chan reply
+	answer   chan reply
+	rendered string
+	width    int
 }
 
 type reply struct {
-	text string
-	err  error
+	yes bool
+	err error
 }
+
+// dwell is how long the window shows what it asks, or the answer picked,
+// before keys reach it: keys typed ahead of it, before the person could
+// have seen it, are dropped.
+const dwell = 300 * time.Millisecond
 
 // window is the full-screen chat: a header, the transcript, a status line
 // and the composer.
@@ -128,10 +141,16 @@ type window struct {
 	// hostActivity is what the running turn's host says it does, shown
 	// over the window's own activity while it is set.
 	hostActivity string
-	// asked is the question the running turn waits on, or nil; draft is
-	// what the composer held when it came.
-	asked      *question
-	draft      string
+	// asked is the question the running turn waits on, or nil.
+	asked *question
+	// The window asks yes or no for the consent, the question asked and
+	// whether to leave while a turn runs. picked is the answer picked, 'y'
+	// or 'n', which enter gives; keys reach the question only once settled,
+	// when it, or the pick, has been shown for dwell. dwellSeq tells the
+	// dwell that settles it from older ones.
+	picked     rune
+	settled    bool
+	dwellSeq   int
 	leaveAfter bool
 	ended      string
 	err        error
@@ -223,7 +242,7 @@ func (w *window) askConsent() tea.Cmd {
 	w.state, w.activity = windowAsking, "reading the chat's settings"
 	return func() tea.Msg {
 		consent, err := w.session.Consent(w.ctx)
-		w.events <- consentMsg{consent: consent, err: err}
+		w.post(consentMsg{consent: consent, err: err})
 		return nil
 	}
 }
@@ -237,6 +256,11 @@ func (w *window) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case channelMsg:
 		cmd := w.handle(msg.msg)
 		return w, tea.Batch(cmd, w.listen())
+	case dwellMsg:
+		if msg.seq == w.dwellSeq {
+			w.settled = true
+		}
+		return w, nil
 	case tea.MouseMsg:
 		var cmd tea.Cmd
 		w.viewport, cmd = w.viewport.Update(msg)
@@ -266,7 +290,7 @@ func (w *window) handle(msg tea.Msg) tea.Cmd {
 	case noticeMsg:
 		w.notice(termsafe.Line(msg.text))
 	case questionMsg:
-		w.raise(msg.question)
+		cmd = w.raise(msg.question)
 	case questionGoneMsg:
 		if w.asked == msg.question {
 			w.withdraw()
@@ -289,9 +313,10 @@ func (w *window) consented(msg consentMsg) tea.Cmd {
 	case msg.consent == nil:
 		w.state, w.activity = windowIdle, "waiting for you"
 	default:
-		w.consent, w.state, w.activity = msg.consent, windowConsent, "y: allow this chat · n: leave"
+		w.consent, w.state, w.picked = msg.consent, windowConsent, 0
 		w.refresh()
 		w.viewport.GotoTop()
+		return w.await()
 	}
 	return nil
 }
@@ -337,9 +362,9 @@ func (w *window) startTurn() tea.Cmd {
 	}
 }
 
-// post gives the window msg from a turn's goroutine, or drops it once the
-// window's context has ended, when nothing may read it again: a host that
-// waits for its turn to end after the window closes is never held up.
+// post gives the window msg from a session's goroutine, or drops it once
+// the window's context has ended, when nothing may read it again: a host
+// that waits for its work to end after the window closes is never held up.
 func (w *window) post(msg tea.Msg) {
 	select {
 	case w.events <- msg:
@@ -349,49 +374,73 @@ func (w *window) post(msg tea.Msg) {
 
 // ask puts q to the person and waits for their answer, on the turn's
 // goroutine.
-func (w *window) ask(ctx context.Context, q Question) (string, error) {
+func (w *window) ask(ctx context.Context, q Question) (bool, error) {
 	asked := &question{Question: q, answer: make(chan reply, 1)}
 	w.post(questionMsg{question: asked})
 	select {
 	case a := <-asked.answer:
-		return a.text, a.err
+		return a.yes, a.err
 	case <-ctx.Done():
 		w.post(questionGoneMsg{question: asked})
-		return "", ctx.Err()
+		return false, ctx.Err()
 	}
 }
 
-// raise shows a question in place of the composer's message, which it
-// keeps for after.
-func (w *window) raise(q *question) {
+// raise shows a question below the transcript, its end in view: what is
+// nearest the prompt, which the host writes last, is seen first. The
+// composer keeps its message for after, and takes no keys meanwhile.
+func (w *window) raise(q *question) tea.Cmd {
 	if w.asked != nil {
 		w.asked.answer <- reply{err: ErrQuestionClosed}
-	} else {
-		w.draft = w.composer.Value()
 	}
-	w.asked, w.transcriptKeys, w.selected = q, false, -1
-	w.composer.Reset()
-	w.composer.Placeholder = "Type your answer: enter answers, esc declines"
+	w.asked, w.picked, w.transcriptKeys, w.selected = q, 0, false, -1
 	w.refresh()
 	w.viewport.GotoBottom()
+	if w.state == windowLeaving {
+		return nil
+	}
+	return w.await()
 }
 
 // answer gives the person's answer to the question, or closes it with err.
-func (w *window) answer(text string, err error) {
+func (w *window) answer(yes bool, err error) {
 	if w.asked == nil {
 		return
 	}
-	w.asked.answer <- reply{text: text, err: err}
+	w.asked.answer <- reply{yes: yes, err: err}
 	w.withdraw()
 }
 
-// withdraw takes the question down and gives the composer back its
-// message.
+// withdraw takes the question down.
 func (w *window) withdraw() {
 	w.asked = nil
-	w.composer.Placeholder = composerPlaceholder
-	w.composer.SetValue(w.draft)
-	w.draft = ""
+	w.picked = 0
+}
+
+// await drops the keys for what the window now asks until it has been
+// shown for dwell.
+func (w *window) await() tea.Cmd {
+	w.dwellSeq++
+	w.settled = false
+	seq := w.dwellSeq
+	return tea.Tick(dwell, func(time.Time) tea.Msg { return dwellMsg{seq: seq} })
+}
+
+// pick reads a key at a yes-or-no question: y or n, alone, picks that
+// answer, and a separate enter, once the pick has been shown, gives it.
+// A paste or several runes read at once are text, as is a message typed
+// ahead, and never answer; any key but y, n and enter takes the pick back.
+// The caller has dropped the keys that came before the question settled.
+func (w *window) pick(msg tea.KeyMsg) (yes, given bool, cmd tea.Cmd) {
+	switch {
+	case msg.Type == tea.KeyEnter && w.picked != 0:
+		return w.picked == 'y', true, nil
+	case msg.Type == tea.KeyRunes && !msg.Paste && !msg.Alt && len(msg.Runes) == 1 && strings.ContainsRune("yYnN", msg.Runes[0]):
+		w.picked = unicode.ToLower(msg.Runes[0])
+		return false, false, w.await()
+	}
+	w.picked = 0
+	return false, false, nil
 }
 
 func (w *window) event(event modelask.Event) {
@@ -428,7 +477,7 @@ func (w *window) turnActivity(text string) {
 func (w *window) turnDone(msg turnDoneMsg) tea.Cmd {
 	w.cancel()
 	w.cancel = nil
-	w.answer("", ErrQuestionClosed)
+	w.answer(false, ErrQuestionClosed)
 	w.hostActivity = ""
 	if errors.Is(msg.err, ErrConsentNeeded) && !w.leaveAfter {
 		return w.askConsent()
@@ -473,22 +522,16 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 	if w.tooSmall() {
 		return nil
 	}
-	switch w.state {
-	case windowConsent:
-		return w.consentKey(msg)
-	case windowLeaving:
-		w.state, w.activity = windowTurn, "thinking"
-		if w.cancelling {
-			w.activity = "cancelling"
+	if w.asksYesNo() {
+		if !w.settled {
+			return nil
 		}
-		if msg.String() == "y" {
-			w.leaveAfter = true
-			w.interrupt()
-			w.activity = "cancelling, then leaving"
+		switch w.state {
+		case windowConsent:
+			return w.consentKey(msg)
+		case windowLeaving:
+			return w.leavingKey(msg)
 		}
-		return nil
-	}
-	if w.asked != nil {
 		return w.questionKey(msg)
 	}
 	switch msg.String() {
@@ -508,15 +551,18 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 	return w.composerKey(msg)
 }
 
-// questionKey is a key pressed while a question waits for its answer.
+// asksYesNo reports whether the window asks the person yes or no: the
+// consent, whether to leave, or a turn's question.
+func (w *window) asksYesNo() bool {
+	return w.state == windowConsent || w.state == windowLeaving || w.asked != nil
+}
+
+// questionKey is a key pressed while a question waits for its answer. Esc
+// declines it, as no does.
 func (w *window) questionKey(msg tea.KeyMsg) tea.Cmd {
 	switch msg.String() {
-	case "enter":
-		w.answer(strings.TrimSpace(w.composer.Value()), nil)
-		w.refresh()
-		return nil
 	case "esc":
-		w.answer("", ErrQuestionClosed)
+		w.answer(false, nil)
 		w.refresh()
 		return nil
 	case "pgup", "pgdown":
@@ -524,9 +570,36 @@ func (w *window) questionKey(msg tea.KeyMsg) tea.Cmd {
 		w.viewport, cmd = w.viewport.Update(msg)
 		return cmd
 	}
-	var cmd tea.Cmd
-	w.composer, cmd = w.composer.Update(msg)
+	yes, given, cmd := w.pick(msg)
+	if given {
+		w.answer(yes, nil)
+		w.refresh()
+	}
 	return cmd
+}
+
+// leavingKey is a key pressed while the window asks whether to leave as a
+// turn runs: yes cancels the turn and leaves once it ends; no or esc stays.
+func (w *window) leavingKey(msg tea.KeyMsg) tea.Cmd {
+	yes, given, cmd := w.pick(msg)
+	if !given && msg.String() != "esc" {
+		return cmd
+	}
+	w.picked = 0
+	w.state, w.activity = windowTurn, "thinking"
+	if w.cancelling {
+		w.activity = "cancelling"
+	}
+	if yes {
+		w.leaveAfter = true
+		w.interrupt()
+		w.activity = "cancelling, then leaving"
+		return nil
+	}
+	if w.asked != nil {
+		return w.await()
+	}
+	return nil
 }
 
 // interrupt cancels the running turn or command, and closes a question
@@ -534,7 +607,7 @@ func (w *window) questionKey(msg tea.KeyMsg) tea.Cmd {
 func (w *window) interrupt() {
 	switch w.state {
 	case windowTurn, windowLeaving:
-		w.answer("", ErrQuestionClosed)
+		w.answer(false, ErrQuestionClosed)
 		w.cancel()
 		w.cancelling, w.state, w.activity = true, windowTurn, "cancelling"
 	case windowBusy:
@@ -545,35 +618,47 @@ func (w *window) interrupt() {
 func (w *window) leave() tea.Cmd {
 	switch w.state {
 	case windowTurn:
-		w.state, w.activity = windowLeaving, "a turn is running: leave anyway? y/n"
-		return nil
+		w.state, w.picked = windowLeaving, 0
+		return w.await()
 	case windowLeaving:
 		return nil
 	}
 	return tea.Quit
 }
 
+// consentKey is a key pressed at the consent: yes agrees, and no or esc
+// leaves.
 func (w *window) consentKey(msg tea.KeyMsg) tea.Cmd {
 	switch msg.String() {
-	case "y", "Y":
-		w.consent.Agree()
-		if w.pending != "" {
-			return w.startTurn()
-		}
-		w.idle()
-		w.refresh()
-		return nil
-	case "n", "N", "esc":
-		if w.pending != "" || len(w.sent) == 0 {
-			w.ended = "Nothing was sent."
-		}
-		return tea.Quit
+	case "esc":
+		return w.declineConsent()
 	case "pgup", "pgdown", "up", "down":
 		var cmd tea.Cmd
 		w.viewport, cmd = w.viewport.Update(msg)
 		return cmd
 	}
+	yes, given, cmd := w.pick(msg)
+	switch {
+	case !given:
+		return cmd
+	case !yes:
+		return w.declineConsent()
+	}
+	w.picked = 0
+	w.consent.Agree()
+	if w.pending != "" {
+		return w.startTurn()
+	}
+	w.idle()
+	w.refresh()
 	return nil
+}
+
+func (w *window) declineConsent() tea.Cmd {
+	if w.pending != "" || len(w.sent) == 0 {
+		w.ended = "Nothing was sent."
+	}
+	return tea.Quit
 }
 
 func (w *window) transcriptKey(msg tea.KeyMsg) {
@@ -713,7 +798,7 @@ func (w *window) command(name, arg string) tea.Cmd {
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.cancel, w.state, w.activity = cancel, windowBusy, "running "+termsafe.Line(name)+" · ctrl+c: cancel"
 	return func() tea.Msg {
-		w.events <- commandDoneMsg{text: command.Run(ctx, arg)}
+		w.post(commandDoneMsg{text: command.Run(ctx, arg)})
 		return nil
 	}
 }

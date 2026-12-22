@@ -2277,16 +2277,23 @@ the turn stops as an ask does: when a submission fails or its outcome is
 not known, when the signer refuses, when a command fails partway, and when
 you decline a confirmation.
 
-**Confirmations are asked in the window.** A command's prompt, such as
-`send`'s for an address that looks like one you know or a plugin's review
-of its transactions, opens a question below what the command printed:
-type the answer and press Enter. Esc closes the question, which declines
-it, and declining ends the turn. No prompt in a chat reads a secret: one
-that would ask for one is refused, and so is a command that reads pasted
-lines, such as `keyreg` with no arguments. Run those at the shell prompt.
+**Confirmations are asked in the window.** A command's `[y/N]` prompt,
+such as `send`'s for an address that looks like one you know or a plugin's
+review of its transactions, opens a question below all the command
+printed, however long, with the end in view: scroll up with Page Up to
+read the rest. Press `y` or `n`, then Enter once the status line shows your
+answer. Keys pressed before the question has been shown for a moment are
+dropped, and pasted text or a word typed in one go is not an answer, so
+nothing you typed ahead answers it. Esc declines it, and declining ends the
+turn. A chat asks only yes or no: a command that would read a line from
+you, such as `keyreg` with no arguments, is refused, so no answer you give
+in a chat is a secret. Run those at the shell prompt. So is a question
+below more than 1 MiB of output, which the window cannot show whole.
 
 While a sign request waits for the signer's decision, which its operator
-may have to approve, the status line says so. Ctrl-C cancels the turn, and
+may have to approve, the status line says so. The consent and the
+question Ctrl-D asks while a turn runs are answered the same way: `y` or
+`n`, then Enter. Ctrl-C cancels the turn, and
 a sign request still waiting with it, which apshell withdraws from the
 signer.
 

@@ -13,7 +13,7 @@ func (c *Chat) SaveTranscript(now time.Time) (string, error) {
 	name := "chat-" + now.UTC().Format("20060102-150405") + ".md"
 	c.tools.mu.Lock()
 	defer c.tools.mu.Unlock()
-	if err := c.tools.workspace.createFile(name, []byte(c.conv.Transcript("apdeploy chat"))); err != nil {
+	if err := c.tools.workspace.createFile(name, []byte(c.Transcript("apdeploy chat"))); err != nil {
 		return "", err
 	}
 	return name, nil

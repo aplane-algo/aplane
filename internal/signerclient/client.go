@@ -367,16 +367,6 @@ func (c *Client) RequestGroupSignInBatchWithContext(ctx context.Context, request
 	return &groupResp, nil
 }
 
-type approvalWaitKey struct{}
-
-// WithApprovalWait is ctx with wait, which each sign request made under it
-// tells, with true, when it starts waiting for the signer's decision, which
-// may be an operator's approval, and with false when the wait ends, however
-// it ends.
-func WithApprovalWait(ctx context.Context, wait func(waiting bool)) context.Context {
-	return context.WithValue(ctx, approvalWaitKey{}, wait)
-}
-
 // postSignApprovalRequest POSTs a sign-family request that may park on
 // operator approval and owns the shared cancel/timeout choreography for every
 // such endpoint: the approval-wait progress lines, the request deadline, and
@@ -397,10 +387,6 @@ func (c *Client) postSignApprovalRequest(ctx context.Context, path, requestID st
 
 	reqCtx, cancel := c.requestContext(ctx, c.signRequestTimeout())
 	defer cancel()
-	if wait, ok := reqCtx.Value(approvalWaitKey{}).(func(bool)); ok {
-		wait(true)
-		defer wait(false)
-	}
 
 	var cancelOnce sync.Once
 	sendCancel := func() {

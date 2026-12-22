@@ -50,9 +50,10 @@ type REPLState struct {
 	// stops the ask.
 	askWatch *apshellapp.AskWatch
 
-	// prompter is set while a chat runs, and asks every command's prompt
-	// in the chat's window; no other read of the person's input runs then.
-	prompter func(prompt string) (string, error)
+	// prompter is set while a chat runs, and asks every [y/N] question a
+	// command asks in the chat's window; no other read of the person's
+	// input runs then.
+	prompter func(prompt string) (bool, error)
 	// terminal is the interactive shell's terminal, which a chat's window
 	// takes over, or nil outside the interactive shell.
 	terminal *chatTerminal

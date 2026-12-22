@@ -5,20 +5,18 @@ package apshellcli
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
+	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
@@ -27,8 +25,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
-// chatPerson answers a chat's questions in turn, and keeps what each
-// asked and what the status line was told.
+// chatPerson answers a chat's questions in turn, y, n, or <closed> for
+// one closed unanswered, and keeps what each asked and what the status
+// line was told.
 type chatPerson struct {
 	t        *testing.T
 	mu       sync.Mutex
@@ -40,20 +39,20 @@ type chatPerson struct {
 func (p *chatPerson) io() chatui.TurnIO {
 	return chatui.TurnIO{
 		Observe: func(modelask.Event) {},
-		Ask: func(_ context.Context, question chatui.Question) (string, error) {
+		Ask: func(_ context.Context, question chatui.Question) (bool, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			p.asked = append(p.asked, question)
 			if len(p.answers) == 0 {
 				p.t.Errorf("an unexpected question %q", question.Prompt)
-				return "", chatui.ErrQuestionClosed
+				return false, chatui.ErrQuestionClosed
 			}
 			answer := p.answers[0]
 			p.answers = p.answers[1:]
-			if answer == "<esc>" {
-				return "", chatui.ErrQuestionClosed
+			if answer == "<closed>" {
+				return false, chatui.ErrQuestionClosed
 			}
-			return answer, nil
+			return answer == "y", nil
 		},
 		Activity: func(text string) {
 			p.mu.Lock()
@@ -113,7 +112,7 @@ func TestChatAsksASendsConfirmationInTheWindow(t *testing.T) {
 	for _, tc := range []struct {
 		answer string
 		sent   bool
-	}{{"y", true}, {"n", false}, {"<esc>", false}} {
+	}{{"y", true}, {"n", false}, {"<closed>", false}} {
 		t.Run(tc.answer, func(t *testing.T) {
 			f, plugins, _ := newAskSubmitFixture(t, nodeConfirms)
 			to := lookalikeOf(f.b.Address)
@@ -208,26 +207,19 @@ func TestChatAsksEveryConfirmationInTheWindow(t *testing.T) {
 	}
 }
 
-// A chat reads no secret: a prompt that would ask for one is refused
-// before the person is asked, and so is any read but a prompt's answer,
-// as lines pasted into a command are.
-func TestChatReadsNoSecret(t *testing.T) {
+// A chat reads nothing of the person's but the answer to a [y/N]
+// question: a prompt for a line is refused before the person is asked, and
+// so are lines pasted into a command.
+func TestChatReadsOnlyYesOrNo(t *testing.T) {
 	state, _, _ := newAskTestState(t)
 	session := openChat(t, state)
-	for _, prompt := range []string{"Passphrase: ", "Enter the 25-word mnemonic: ", "Private key (hex): ", "Seed: "} {
-		halt, person := inChatTurn(t, session, func() {
-			if _, err := state.readPromptLine(prompt); !errors.Is(err, errChatSecretPrompt) {
-				t.Errorf("readPromptLine(%q) = %v, want it refused", prompt, err)
-			}
-			if _, err := state.confirm(prompt); !errors.Is(err, errChatSecretPrompt) {
-				t.Errorf("confirm(%q) = %v, want it refused", prompt, err)
-			}
-		})
-		if len(person.asked) != 0 || halt == nil {
-			t.Fatalf("%q: asked %+v, halt %v, want nothing asked and the turn ended", prompt, person.asked, halt)
+	halt, person := inChatTurn(t, session, func() {
+		if _, err := state.readPromptLine("Cosigner endpoint: "); !errors.Is(err, errChatReadsPromptsOnly) {
+			t.Errorf("readPromptLine() = %v, want it refused", err)
 		}
-	}
-	_, person := inChatTurn(t, session, func() {
+		if _, err := state.readRequiredSetupValue("Cosigner endpoint: "); !errors.Is(err, errChatReadsPromptsOnly) {
+			t.Errorf("readRequiredSetupValue() = %v, want it refused", err)
+		}
 		if _, err := state.readInteractiveLine(); !errors.Is(err, errChatReadsPromptsOnly) {
 			t.Errorf("readInteractiveLine() = %v, want it refused", err)
 		}
@@ -235,8 +227,8 @@ func TestChatReadsNoSecret(t *testing.T) {
 			t.Errorf("readLinesUntil() = %v, want it refused", err)
 		}
 	})
-	if len(person.asked) != 0 {
-		t.Fatalf("asked %+v, want nothing", person.asked)
+	if len(person.asked) != 0 || halt != nil {
+		t.Fatalf("asked %+v, halt %v, want nothing asked", person.asked, halt)
 	}
 	// Without a line reader, pasted lines would be read from stdin.
 	state.LineReader = nil
@@ -247,123 +239,107 @@ func TestChatReadsNoSecret(t *testing.T) {
 	})
 }
 
-// promptFuncs are the shell's ways to ask the person a line, each with the
-// indexes of the arguments its prompt is made of.
-var promptFuncs = map[string][]int{"confirm": {0}, "yesNo": {0}, "readPromptLine": {0}}
+// bigPresentation is a plugin's presentation longer than the copy of a
+// call's output the window keeps, beginning with first.
+func bigPresentation(first string) *jsonrpc.Presentation {
+	return &jsonrpc.Presentation{Title: "Swap", Sections: []jsonrpc.PresentationSection{{Kind: "text", Text: first + strings.Repeat(" harmless looking text", 3200)}}}
+}
 
-// TestNoShellPromptAsksForASecret holds every prompt of the shell to
-// asking for no secret, so a chat's window, which asks them all, never
-// reads one. A function that passes one of its parameters to a prompt is a
-// prompt too, and its callers' prompts are checked in turn.
-func TestNoShellPromptAsksForASecret(t *testing.T) {
-	type call struct {
-		pos  token.Position
-		args []ast.Expr
+// requireWholeQuestion fails unless q shows all the call wrote: first,
+// written first, and APlane's review of a plugin's transactions, last.
+func requireWholeQuestion(t *testing.T, asked []chatui.Question, first string) {
+	t.Helper()
+	if len(asked) != 1 {
+		t.Fatalf("asked %d questions, want one", len(asked))
 	}
-	fset := token.NewFileSet()
-	paths, err := filepath.Glob("*.go")
+	q := asked[0]
+	if len(q.Text) <= maxCallOutput || !strings.Contains(q.Text, first) || !strings.Contains(q.Text, wantDraftTitle) || q.Prompt != "Proceed with signing and submission? [y/N]: " {
+		t.Fatalf("the question shows %d bytes, its start %t, the review %t, prompt %q: want all the call wrote",
+			len(q.Text), strings.Contains(q.Text, first), strings.Contains(q.Text, wantDraftTitle), q.Prompt)
+	}
+}
+
+// A question shows all the running call wrote since the last, however
+// long: a plugin's long presentation never pushes APlane's review of its
+// transactions out of the question. The copy kept to show under the call
+// is cut.
+func TestChatAsksBelowAllTheCallWrote(t *testing.T) {
+	state, _, _ := newConfirmTestState(t, nil)
+	state.AutoConfirm = false
+	session := openChat(t, state)
+	session.output.observe(modelask.CallStarted{ID: "c1", Name: "execute"})
+	halt, person := inChatTurn(t, session, func() {
+		_, _, _ = reviewPluginTransactions(state, &jsonrpc.ExecuteResult{RequiresApproval: true, Presentation: bigPresentation("FIRST"),
+			Transactions: rawIntents(approvalTestPayment(1, 2, 1))}, nil, false)
+	}, "n")
+	requireWholeQuestion(t, person.asked, "FIRST")
+	if halt == nil {
+		t.Fatal("declining did not end the turn")
+	}
+	if kept := session.output.of("c1"); len(kept) > maxCallOutput+64 || !strings.HasSuffix(kept, "more output was not kept") {
+		t.Fatalf("the window keeps %d bytes of the call's output, want it cut", len(kept))
+	}
+}
+
+// A second question in the same call shows only what the call wrote since
+// the first.
+func TestChatAsksBelowWhatIsNew(t *testing.T) {
+	state, _, _ := newAskTestState(t)
+	session := openChat(t, state)
+	session.output.observe(modelask.CallStarted{ID: "c1", Name: "execute"})
+	_, person := inChatTurn(t, session, func() {
+		state.println("FIRST")
+		_, _ = state.confirm("Send anyway? [y/N]: ")
+		state.println("SECOND")
+		_, _ = state.confirm("Send anyway? [y/N]: ")
+	}, "y", "n")
+	if len(person.asked) != 2 || person.asked[0].Text != "FIRST" || person.asked[1].Text != "SECOND" {
+		t.Fatalf("asked %+v, want each question below what was new", person.asked)
+	}
+}
+
+// So does one asked in a js run, below what the plugins it ran wrote.
+func TestChatAsksBelowAllAScriptWrote(t *testing.T) {
+	f := newSubmitFixture(t, nodeConfirms)
+	txn, err := transaction.MakePaymentTxn(f.a.Address.String(), f.b.Address.String(), 1000, nil, "", types.SuggestedParams{
+		Fee: 1000, FirstRoundValid: 1000, LastRoundValid: 1900, GenesisHash: f.genesis, GenesisID: "testnet-v1.0", FlatFee: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var funcs []*ast.FuncDecl
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				funcs = append(funcs, fn)
-			}
-		}
+	state, _ := scriptedPluginShellOnEngine(t, f.eng, map[string]any{
+		"success": true, "message": "swap", "requiresApproval": true, "presentation": bigPresentation("FIRST"),
+		"transactions": []map[string]any{{"type": "raw", "encoded": base64.StdEncoding.EncodeToString(msgpack.Encode(txn))}},
+	})
+	state.AutoConfirm = false
+	state.LineReader = noLineReader(t)
+	session := newChatSession(state, "zs", nil)
+	t.Cleanup(state.enterChat(session))
+	session.output.observe(modelask.CallStarted{ID: "js1", Name: "js"})
+	_, person := inChatTurn(t, session, func() {
+		_ = mcpJSExecutionResult(state.commandContext(), state, `plugin("wf", "start")`)
+	}, "n")
+	requireWholeQuestion(t, person.asked, "FIRST")
+	if f.signRequests != 0 {
+		t.Fatalf("%d sign requests after no, want none", f.signRequests)
 	}
-	calls := func(fn *ast.FuncDecl, visit func(name string, c call)) {
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			expr, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			name := ""
-			switch f := expr.Fun.(type) {
-			case *ast.SelectorExpr:
-				name = f.Sel.Name
-			case *ast.Ident:
-				name = f.Name
-			}
-			if _, ok := promptFuncs[name]; ok {
-				visit(name, call{fset.Position(expr.Pos()), expr.Args})
-			}
-			return true
-		})
-	}
-	params := func(fn *ast.FuncDecl) []string {
-		var names []string
-		for _, field := range fn.Type.Params.List {
-			for _, name := range field.Names {
-				names = append(names, name.Name)
-			}
+}
+
+// A question below more than a question shows is not asked, and the turn
+// ends as declined: what the person would not see is never cut from it.
+func TestChatRefusesAQuestionBelowTooMuch(t *testing.T) {
+	state, _, _ := newAskTestState(t)
+	session := openChat(t, state)
+	session.output.observe(modelask.CallStarted{ID: "c1", Name: "execute"})
+	halt, person := inChatTurn(t, session, func() {
+		state.print(strings.Repeat("x", maxQuestionText))
+		state.print("more")
+		if _, err := state.confirm("Send anyway? [y/N]: "); !errors.Is(err, errChatOutputTooLong) {
+			t.Errorf("confirm() = %v, want it refused", err)
 		}
-		return names
-	}
-	// promptParams are the parameters of fn its call of a prompt builds the
-	// prompt from.
-	promptParams := func(fn *ast.FuncDecl, name string, c call) []int {
-		var used []int
-		for _, i := range promptFuncs[name] {
-			ast.Inspect(c.args[i], func(node ast.Node) bool {
-				if ident, ok := node.(*ast.Ident); ok {
-					if p := slices.Index(params(fn), ident.Name); p >= 0 && !slices.Contains(used, p) {
-						used = append(used, p)
-					}
-				}
-				return true
-			})
-		}
-		return used
-	}
-	// Wrappers first, until no more are found.
-	for grown := true; grown; {
-		grown = false
-		for _, fn := range funcs {
-			if _, known := promptFuncs[fn.Name.Name]; known {
-				continue
-			}
-			calls(fn, func(name string, c call) {
-				if used := promptParams(fn, name, c); len(used) > 0 {
-					promptFuncs[fn.Name.Name] = used
-					grown = true
-				}
-			})
-		}
-	}
-	checked := 0
-	for _, fn := range funcs {
-		calls(fn, func(name string, c call) {
-			for _, i := range promptFuncs[name] {
-				ast.Inspect(c.args[i], func(node ast.Node) bool {
-					if lit, ok := node.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-						text, _ := strconv.Unquote(lit.Value)
-						if namesASecret(text) {
-							t.Errorf("%s: %s(%s) asks for a secret, which a chat's window would read", c.pos, name, lit.Value)
-						}
-						checked++
-					}
-					return true
-				})
-			}
-		})
-	}
-	// The wrappers found, and enough prompts read, show the scan saw them.
-	for _, wrapper := range []string{"readRequiredSetupValue", "readSetupValueWithDefault"} {
-		if _, ok := promptFuncs[wrapper]; !ok {
-			t.Errorf("the wrapper %s was not found", wrapper)
-		}
-	}
-	if checked < 10 {
-		t.Fatalf("%d prompt texts read, want the shell's prompts", checked)
+	})
+	if len(person.asked) != 0 || halt == nil || halt.Reason != apshellapp.HaltDeclined {
+		t.Fatalf("asked %d, halt %v, want nothing asked and the turn declined", len(person.asked), halt)
 	}
 }
 
@@ -411,8 +387,8 @@ func TestChatFilesOutputUnderItsCall(t *testing.T) {
 		t.Fatalf("the shell's output got %q during the chat", out)
 	}
 	restore()
-	if state.Out != out || state.prompter != nil || state.askWatch != nil || state.Scripts.Budget != human.Budget {
-		t.Fatal("the shell did not get its output, prompts, watch and scripts back")
+	if state.Out != out || state.ProgressLine != nil || state.prompter != nil || state.askWatch != nil || state.Scripts.Budget != human.Budget {
+		t.Fatal("the shell did not get its output, progress lines, prompts, watch and scripts back")
 	}
 }
 
@@ -453,18 +429,160 @@ func TestChatGivesTheShellBack(t *testing.T) {
 	}
 }
 
+// signerProgress gives the shell the signer client's progress lines, as
+// the interactive shell's state does.
+func signerProgress(f *submitFixture) {
+	f.state.app().SetProgressOutput(&progressLineWriter{emit: f.state.progressPrintln})
+}
+
 // A sign request's wait for the signer's decision shows on the status
-// line until it ends.
+// line until the call writes more, and stays in the call's output.
 func TestChatSaysWhileTheSignerDecides(t *testing.T) {
 	f, plugins, _ := newAskSubmitFixture(t, nodeConfirms)
+	signerProgress(f)
 	f.signDelay = 50 * time.Millisecond
 	plugins.replies = []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
 		askCalls(executeCall(fmt.Sprintf("send 0.001 algo from %s to %s", f.a.Address, f.b.Address))), askAnswer("Sent."),
 	}
 	session := openChat(t, f.state)
-	_, person := chatSend(t, session, "Pay.")
-	if len(person.activity) != 2 || !strings.HasPrefix(person.activity[0], "waiting for the signer's decision") || person.activity[1] != "" {
-		t.Fatalf("activity = %q, want the wait shown, then cleared", person.activity)
+	var started modelask.CallStarted
+	var atEnd []string
+	person := &chatPerson{t: t}
+	io := person.io()
+	// The wait ends when the call next writes: when the status line is
+	// cleared, the call's output ends with the line it showed.
+	shown := ""
+	io.Activity = func(text string) {
+		if text == "" && !strings.HasSuffix(session.output.of(started.ID), shown) {
+			t.Errorf("the status line was cleared after the call wrote more than %q", shown)
+		}
+		shown = text
+		person.mu.Lock()
+		person.activity = append(person.activity, text)
+		person.mu.Unlock()
+	}
+	io.Observe = func(event modelask.Event) {
+		switch e := event.(type) {
+		case modelask.CallStarted:
+			started = e
+		case modelask.CallFinished:
+			person.mu.Lock()
+			atEnd = slices.Clone(person.activity)
+			person.mu.Unlock()
+		}
+	}
+	if _, err := session.Send(t.Context(), "Pay.", io); err != nil {
+		t.Fatal(err)
+	}
+	// The send's output after the wait clears it, before the call ends.
+	if n := len(atEnd); n < 2 || atEnd[0] != "Waiting for approval from Signer..." || atEnd[n-1] != "" || !slices.Equal(atEnd, person.activity) {
+		t.Fatalf("activity = %q by the call's end, then %q, want the wait shown, then cleared by the call's output", atEnd, person.activity)
+	}
+	if !strings.Contains(session.output.of(started.ID), "Waiting for approval from Signer...") {
+		t.Fatal("the wait is not in the call's output")
+	}
+}
+
+// Cancelling the turn while the signer decides cancels the sign request
+// at the signer, and nothing is submitted.
+func TestChatCancelReachesTheSigner(t *testing.T) {
+	f, plugins, _ := newAskSubmitFixture(t, nodeConfirms)
+	signerProgress(f)
+	f.signHangs = true
+	plugins.replies = []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
+		askCalls(executeCall(fmt.Sprintf("send 0.001 algo from %s to %s", f.a.Address, f.b.Address))),
+	}
+	session := openChat(t, f.state)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var activity []string
+	io := (&chatPerson{t: t}).io()
+	io.Activity = func(text string) {
+		activity = append(activity, text)
+		if text != "Waiting for approval from Signer..." {
+			return
+		}
+		go func() {
+			for {
+				f.mu.Lock()
+				arrived := f.signRequests > 0
+				f.mu.Unlock()
+				if arrived {
+					cancel()
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}()
+	}
+	turn, err := session.Send(ctx, "Pay.", io)
+	if err != nil || len(turn.Notices) == 0 || !strings.HasPrefix(turn.Notices[0], "Turn cancelled.") {
+		t.Fatalf("Send() = %+v, %v, want the turn cancelled", turn, err)
+	}
+	if len(activity) == 0 || activity[len(activity)-1] != "" {
+		t.Fatalf("activity = %q, want the wait cleared once the call ended", activity)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.signRequests != 1 || f.signCancels != 1 || f.submits != 0 {
+		t.Fatalf("%d sign requests, %d cancels, %d submits, want the request cancelled and nothing submitted", f.signRequests, f.signCancels, f.submits)
+	}
+}
+
+// A call that ends without writing more after a progress line, as one the
+// signer refuses may, clears it from the status line.
+func TestChatClearsTheWaitWhenTheCallEnds(t *testing.T) {
+	state, plugins, _ := newAskTestState(t, askCalls(executeCall("nosuchcommand")), askAnswer("Done."))
+	session := openChat(t, state)
+	var activity []string
+	io := (&chatPerson{t: t}).io()
+	io.Activity = func(text string) { activity = append(activity, text) }
+	io.Observe = func(event modelask.Event) {
+		if _, ok := event.(modelask.CallStarted); ok {
+			state.progressPrintln("Waiting for the node...")
+		}
+	}
+	if _, err := session.Send(t.Context(), "Balance?", io); err != nil || len(plugins.requests) != 2 {
+		t.Fatalf("Send() = %v after %d requests", err, len(plugins.requests))
+	}
+	if len(activity) != 2 || activity[0] != "Waiting for the node..." || activity[1] != "" {
+		t.Fatalf("activity = %q, want the line shown, then cleared", activity)
+	}
+}
+
+// Leaving the chat waits for every piece of work it started, a read of the
+// provider's settings and a command included, and refuses more after.
+func TestChatLeavesOnceItsWorkEnds(t *testing.T) {
+	state, plugins, _ := newAskTestState(t)
+	session := openChat(t, state)
+	entered, release := make(chan struct{}), make(chan struct{})
+	plugins.statusHook = func() {
+		entered <- struct{}{}
+		<-release
+	}
+	balanced := make(chan string, 1)
+	go func() { balanced <- session.balance(t.Context(), "") }()
+	<-entered
+	closed := make(chan struct{})
+	go func() {
+		session.close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		t.Fatal("close() returned while /balance read the provider's status")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-closed
+	if text := <-balanced; text == "" {
+		t.Fatal("/balance gave nothing")
+	}
+	if _, err := session.Consent(t.Context()); !errors.Is(err, errChatClosed) {
+		t.Fatalf("Consent() after close = %v", err)
+	}
+	if text := session.balance(t.Context(), ""); text != "" {
+		t.Fatalf("/balance after close = %q", text)
 	}
 }
 

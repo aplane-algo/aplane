@@ -12,7 +12,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/modelask"
-	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
 // chatSystemPrompt is the host's instruction to the model in a chat. It
@@ -41,10 +40,12 @@ When you are done, answer in plain text.`, AskScriptBudget)
 // ask's limits for each turn, the ask's scope through the provider, and the
 // tools its host builds for each turn.
 type Chat struct {
+	// The conversation gives Agree and Payer as they are; Chat passes
+	// itself as the host to the rest.
+	*modelask.Conversation[AskScope]
 	app   *App
 	name  string
 	tools func(AskScope) (modelask.ToolExecutor, error)
-	conv  *modelask.Conversation[AskScope]
 }
 
 var _ modelask.Host[AskScope] = (*Chat)(nil)
@@ -52,7 +53,7 @@ var _ modelask.Host[AskScope] = (*Chat)(nil)
 // NewChat is a chat with the model provider plugin name, through
 // provider, whose turns offer the tools tools builds for a scope.
 func (a *App) NewChat(provider modelask.Provider, name string, tools func(AskScope) (modelask.ToolExecutor, error)) *Chat {
-	return &Chat{app: a, name: name, tools: tools, conv: modelask.NewConversation[AskScope](provider, chatSystemPrompt, askLimits)}
+	return &Chat{Conversation: modelask.NewConversation[AskScope](provider, chatSystemPrompt, askLimits), app: a, name: name, tools: tools}
 }
 
 // Scope is the chat's scope as it is now: an ask's through its provider.
@@ -68,18 +69,7 @@ func (c *Chat) Tools(scope AskScope) (modelask.ToolExecutor, error) {
 // Consent is what the person must agree to before the next turn, or nil
 // when they have.
 func (c *Chat) Consent(ctx context.Context) (*modelask.Consent[AskScope], error) {
-	return c.conv.Consent(ctx, c)
-}
-
-// Agree records the person's consent to what Consent showed them.
-func (c *Chat) Agree(consent *modelask.Consent[AskScope]) {
-	c.conv.Agree(consent)
-}
-
-// Payer is the provider's payer as its status reports it now, or nil. It
-// sends nothing to the model.
-func (c *Chat) Payer(ctx context.Context) (*jsonrpc.ProviderPayer, error) {
-	return c.conv.Payer(ctx)
+	return c.Conversation.Consent(ctx, c)
 }
 
 // Send gives the model the person's text and runs its calls until it
@@ -87,13 +77,13 @@ func (c *Chat) Payer(ctx context.Context) (*jsonrpc.ProviderPayer, error) {
 // that changes the scope ends the turn with an *AskScopeChangedError, and
 // the watch's halt with an *AskHalt.
 func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Event)) (*modelask.Turn, error) {
-	return c.conv.Send(ctx, text, c, observe)
+	return c.Conversation.Send(ctx, text, c, observe)
 }
 
 // ContextUsed is how much of a request the conversation takes, in percent,
 // before the model adds to it.
 func (c *Chat) ContextUsed() int {
-	return c.conv.ContextUsed(c)
+	return c.Conversation.ContextUsed(c)
 }
 
 // SaveTranscript writes the conversation so far to a new file,
@@ -111,7 +101,7 @@ func (c *Chat) SaveTranscript(now time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := file.WriteString(c.conv.Transcript("apshell chat")); err != nil {
+	if _, err := file.WriteString(c.Transcript("apshell chat")); err != nil {
 		_ = file.Close()
 		return "", err
 	}

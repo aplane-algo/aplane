@@ -45,7 +45,7 @@ func (w *window) View() string {
 	width := max(w.width, minWidth)
 	rule := ruleStyle.Render(strings.Repeat("─", width))
 	composer := strings.Repeat("\n", composerRows-1)
-	if w.state != windowConsent {
+	if w.state != windowConsent && w.asked == nil {
 		composer = w.composer.View()
 	}
 	return termsafe.Screen(strings.Join([]string{w.header(width), rule, w.viewport.View(), rule, w.statusLine(width), composer}, "\n"))
@@ -65,9 +65,12 @@ func (w *window) header(width int) string {
 func (w *window) statusLine(width int) string {
 	activity := w.activity
 	switch {
+	case w.state == windowConsent:
+		activity = "allow this chat? " + w.pickText() + " · esc: leave"
 	case w.state == windowLeaving:
+		activity = "a turn is running: leave anyway? " + w.pickText() + " · esc: stay"
 	case w.asked != nil:
-		activity = "a question for you below · enter: answer · esc: decline · ctrl+c: cancel the turn"
+		activity = "a question for you below · " + w.pickText() + " · esc: decline · ctrl+c: cancel the turn"
 	case w.hostActivity != "" && !w.cancelling:
 		activity = w.hostActivity
 	}
@@ -81,11 +84,23 @@ func (w *window) statusLine(width int) string {
 	return statusStyle.MaxWidth(width).Render(" " + strings.Join(parts, " · "))
 }
 
+// pickText is how to answer the yes-or-no question the window asks, or
+// the answer picked and, once it has been shown, that enter gives it.
+func (w *window) pickText() string {
+	switch {
+	case w.picked == 0:
+		return "y or n, then enter"
+	case !w.settled:
+		return "answer " + string(w.picked)
+	}
+	return "answer " + string(w.picked) + " · enter: give it"
+}
+
 // body is the transcript, or while the person is asked, the consent.
 func (w *window) body() string {
 	width := w.viewport.Width
 	if w.state == windowConsent {
-		text := strings.TrimRight(w.consent.Text, "\n") + "\n\ny: allow this chat with these settings · n: leave"
+		text := strings.TrimRight(w.consent.Text, "\n") + "\n\ny, then enter: allow this chat with these settings · n, then enter, or esc: leave"
 		return consentStyle.Width(width - 2).Render(text)
 	}
 	rendered := make([]string, len(w.entries), len(w.entries)+1)
@@ -101,11 +116,15 @@ func (w *window) body() string {
 // renderQuestion is the question the turn waits on, below the transcript:
 // what it is about, then the prompt, escaped.
 func (w *window) renderQuestion(width int) string {
-	text := strings.TrimRight(termsafe.Lines(w.asked.Text), "\n")
-	if text != "" {
-		text += "\n\n"
+	q := w.asked
+	if q.rendered == "" || q.width != width {
+		text := strings.TrimRight(termsafe.Lines(q.Text), "\n")
+		if text != "" {
+			text += "\n\n"
+		}
+		q.rendered, q.width = questionStyle.Width(width-2).Render(text+boldStyle.Render(termsafe.Line(q.Prompt))), width
 	}
-	return questionStyle.Width(width - 2).Render(text + boldStyle.Render(termsafe.Line(w.asked.Prompt)))
+	return q.rendered
 }
 
 // scrollTo shows entry i when it is out of view.

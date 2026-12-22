@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +20,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/chatui"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/modelask"
-	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -36,8 +34,12 @@ var (
 	// errChatNotInteractive is a chat from anything but a line typed at
 	// the interactive shell's prompt on a terminal.
 	errChatNotInteractive = errors.New("chat opens a window on the terminal, so it runs only from a line typed at the interactive shell prompt")
-	// errChatClosed is a turn the window started as it closed.
+	// errChatClosed is a turn, or a read of the settings, the window
+	// started as it closed.
 	errChatClosed = errors.New("the chat has closed")
+	// errChatOutputTooLong is a question asked below more output than a
+	// question shows, which is never cut: the question is declined.
+	errChatOutputTooLong = errors.New("the command wrote more than a question can show, so it was not asked")
 )
 
 // cmdChat opens a chat window with the enabled model provider, whose model
@@ -72,18 +74,19 @@ type chatSession struct {
 	// passedOver is the warning that several providers are enabled, given
 	// with the first consent.
 	passedOver string
-	now        func() time.Time
 	output     *chatOutput
 	// watch is the running turn's, which its tools report to.
 	watch *apshellapp.AskWatch
 
-	// turns counts the turns running; closed refuses more once the window
-	// has closed, so none runs after the shell is given back.
-	turns sync.WaitGroup
+	// busy counts the turns, the reads of the settings and the commands
+	// running; closed refuses more once the window has closed, so none
+	// runs after the shell is given back.
+	busy sync.WaitGroup
 
 	mu          sync.Mutex
 	closed      bool
 	io          chatui.TurnIO
+	activity    string
 	consent     *modelask.Consent[apshellapp.AskScope]
 	scope       apshellapp.AskScope
 	contextUsed int
@@ -92,7 +95,7 @@ type chatSession struct {
 var _ chatui.Session = (*chatSession)(nil)
 
 func newChatSession(r *REPLState, provider string, passedOver []string) *chatSession {
-	s := &chatSession{state: r, provider: provider, now: time.Now, output: newChatOutput()}
+	s := &chatSession{state: r, provider: provider, output: newChatOutput()}
 	s.chat = r.app().NewChat(modelask.PluginProvider{Host: r.app().Plugins, Name: provider}, provider, s.tools)
 	if len(passedOver) > 0 {
 		s.passedOver = termsafe.Line(modelask.PassedOverText(provider, passedOver))
@@ -111,28 +114,72 @@ func (s *chatSession) run(parent context.Context, terminal *chatTerminal) error 
 	return chatui.RunWindow(ctx, s, terminal.in, terminal.out, terminal.logs)
 }
 
-// enterChat points the shell's output and prompts at the chat, and gives
-// its tools their own scripts, as an ask's are. The returned restore gives
-// back what it replaced.
+// enterChat points the shell's output, progress lines and prompts at the
+// chat, and gives its tools their own scripts, as an ask's are. The
+// returned restore gives back what it replaced.
 func (r *REPLState) enterChat(s *chatSession) (restore func()) {
-	out, scripts := r.Out, r.Scripts
-	r.SetOutput(s.output)
+	out, progress, scripts := r.Out, r.ProgressLine, r.Scripts
+	r.SetOutput(s)
+	r.ProgressLine = s.progress
 	r.prompter = s.prompt
 	r.Scripts = ScriptSession{Budget: askScriptBudget}
 	return func() {
 		r.SetOutput(out)
+		r.ProgressLine = progress
 		r.prompter = nil
 		r.Scripts = scripts
 		r.askWatch = nil
 	}
 }
 
-// close refuses turns from now on and waits for the running one to end.
+// close refuses turns, reads of the settings and commands from now on,
+// and waits for those running to end.
 func (s *chatSession) close() {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
-	s.turns.Wait()
+	s.busy.Wait()
+}
+
+// hold counts one more piece of work running, unless the window has
+// closed; busy.Done releases it.
+func (s *chatSession) hold() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.busy.Add(1)
+	return true
+}
+
+// Write is the shell's output during a chat, filed under the running call,
+// which ends the wait a progress line showed.
+func (s *chatSession) Write(p []byte) (int, error) {
+	s.showActivity("")
+	return s.output.Write(p)
+}
+
+// progress is a command's progress line, as the wait for the signer's
+// decision is: kept in the call's output, and shown on the status line
+// until the call writes more or ends.
+func (s *chatSession) progress(line string) {
+	_, _ = fmt.Fprintln(s.output, line)
+	s.showActivity(line)
+}
+
+// showActivity puts text on the status line of the running turn, if it
+// is not there already; empty clears it.
+func (s *chatSession) showActivity(text string) {
+	s.mu.Lock()
+	activity := s.io.Activity
+	if activity == nil || s.activity == text {
+		s.mu.Unlock()
+		return
+	}
+	s.activity = text
+	s.mu.Unlock()
+	activity(text)
 }
 
 // tools are the ask's tools in scope, for the running turn's watch, with
@@ -147,6 +194,10 @@ func (s *chatSession) tools(scope apshellapp.AskScope) (modelask.ToolExecutor, e
 }
 
 func (s *chatSession) Consent(ctx context.Context) (*chatui.Consent, error) {
+	if !s.hold() {
+		return nil, errChatClosed
+	}
+	defer s.busy.Done()
 	consent, err := s.chat.Consent(ctx)
 	if err != nil || consent == nil {
 		return nil, err
@@ -166,21 +217,20 @@ func (s *chatSession) Consent(ctx context.Context) (*chatui.Consent, error) {
 
 // beginTurn records a turn starting with io, unless the window has closed.
 func (s *chatSession) beginTurn(io chatui.TurnIO) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
+	if !s.hold() {
 		return false
 	}
-	s.turns.Add(1)
+	s.mu.Lock()
 	s.io = io
+	s.mu.Unlock()
 	return true
 }
 
 func (s *chatSession) endTurn() {
 	s.mu.Lock()
-	s.io = chatui.TurnIO{}
+	s.io, s.activity = chatui.TurnIO{}, ""
 	s.mu.Unlock()
-	s.turns.Done()
+	s.busy.Done()
 }
 
 // Send runs one turn as an ask runs: every command and signer request
@@ -194,19 +244,15 @@ func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (
 	r := s.state
 	watch, turnCtx := apshellapp.NewAskWatch(ctx)
 	defer watch.End()
-	turnCtx = signerclient.WithApprovalWait(turnCtx, func(waiting bool) {
-		if waiting {
-			io.Activity("waiting for the signer's decision, which its operator may have to approve · ctrl+c: cancel the turn and the request")
-		} else {
-			io.Activity("")
-		}
-	})
 	defer r.bindCommandContext(turnCtx)()
 	r.askWatch, s.watch = watch, watch
 	defer func() { r.askWatch, s.watch = nil, nil }()
 
 	turn, err := s.chat.Send(turnCtx, text, func(event modelask.Event) {
 		s.output.observe(event)
+		if _, ok := event.(modelask.CallFinished); ok {
+			s.showActivity("")
+		}
 		io.Observe(event)
 	})
 	switch {
@@ -242,35 +288,22 @@ func (s *chatSession) shown(turn *modelask.Turn) *chatui.Turn {
 	return shown
 }
 
-// errChatSecretPrompt is a prompt for a secret during a chat, whose answer
-// would reach the model with the call's output.
-var errChatSecretPrompt = errors.New("a chat never reads a secret: run the command at the shell prompt")
-
-// secretWords are what a prompt for a secret names.
-var secretWords = []string{"passphrase", "password", "mnemonic", "seed", "secret", "private key"}
-
-// namesASecret reports whether prompt asks for a secret.
-func namesASecret(prompt string) bool {
-	prompt = strings.ToLower(prompt)
-	return slices.ContainsFunc(secretWords, func(word string) bool { return strings.Contains(prompt, word) })
-}
-
-// prompt asks a command's prompt in the window, below what the running
-// call wrote since the last question, and waits for the answer. Outside a
-// turn nothing can ask, and nothing does: only a turn's calls prompt.
-func (s *chatSession) prompt(prompt string) (string, error) {
-	// No shell prompt asks for a secret, which a test holds them to: this
-	// keeps one added later from reading it in the window.
-	if namesASecret(prompt) {
-		return "", errChatSecretPrompt
-	}
+// prompt asks a command's [y/N] question in the window, below all the
+// running call wrote since the last question, and waits for the answer.
+// Outside a turn nothing can ask, and nothing does: only a turn's calls
+// prompt.
+func (s *chatSession) prompt(prompt string) (bool, error) {
 	s.mu.Lock()
 	ask := s.io.Ask
 	s.mu.Unlock()
 	if ask == nil {
-		return "", chatui.ErrNoQuestions
+		return false, chatui.ErrNoQuestions
 	}
-	return ask(s.state.commandContext(), chatui.Question{Text: s.output.unshown(), Prompt: prompt})
+	text, whole := s.output.unshown()
+	if !whole {
+		return false, errChatOutputTooLong
+	}
+	return ask(s.state.commandContext(), chatui.Question{Text: text, Prompt: prompt})
 }
 
 // Header is the network and the signer connection of the scope last read,
@@ -297,9 +330,18 @@ func (s *chatSession) StatusLine() string {
 	return fmt.Sprintf("context %d%%", s.contextUsed)
 }
 
+// Call is a call's view, made once the call has finished: the window asks
+// for it each time it draws.
 func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.CallFinished) chatui.CallView {
+	if finished == nil {
+		return s.callView(started, nil)
+	}
+	return s.output.finishedView(started.ID, func() chatui.CallView { return s.callView(started, finished) })
+}
+
+func (s *chatSession) callView(started modelask.CallStarted, finished *modelask.CallFinished) chatui.CallView {
 	view := chatui.CallView{Line: chatCallLine(started)}
-	output := termsafe.Lines(s.output.of(started.ID))
+	output := s.output.of(started.ID)
 	switch {
 	case started.Unknown:
 		view.Outcome = "no such tool"
@@ -393,6 +435,10 @@ func (s *chatSession) Commands() []chatui.Command {
 }
 
 func (s *chatSession) balance(ctx context.Context, _ string) string {
+	if !s.hold() {
+		return ""
+	}
+	defer s.busy.Done()
 	payer, err := s.chat.Payer(ctx)
 	if err != nil {
 		return "The provider's status could not be read: " + termsafe.Line(err.Error())
@@ -401,7 +447,7 @@ func (s *chatSession) balance(ctx context.Context, _ string) string {
 }
 
 func (s *chatSession) save(context.Context, string) string {
-	saved, err := s.chat.SaveTranscript(s.now())
+	saved, err := s.chat.SaveTranscript(time.Now())
 	if err != nil {
 		return "Not saved: " + termsafe.Line(err.Error())
 	}
@@ -418,8 +464,14 @@ command that asks you to confirm asks here, and declining ends the turn.
 `
 }
 
-// maxCallOutput bounds what the window keeps of one call's output.
-const maxCallOutput = 64 << 10
+// maxCallOutput bounds the copy of a call's output the window keeps to
+// show under the call. maxQuestionText bounds what a question shows: all
+// the running call wrote since the last question, nearest the prompt last,
+// which is never cut, so a question below more is not asked.
+const (
+	maxCallOutput   = 64 << 10
+	maxQuestionText = 1 << 20
+)
 
 // chatOutput is the shell's output during a chat: what each call writes,
 // kept under the call, and what is written outside any call.
@@ -430,12 +482,35 @@ type chatOutput struct {
 	loose   callOutput
 }
 
-// callOutput is what one call wrote, and how much of it a question has
-// shown.
+// callOutput is what one call wrote: the copy kept to show, escaped once
+// each time it grows, and what a question has yet to show.
 type callOutput struct {
-	text  strings.Builder
-	shown int
-	cut   bool
+	kept       strings.Builder
+	cut        bool
+	escaped    string
+	escapedLen int
+	unshown    strings.Builder
+	// tooLong is output written past maxQuestionText since the last
+	// question, which the next question cannot show.
+	tooLong bool
+	// view is the call's, once it has finished.
+	view *chatui.CallView
+}
+
+func (out *callOutput) write(p []byte) {
+	if room := maxCallOutput - out.kept.Len(); len(p) <= room {
+		out.kept.Write(p)
+	} else if !out.cut {
+		out.kept.Write(p[:max(room, 0)])
+		out.kept.WriteString("\n… more output was not kept\n")
+		out.cut = true
+	}
+	if out.tooLong || out.unshown.Len()+len(p) > maxQuestionText {
+		out.tooLong = true
+		out.unshown.Reset()
+		return
+	}
+	out.unshown.Write(p)
 }
 
 func newChatOutput() *chatOutput {
@@ -445,23 +520,20 @@ func newChatOutput() *chatOutput {
 func (o *chatOutput) Write(p []byte) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	out := &o.loose
-	if o.running != "" {
-		out = o.calls[o.running]
-	}
-	if room := maxCallOutput - out.text.Len(); len(p) > room {
-		if !out.cut {
-			out.text.Write(p[:max(room, 0)])
-			out.text.WriteString("\n… more output was not kept\n")
-			out.cut = true
-		}
-		return len(p), nil
-	}
-	out.text.Write(p)
+	o.current().write(p)
 	return len(p), nil
 }
 
-// observe follows the running call, which output is filed under.
+// current is the running call's output, or what is written outside any.
+func (o *chatOutput) current() *callOutput {
+	if o.running != "" {
+		return o.calls[o.running]
+	}
+	return &o.loose
+}
+
+// observe follows the running call, which output is filed under. A call
+// that has finished asks nothing more, so what it had yet to show goes.
 func (o *chatOutput) observe(event modelask.Event) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -470,39 +542,63 @@ func (o *chatOutput) observe(event modelask.Event) {
 		o.calls[e.ID] = &callOutput{}
 		o.running = e.ID
 	case modelask.CallFinished:
+		if out := o.calls[e.ID]; out != nil {
+			out.unshown, out.tooLong = strings.Builder{}, false
+		}
 		o.running = ""
 	}
 }
 
-// of is what call id wrote.
+// of is the copy kept of what call id wrote, escaped.
 func (o *chatOutput) of(id string) string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if out := o.calls[id]; out != nil {
-		return strings.TrimRight(out.text.String(), "\n")
+	out := o.calls[id]
+	if out == nil {
+		return ""
 	}
-	return ""
+	if out.escapedLen != out.kept.Len() {
+		out.escaped = termsafe.Lines(strings.TrimRight(out.kept.String(), "\n"))
+		out.escapedLen = out.kept.Len()
+	}
+	return out.escaped
 }
 
-// unshown is what the running call wrote since a question last showed
-// its output, which a question now shows.
-func (o *chatOutput) unshown() string {
+// finishedView is the view of call id, which has finished, made by view
+// the first time and kept.
+func (o *chatOutput) finishedView(id string, view func() chatui.CallView) chatui.CallView {
+	o.mu.Lock()
+	out := o.calls[id]
+	if out != nil && out.view != nil {
+		defer o.mu.Unlock()
+		return *out.view
+	}
+	o.mu.Unlock()
+	made := view()
+	if out != nil {
+		o.mu.Lock()
+		out.view = &made
+		o.mu.Unlock()
+	}
+	return made
+}
+
+// unshown is all the running call wrote since a question last showed its
+// output, which a question now shows, and whether that is all of it.
+func (o *chatOutput) unshown() (string, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	out := &o.loose
-	if o.running != "" {
-		out = o.calls[o.running]
-	}
-	text := out.text.String()[out.shown:]
-	out.shown = out.text.Len()
-	return strings.Trim(text, "\n")
+	out := o.current()
+	text, whole := out.unshown.String(), !out.tooLong
+	out.unshown, out.tooLong = strings.Builder{}, false
+	return strings.Trim(text, "\n"), whole
 }
 
 // takeLoose is what was written outside any call, escaped, and forgets it.
 func (o *chatOutput) takeLoose() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	text := strings.Trim(o.loose.text.String(), "\n")
+	text := strings.Trim(o.loose.kept.String(), "\n")
 	o.loose = callOutput{}
 	return termsafe.Lines(text)
 }

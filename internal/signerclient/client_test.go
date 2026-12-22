@@ -730,55 +730,6 @@ func TestRequestGroupSignCancelsApprovalWhenContextCanceled(t *testing.T) {
 	}
 }
 
-// A sign request tells the waiter given with its context when it starts
-// waiting for the signer's decision and when that ends, a cancel included,
-// which still reaches /sign/cancel.
-func TestASignRequestSaysWhileItWaits(t *testing.T) {
-	waits := make(chan bool, 4)
-	started, cancelled := make(chan struct{}, 1), make(chan struct{}, 1)
-	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
-		switch req.URL.Path {
-		case "/sign":
-			if got := <-waits; !got {
-				t.Error("the request did not say it waits before it was sent")
-			}
-			started <- struct{}{}
-			<-req.Context().Done()
-			return nil, req.Context().Err()
-		case "/sign/cancel":
-			cancelled <- struct{}{}
-			return mockResponse(200, jsonBody(t, signerapi.CancelSignResponse{State: signerapi.SignCancelStateCanceled})), nil
-		}
-		t.Fatalf("unexpected request path %q", req.URL.Path)
-		return nil, nil
-	})
-	c.cacheApprovalWaitSeconds(60)
-	ctx, cancel := context.WithCancel(WithApprovalWait(context.Background(), func(waiting bool) { waits <- waiting }))
-	result := make(chan error, 1)
-	go func() {
-		_, err := c.RequestGroupSignWithContext(ctx, []signerapi.SignRequest{{TxnBytesHex: "aabb", AuthAddress: "ADDR1"}})
-		result <- err
-	}()
-	<-started
-	cancel()
-	select {
-	case <-cancelled:
-	case <-time.After(time.Second):
-		t.Fatal("/sign/cancel was not sent")
-	}
-	if err := <-result; err == nil {
-		t.Fatal("the cancelled request succeeded")
-	}
-	select {
-	case got := <-waits:
-		if got {
-			t.Fatal("the request said it waits again")
-		}
-	default:
-		t.Fatal("the request did not say its wait ended")
-	}
-}
-
 func TestRequestComponentsPostsToComponentEndpoint(t *testing.T) {
 	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/sign/component" || req.Method != http.MethodPost {
