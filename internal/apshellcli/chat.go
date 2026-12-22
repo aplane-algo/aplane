@@ -443,9 +443,12 @@ func argsLine(args map[string]any) string {
 	return termsafe.Line(string(data))
 }
 
-// Clear forgets the conversation, for the next message to start anew.
+// Clear forgets the conversation, for the next message to start anew,
+// and with it what its scripts left behind, which a script run later could
+// read back to the model.
 func (s *chatSession) Clear() {
 	s.chat.Clear()
+	s.state.Scripts = ScriptSession{Budget: askScriptBudget}
 	s.output.clear()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -621,11 +624,11 @@ func (o *chatOutput) unshown() (string, bool) {
 	return strings.Trim(text, "\n"), whole
 }
 
-// clear forgets every call's output.
+// clear forgets all that was written.
 func (o *chatOutput) clear() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.calls = map[string]*callOutput{}
+	o.calls, o.loose = map[string]*callOutput{}, callOutput{}
 }
 
 // takeLoose is what was written outside any call, escaped, and forgets it.

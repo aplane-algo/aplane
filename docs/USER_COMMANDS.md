@@ -2268,7 +2268,7 @@ chat
 
 Each message you send is a turn: the model may run commands and scripts,
 under an ask's limits for each turn (20 model turns and 32 tool calls),
-until it answers. The conversation is kept until you leave, and each turn
+until it answers. The conversation is kept until you `/clear` it or leave, and each turn
 gives the model all of it, so you can reply to an answer and build on what
 came before. Each call is one line; Tab moves to the conversation, where Up
 and Down pick a call and Enter shows its arguments, what the command
@@ -2322,7 +2322,7 @@ network, the signer connection, the provider and TEE.
 The status line shows how much of a request the conversation takes. At
 100% the chat is full and takes no more messages: `/save` it if you want to
 keep it, then `/clear` it to go on. The model then remembers nothing of the
-old conversation.
+old conversation, and the variables its scripts set are gone.
 
 `chat` runs only from a line typed at the interactive `apshell` prompt, on
 a terminal: not in a script, through MCP, in apconsole's shell pane, or

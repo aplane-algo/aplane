@@ -70,7 +70,7 @@ func (t *chatTools) Unsent(name string, size, room int) (string, bool) {
 	}
 	return mcpResult(fmt.Sprintf("The result is %d KiB, more than the %d KiB left in this conversation, so it was not sent. "+
 		"Ask for less: read_files with fewer paths. If it was the manual or one document, tell the person the conversation is too long, "+
-		"and that a new chat can go on from the workspace files and the nodes.", size>>10, room>>10), true), true
+		"and that they can /clear it and go on from the workspace files and the nodes.", size>>10, room>>10), true), true
 }
 
 // mcpResult is a tool's answer as an MCP tool result.

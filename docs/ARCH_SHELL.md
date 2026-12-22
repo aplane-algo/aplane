@@ -3141,10 +3141,12 @@ session. The status line shows no money.
 
 **The size limit.** After a turn, the request the history makes
 (`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Once it
-reaches that, or a turn ended because it would, the conversation is full: it
+reaches that the conversation is full: it
 sends nothing more (`ErrChatFull`), and the status line says so, until the
 person types `/clear`. That empties the history, the log `/save` writes and
-the window, and keeps the consent. Nothing is summarised or dropped without
+the window, and in apshell the chat's script variables, and keeps the
+consent. A tool result that does not fit ends its turn and is not kept, so
+the conversation may go on. Nothing is summarised or dropped without
 the person asking. A message that would take the request over the limit is
 refused, and a shorter one may be sent (`ErrMessageTooLarge`); the window's composer and plain mode's line
 reader take no more than that much.

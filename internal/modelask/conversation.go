@@ -168,7 +168,7 @@ func (c *Conversation[S]) Send(ctx context.Context, text string, host Host[S], o
 	}
 	turn := &Turn{Result: result, Dropped: len(result.History) == len(c.history)}
 	c.record(text, turn)
-	c.full = result.End == TooLarge || ask.RequestSize(c.history) >= jsonrpc.MaxCompleteBytes
+	c.full = ask.RequestSize(c.history) >= jsonrpc.MaxCompleteBytes
 	turn.Full = c.full
 	return turn, nil
 }

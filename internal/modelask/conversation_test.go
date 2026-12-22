@@ -252,8 +252,9 @@ func TestConversationDropsAMessageTheModelNeverAnswered(t *testing.T) {
 }
 
 // A message too large to send is refused, and a shorter one is sent; a
-// conversation a result, or an answer, fills takes no message until Clear,
-// which forgets it and its transcript and keeps the consent.
+// result too large ends its turn only; and a conversation that fills a
+// request takes no message until Clear, which forgets it and its
+// transcript and keeps the consent.
 func TestConversationTakesNoMessageOnceFull(t *testing.T) {
 	provider, host := stepping(t), newTestHost()
 	conv := agreedConversation(t, provider, host)
@@ -269,21 +270,19 @@ func TestConversationTakesNoMessageOnceFull(t *testing.T) {
 	provider, host = stepping(t), newTestHost()
 	conv = agreedConversation(t, provider, host)
 	baseline := conv.ask(&conv.consent.Status, host.tools, nil).RequestSize([]jsonrpc.ChatMessage{TextMessage("user", "")})
-	// The conversation fits a request again once the result is replaced by
-	// the host's word that it was too large, and is full all the same.
 	question := strings.Repeat("q", jsonrpc.MaxCompleteBytes-baseline-3000)
 	host.tools.result = func(string, map[string]any) (string, error) { return strings.Repeat("r", 4<<10), nil }
 	provider.then(reply(callTools(toolCallOf("c1", "execute", `{"command":"big"}`))))
 	turn := sendTurn(t, conv, host, question)
-	if turn.Result.End != TooLarge || !turn.Full {
-		t.Fatalf("turn = %+v, want the conversation full on the result too large", turn)
-	}
-	if size := conv.ask(&conv.consent.Status, host.tools, nil).RequestSize(conv.history); size >= jsonrpc.MaxCompleteBytes {
-		t.Fatalf("the conversation kept takes %d bytes, want one that fits", size)
+	if turn.Result.End != TooLarge || turn.Full {
+		t.Fatalf("turn = %+v, want it ended on the result too large and the conversation not full", turn)
 	}
 	// The question itself is past what requireSendable takes.
 	requireSendable(t, conv.history[1:])
-	requireFullUntilCleared(t, provider, conv, host)
+	provider.then(reply(answer("Hello.")))
+	if turn := sendTurn(t, conv, host, "Less, then."); turn.Result.End != Answered {
+		t.Fatalf("the turn after a result too large = %+v", turn.Result)
+	}
 
 	provider, host = stepping(t), newTestHost()
 	conv = agreedConversation(t, provider, host)
