@@ -2305,19 +2305,29 @@ window ends, a panic, which `RunWindow` returns, or a cancel included.
 
 **Answering a question.** The window asks yes or no for the consent, a
 turn's question and whether to leave while a turn runs, and takes the
-answer one way: it drops every key until what it asks has been shown for a
-moment (a bubbletea tick, 300 ms); then `y` or `n`, a key read alone,
-picks the answer, and a separate Enter, once the pick has been shown in
-turn, gives it. A paste or several runes read at once picks nothing, and
-any other key takes a pick back, so keys typed ahead of a question, a
-message's text among them, never answer it. Esc declines a question or the
-consent, and stays at the leave prompt. Plain mode, for no terminal, reads
-its consent as a line and refuses a host's question (`ErrNoQuestions`).
+answer one way: it waits for a quiet moment (a bubbletea tick, 300 ms,
+from when the question is put in place, since bubbletea does not say when
+it has drawn it), and every key before the moment ends is dropped and
+starts it again. Then `y` or `n`, a key read alone, picks the answer and
+starts the wait once more, and a separate Enter after it gives it; any
+other key takes the pick back and starts the wait again. So a `y` counts
+only after a quiet moment, and so does the Enter after it: a message typed
+straight through a question, with a `y` in it and an Enter at its end, a
+paste, several runes read at once and a held Enter never answer it. The
+scroll keys move through what it asks about at any time and count as no
+answer. Esc declines a question or the consent, and stays at the leave
+prompt. A question taller than the transcript shows, beside its prompt, how
+many of its lines are out of view and the key that shows them (`pgup: N
+more lines above`); it is a hint and holds nothing up. Plain mode, for no
+terminal, reads its consent as a line and refuses a host's question
+(`ErrNoQuestions`).
 
 **Signer waits.** During a chat the shell's progress lines
 (`REPLState.ProgressLine`), the signer client's "Waiting for approval from
 Signer..." among them, go into the call's output and onto the window's
-status line (`TurnIO.Activity`) until the call writes more or ends. A
+status line (`TurnIO.Activity`) until the call writes more, submits or
+ends: the turn's submit watch clears it when algod accepts a submission,
+so the signer's answer does not stand through the wait for confirmation. A
 cancel ends the sign request's context, and the client withdraws it with
 `/sign/cancel`.
 

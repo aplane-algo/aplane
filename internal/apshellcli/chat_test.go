@@ -436,7 +436,8 @@ func signerProgress(f *submitFixture) {
 }
 
 // A sign request's wait for the signer's decision shows on the status
-// line until the call writes more, and stays in the call's output.
+// line until the call writes more, and stays in the call's output; the
+// signer's answer is gone from it before the wait for confirmation.
 func TestChatSaysWhileTheSignerDecides(t *testing.T) {
 	f, plugins, _ := newAskSubmitFixture(t, nodeConfirms)
 	signerProgress(f)
@@ -455,6 +456,12 @@ func TestChatSaysWhileTheSignerDecides(t *testing.T) {
 	io.Activity = func(text string) {
 		if text == "" && !strings.HasSuffix(session.output.of(started.ID), shown) {
 			t.Errorf("the status line was cleared after the call wrote more than %q", shown)
+		}
+		f.mu.Lock()
+		waits := f.waits
+		f.mu.Unlock()
+		if text == "" && waits != 0 {
+			t.Errorf("%q stood through the wait for confirmation", shown)
 		}
 		shown = text
 		person.mu.Lock()

@@ -17,10 +17,12 @@ before it was renamed `enroll`.
   all the command printed, and declining ends the turn. A chat asks only
   yes or no, so no answer given there is a secret: a command that would read
   a line is refused. The window, `apdeploy chat`'s too, takes `y` or `n`,
-  then a separate Enter, for its consent and questions, and drops keys
-  typed before the question was shown, so a message typed ahead never
-  answers one. The status line says when a sign request waits for the
-  signer's decision, and Ctrl-C cancels the turn and the request. `/balance` shows the payer and `/save`
+  then a separate Enter, for its consent and questions, each only after a
+  quiet moment: a key before it is dropped and starts the moment again, so
+  a message typed straight through a question never answers it. A question
+  taller than the window says how much of it is out of view. The status
+  line says when a sign request waits for the signer's decision, and
+  Ctrl-C cancels the turn and the request. `/balance` shows the payer and `/save`
   writes the conversation to `chats/` in the data directory. `ask` stays the
   one-shot form. The conversation engine `apdeploy chat` ran on moved into
   `internal/modelask`, where both share it. See

@@ -106,37 +106,77 @@ func (p *pipeTerminal) write(text string) {
 	}
 }
 
-// pickAhead writes y and enter together until the window shows y picked
-// and settled, each time checking with given that the enter, typed ahead
-// of the pick being shown, answered nothing.
-func (p *pipeTerminal) pickAhead(given func() bool) {
+// typeKeys writes keys one at a time, gap apart, as a person types.
+func (p *pipeTerminal) typeKeys(keys string, gap time.Duration) {
 	p.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		mark := p.mark()
-		p.write("y\r")
-		time.Sleep(3 * dwell / 2)
-		if given() {
-			p.t.Fatal("y and enter read together answered yes")
-		}
-		if p.shown(mark, "answer y · enter: give it") {
-			return
-		}
-		if time.Now().After(deadline) {
-			p.t.Fatal("the pick was never shown")
-		}
+	for _, key := range keys {
+		p.write(string(key))
+		time.Sleep(gap)
 	}
 }
 
-// Over a real terminal's input, keys typed ahead of a yes-or-no question
-// never answer it, the consent's and a turn's alike: y and enter read
-// together, a message typed with a y in it, a message's tail, and a paste
-// followed by enter. Only y, shown picked, then a separate enter, answers.
+// requireUnanswered waits a quiet moment and fails if given reports the
+// question answered after what was typed.
+func (p *pipeTerminal) requireUnanswered(typed string, given func() bool) {
+	p.t.Helper()
+	time.Sleep(4 * dwell / 3)
+	if given() {
+		p.t.Fatalf("%q answered the question", typed)
+	}
+}
+
+// answer answers yes as a person does: after a quiet moment, y alone,
+// then, once the window shows it picked, enter. A y that came too soon
+// is taken back, and the window waits for quiet again, so it tries again.
+func (p *pipeTerminal) answer() {
+	p.t.Helper()
+	for range 10 {
+		time.Sleep(4 * dwell / 3)
+		mark := p.mark()
+		p.write("y")
+		deadline := time.Now().Add(2 * dwell)
+		for time.Now().Before(deadline) {
+			if p.shown(mark, "y · enter to answer") {
+				p.write("\r")
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	p.t.Fatal("the window never took y for its answer")
+}
+
+// asksAfter is a turn that, inside a call, waits delay, as a call that
+// runs a moment does, then asks the person q and sends what came back on
+// got, then waits for its context to end.
+func asksAfter(session *fakeSession, delay time.Duration, q Question, got chan<- reply) func(context.Context, func(modelask.Event)) (*Turn, error) {
+	return func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
+		observe(modelask.CallStarted{ID: "1", Name: "execute"})
+		time.Sleep(delay)
+		session.mu.Lock()
+		ask := session.io.Ask
+		session.mu.Unlock()
+		yes, err := ask(ctx, q)
+		got <- reply{yes: yes, err: err}
+		observe(modelask.CallFinished{ID: "1", Name: "execute", Result: "{}"})
+		return &Turn{}, nil
+	}
+}
+
+// keyGap is how far apart a person's keys come as they type.
+const keyGap = 90 * time.Millisecond
+
+// Over a real terminal's input, a key at a time, keys typed ahead of a
+// yes-or-no question never answer it, the consent's and a turn's alike:
+// a message typed straight through the question, with a y in it, then
+// enter; y and enter together; enter held down; a paste. Only y after a
+// quiet moment, then enter once it shows picked, answers.
 func TestKeysTypedAheadAnswerNoQuestion(t *testing.T) {
 	got := make(chan reply, 1)
 	session := &fakeSession{t: t}
 	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
-		asking(session, Question{Prompt: "Send anyway? [y/N]: "}, got),
+		asksAfter(session, dwell, Question{Prompt: "Send anyway? [y/N]: "}, got),
+		asksAfter(session, dwell, Question{Prompt: "Send anyway? [y/N]: "}, got),
 	}
 	agreed := func() bool {
 		session.mu.Lock()
@@ -146,48 +186,100 @@ func TestKeysTypedAheadAnswerNoQuestion(t *testing.T) {
 	term := runOverPipes(t, session)
 
 	term.waitFor(0, "allow this chat?")
-	term.write("y\r")
-	term.pickAhead(agreed)
-	mark := term.mark()
+	term.typeKeys("you", keyGap)
+	term.requireUnanswered("you", agreed)
 	term.write("\r")
+	term.requireUnanswered("you, then enter", agreed)
+	term.write("y\r")
+	term.requireUnanswered("y and enter together", agreed)
+	mark := term.mark()
+	term.answer()
 	term.waitFor(mark, "waiting for you")
 	if !agreed() {
-		t.Fatal("y, shown picked, then enter did not agree")
+		t.Fatal("y, then enter once it showed picked, did not agree")
 	}
 
-	mark = term.mark()
-	term.write("Go.\r")
-	term.waitFor(mark, "a question for you below")
 	answered := func() bool { return len(got) > 0 }
-	for _, ahead := range []string{"y\r", "yes\rsend 5 more", "es please\r", "\x1b[200~y\x1b[201~\r", "\x1b[200~y\x1b[201~", "\r"} {
-		term.write(ahead)
-		time.Sleep(3 * dwell / 2)
-		if answered() {
-			t.Fatalf("%q answered the question: %+v", ahead, <-got)
+	for _, draft := range []string{"ok thank you", "ok send it today"} {
+		mark = term.mark()
+		term.write("Go.\r")
+		// The question comes as the person types the next message.
+		term.typeKeys(draft, keyGap)
+		if !term.shown(mark, "question below") {
+			t.Fatalf("the question was not raised while %q was typed", draft)
 		}
-	}
-	term.pickAhead(answered)
-	term.write("\r")
-	select {
-	case answer := <-got:
-		if answer.err != nil || !answer.yes {
-			t.Fatalf("the call got %+v, want yes", answer)
+		term.requireUnanswered(draft, answered)
+		term.write("\r")
+		term.requireUnanswered(draft+", then enter", answered)
+		for _, ahead := range []string{"y\r", "\r\r\r\r", "\x1b[200~y\x1b[201~", "\x1b[200~y\x1b[201~\r"} {
+			term.write(ahead)
+			term.requireUnanswered(ahead, answered)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("y, shown picked, then enter did not answer")
+		term.typeKeys("\r\r\r\r\r", 30*time.Millisecond)
+		term.requireUnanswered("enter held down", answered)
+		term.answer()
+		select {
+		case answer := <-got:
+			if answer.err != nil || !answer.yes {
+				t.Fatalf("the call got %+v, want yes", answer)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("y, then enter once it showed picked, did not answer")
+		}
+		term.waitFor(mark, "waiting for you")
 	}
 }
 
-// Keys that come before a yes-or-no question has been shown for the dwell
-// are dropped, not kept for after; so is an enter read with the pick. The
-// leave prompt reads keys as every question does.
+// The leave prompt reads keys as every question does: "yes" typed a key
+// at a time, then enter, does not leave; y alone, then enter, does.
+func TestKeysTypedAheadDoNotLeave(t *testing.T) {
+	session := &fakeSession{t: t, agreed: true}
+	left := make(chan struct{})
+	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
+			<-ctx.Done()
+			close(left)
+			return &Turn{}, nil
+		},
+	}
+	cancelled := func() bool {
+		select {
+		case <-left:
+			return true
+		default:
+			return false
+		}
+	}
+	term := runOverPipes(t, session)
+	term.waitFor(0, "waiting for you")
+	mark := term.mark()
+	term.write("Wait.\r")
+	term.waitFor(mark, "thinking")
+	mark = term.mark()
+	term.write("\x04")
+	term.waitFor(mark, "leave while a turn runs?")
+	term.typeKeys("yes", keyGap)
+	term.write("\r")
+	term.requireUnanswered("yes, then enter", cancelled)
+	term.answer()
+	select {
+	case <-left:
+	case <-time.After(5 * time.Second):
+		t.Fatal("y, then enter once it showed picked, did not leave")
+	}
+}
+
+// Keys that come before a yes-or-no question has settled are dropped and
+// start the dwell again, and so does an enter read with the pick. An older
+// dwell's end settles nothing.
 func TestKeysBeforeAQuestionSettlesAreDropped(t *testing.T) {
 	session := &fakeSession{t: t}
 	p := newPump(t, session, 80, 24)
 	p.until("the consent", func() bool { return p.w.state == windowConsent })
+	seq := p.w.dwellSeq
 	p.keys(yes, enter)
-	if p.w.picked != 0 || p.quit || session.agreed {
-		t.Fatalf("keys before the consent settled were kept: picked %q", p.w.picked)
+	if p.w.picked != 0 || p.quit || session.agreed || p.w.dwellSeq != seq+2 {
+		t.Fatalf("keys before the consent settled: picked %q, dwell %d, want them dropped and the dwell started again twice", p.w.picked, p.w.dwellSeq-seq)
 	}
 	p.answer(yes)
 	p.until("the window to wait", p.idle)
@@ -207,7 +299,6 @@ func TestKeysBeforeAQuestionSettlesAreDropped(t *testing.T) {
 	if p.w.state != windowLeaving || p.w.picked != 0 {
 		t.Fatalf("state %d, picked %q, want y before the prompt settled dropped", p.w.state, p.w.picked)
 	}
-	// The end of an older dwell does not settle a newer one.
 	p.update(dwellMsg{seq: p.w.dwellSeq - 1})
 	if p.w.settled {
 		t.Fatal("an older dwell settled the leave prompt")
@@ -215,26 +306,32 @@ func TestKeysBeforeAQuestionSettlesAreDropped(t *testing.T) {
 	p.settle()
 	for _, key := range []tea.KeyMsg{{Type: tea.KeyRunes, Runes: []rune("yes")}, {Type: tea.KeyRunes, Runes: []rune("y"), Paste: true}, enter} {
 		p.keys(key)
-	}
-	if p.w.state != windowLeaving || p.w.picked != 0 {
-		t.Fatalf("state %d, picked %q, want several runes and a paste to pick nothing", p.w.state, p.w.picked)
+		if p.w.picked != 0 || p.w.settled {
+			t.Fatalf("%q picked %q or left the prompt settled", key, p.w.picked)
+		}
+		p.settle()
 	}
 	// A key after the pick takes it back, as in "yes" typed a key at a
-	// time.
+	// time, and so does an enter before the pick has settled.
 	p.keys(yes)
 	p.settle()
-	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")}, enter)
-	if p.w.state != windowLeaving || p.w.picked != 0 {
-		t.Fatalf("state %d, picked %q, want a key after y to take it back", p.w.state, p.w.picked)
-	}
-	p.keys(yes, enter)
-	if p.w.state != windowLeaving || p.w.leaveAfter {
-		t.Fatal("an enter read with the pick left")
+	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	if p.w.picked != 0 {
+		t.Fatal("a key after y kept the pick")
 	}
 	p.settle()
 	p.keys(enter)
+	if p.w.state != windowLeaving || p.w.leaveAfter {
+		t.Fatal("y, another key, then enter left")
+	}
+	p.settle()
+	p.keys(yes, enter)
+	if p.w.picked != 0 || p.w.leaveAfter {
+		t.Fatal("an enter read with the pick left")
+	}
+	p.answer(yes)
 	if !p.w.leaveAfter {
-		t.Fatal("y, shown picked, then enter did not leave")
+		t.Fatal("y, then enter once it settled, did not leave")
 	}
 	close(release)
 	p.until("the window to close", func() bool { return p.quit })

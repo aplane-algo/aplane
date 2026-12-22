@@ -20,6 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/chatui"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -160,9 +161,23 @@ func (s *chatSession) Write(p []byte) (int, error) {
 	return s.output.Write(p)
 }
 
+// chatWatch is the turn's watch, which also takes the signer's progress
+// line off the status line once what it signed is submitted, so it does
+// not stand through the wait for confirmation. A refusal or failure needs
+// nothing: the call writes it, or ends, and either clears the line.
+type chatWatch struct {
+	*apshellapp.AskWatch
+	session *chatSession
+}
+
+func (w chatWatch) Accepted(txIDs []string) {
+	w.session.showActivity("")
+	w.AskWatch.Accepted(txIDs)
+}
+
 // progress is a command's progress line, as the wait for the signer's
 // decision is: kept in the call's output, and shown on the status line
-// until the call writes more or ends.
+// until the call writes more, submits, or ends.
 func (s *chatSession) progress(line string) {
 	_, _ = fmt.Fprintln(s.output, line)
 	s.showActivity(line)
@@ -244,6 +259,7 @@ func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (
 	r := s.state
 	watch, turnCtx := apshellapp.NewAskWatch(ctx)
 	defer watch.End()
+	turnCtx = submitwatch.With(turnCtx, chatWatch{AskWatch: watch, session: s})
 	defer r.bindCommandContext(turnCtx)()
 	r.askWatch, s.watch = watch, watch
 	defer func() { r.askWatch, s.watch = nil, nil }()

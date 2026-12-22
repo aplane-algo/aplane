@@ -6,6 +6,7 @@ package chatui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,10 @@ func TestWindowAsksAQuestionDuringATurn(t *testing.T) {
 	p.keys(enter)
 	p.typed("next")
 	p.waitForQuestion()
+	p.keys(yes)
+	if p.w.picked != 0 {
+		t.Fatal("y alone, before the question settled, picked an answer")
+	}
 	p.keys(yes, enter)
 	if p.w.picked != 0 || len(got) != 0 {
 		t.Fatal("keys pressed before the question settled reached it")
@@ -59,7 +64,7 @@ func TestWindowAsksAQuestionDuringATurn(t *testing.T) {
 	p.typed("draft? no: ")
 	screen := p.w.View()
 	requireFits(t, screen, 80, 24)
-	for _, want := range []string{"Send 1 ALGO to X", "Send anyway? [y/N]:", `evil\x1b]0;owned\a`, "a question for you below", "y or n, then enter", "esc: decline"} {
+	for _, want := range []string{"Send 1 ALGO to X", "Send anyway? [y/N]:", `evil\x1b]0;owned\a`, "question below", "y or n, then enter", "esc: no"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, screen)
 		}
@@ -201,4 +206,91 @@ func TestATurnOutlivesItsWindow(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a turn waited on a window that has gone")
 	}
+}
+
+// A question taller than the transcript says, beside its prompt, how much
+// of it is out of view and which key shows it, and the status line says
+// all it says at 80 columns. The hint does not hold up the answer.
+func TestWindowSaysAQuestionGoesOnAbove(t *testing.T) {
+	got := make(chan reply, 1)
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("review line %d", i+1)
+	}
+	session := &fakeSession{t: t, status: "context 12%"}
+	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
+		asking(session, Question{Text: strings.Join(lines, "\n"), Prompt: "Proceed with signing and submission? [y/N]: "}, got),
+	}
+	p := agreed(t, session, 80, 24)
+	p.typed("Go.")
+	p.keys(enter)
+	p.waitForQuestion()
+	p.settle()
+	screen := p.w.View()
+	requireFits(t, screen, 80, 24)
+	// 30 lines, a blank, the hint, the prompt and two borders, in a
+	// transcript 17 rows high: the last 13 lines show.
+	for _, want := range []string{"pgup: 17 more lines above", "review line 18", "review line 30", "Proceed with signing"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the screen lacks %q:\n%s", want, screen)
+		}
+	}
+	for _, picked := range []tea.KeyMsg{{}, yes} {
+		if picked.Type == tea.KeyRunes {
+			p.keys(picked)
+			p.settle()
+		}
+		if status := p.w.statusLine(80); !strings.HasSuffix(sgr.ReplaceAllString(status, ""), "context 12%") {
+			t.Errorf("the status line is cut at 80 columns: %q", status)
+		}
+	}
+	// The hint follows the view, by key and by wheel, in view or not.
+	for _, scroll := range []struct {
+		msg  tea.Msg
+		want string
+	}{
+		{tea.KeyMsg{Type: tea.KeyUp}, "pgup: 16 more lines above"},
+		{tea.MouseMsg{Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress}, "pgup: 17 more lines above"},
+		{tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress}, "pgup: 14 more lines above"},
+	} {
+		p.update(scroll.msg)
+		if p.w.asked.hint != scroll.want {
+			t.Errorf("after %v the hint is %q, want %q", scroll.msg, p.w.asked.hint, scroll.want)
+		}
+	}
+	p.keys(tea.KeyMsg{Type: tea.KeyPgUp})
+	if screen := p.w.View(); !strings.Contains(screen, "review line 1\n") && !strings.Contains(screen, "review line 1 ") {
+		t.Errorf("pgup did not show the review's start:\n%s", screen)
+	}
+	if p.w.asked.hint != "pgdown: 19 more lines below" {
+		t.Errorf("hint after pgup = %q", p.w.asked.hint)
+	}
+	p.keys(enter)
+	if answer := <-got; answer.err != nil || !answer.yes {
+		t.Fatalf("the call got %+v, want yes: the hint holds nothing up", answer)
+	}
+}
+
+// The leave prompt's status line, too, says all it says at 80 columns.
+func TestWindowLeavePromptFits(t *testing.T) {
+	release := make(chan struct{})
+	session := &fakeSession{t: t, status: "context 12%", turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
+			<-release
+			return &Turn{}, nil
+		},
+	}}
+	p := agreed(t, session, 80, 24)
+	p.typed("Wait.")
+	p.keys(enter)
+	p.until("the turn", func() bool { return p.w.state == windowTurn })
+	p.keys(tea.KeyMsg{Type: tea.KeyCtrlD})
+	p.settle()
+	p.keys(yes)
+	p.settle()
+	if status := sgr.ReplaceAllString(p.w.statusLine(80), ""); !strings.HasSuffix(status, "context 12%") || !strings.Contains(status, "y · enter to answer") {
+		t.Errorf("the status line is cut at 80 columns: %q", status)
+	}
+	close(release)
+	p.until("the turn to end", p.idle)
 }

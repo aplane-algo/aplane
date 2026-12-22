@@ -23,6 +23,7 @@ var (
 	blockStyle    = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).BorderForeground(lipgloss.Color("244")).PaddingLeft(1)
 	consentStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("11")).Padding(0, 1)
 	questionStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("14")).Padding(0, 1)
+	hintStyle     = lipgloss.NewStyle().Reverse(true)
 	headingStyle  = lipgloss.NewStyle().Bold(true).Underline(true)
 	boldStyle     = lipgloss.NewStyle().Bold(true)
 	codeStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -68,9 +69,9 @@ func (w *window) statusLine(width int) string {
 	case w.state == windowConsent:
 		activity = "allow this chat? " + w.pickText() + " · esc: leave"
 	case w.state == windowLeaving:
-		activity = "a turn is running: leave anyway? " + w.pickText() + " · esc: stay"
+		activity = "leave while a turn runs? " + w.pickText() + " · esc: stay"
 	case w.asked != nil:
-		activity = "a question for you below · " + w.pickText() + " · esc: decline · ctrl+c: cancel the turn"
+		activity = "question below · " + w.pickText() + " · esc: no · ctrl+c: cancel"
 	case w.hostActivity != "" && !w.cancelling:
 		activity = w.hostActivity
 	}
@@ -85,15 +86,15 @@ func (w *window) statusLine(width int) string {
 }
 
 // pickText is how to answer the yes-or-no question the window asks, or
-// the answer picked and, once it has been shown, that enter gives it.
+// the answer picked and, once it has settled, that enter gives it.
 func (w *window) pickText() string {
 	switch {
 	case w.picked == 0:
 		return "y or n, then enter"
 	case !w.settled:
-		return "answer " + string(w.picked)
+		return string(w.picked)
 	}
-	return "answer " + string(w.picked) + " · enter: give it"
+	return string(w.picked) + " · enter to answer"
 }
 
 // body is the transcript, or while the person is asked, the consent.
@@ -104,25 +105,39 @@ func (w *window) body() string {
 		return consentStyle.Width(width - 2).Render(text)
 	}
 	rendered := make([]string, len(w.entries), len(w.entries)+1)
+	top := 0
 	for i := range w.entries {
 		rendered[i] = w.renderEntry(i, width)
+		top += lipgloss.Height(rendered[i])
 	}
 	if w.asked != nil {
-		rendered = append(rendered, w.renderQuestion(width))
+		rendered = append(rendered, w.renderQuestion(width, top))
 	}
 	return strings.Join(rendered, "\n")
 }
 
-// renderQuestion is the question the turn waits on, below the transcript:
-// what it is about, then the prompt, escaped.
-func (w *window) renderQuestion(width int) string {
+// renderQuestion is the question the turn waits on, below the transcript
+// at line top: what it is about, then the prompt, escaped, with a hint
+// above the prompt while some of it is out of view.
+func (w *window) renderQuestion(width, top int) string {
 	q := w.asked
-	if q.rendered == "" || q.width != width {
-		text := strings.TrimRight(termsafe.Lines(q.Text), "\n")
-		if text != "" {
-			text += "\n\n"
-		}
-		q.rendered, q.width = questionStyle.Width(width-2).Render(text+boldStyle.Render(termsafe.Line(q.Prompt))), width
+	text := strings.TrimRight(termsafe.Lines(q.Text), "\n")
+	if text != "" {
+		text += "\n\n"
+	}
+	prompt := boldStyle.Render(termsafe.Line(q.Prompt))
+	if q.plain == "" || q.width != width {
+		q.plain, q.width, q.rendered = questionStyle.Width(width-2).Render(text+prompt), width, ""
+		q.height = lipgloss.Height(q.plain)
+	}
+	q.top = top
+	hint := w.questionHint()
+	if hint == "" {
+		q.hint = ""
+		return q.plain
+	}
+	if q.rendered == "" || q.hint != hint {
+		q.rendered, q.hint = questionStyle.Width(width-2).Render(text+hintStyle.Render(hint)+"\n"+prompt), hint
 	}
 	return q.rendered
 }

@@ -535,7 +535,7 @@ func TestWindowKeepsTheLeavePromptWhileATurnRuns(t *testing.T) {
 	p.until("the call", func() bool { return len(p.w.entries) > 1 && p.w.entries[len(p.w.entries)-1].kind == entryCall })
 	time.Sleep(50 * time.Millisecond)
 	p.until("the events", func() bool { return len(p.msgs) == 0 })
-	if status := p.w.statusLine(80); p.w.state != windowLeaving || !strings.Contains(status, "leave anyway?") {
+	if status := p.w.statusLine(80); p.w.state != windowLeaving || !strings.Contains(status, "leave while a turn runs?") {
 		t.Fatalf("state %d, status %q, want the prompt kept", p.w.state, status)
 	}
 	p.answer(no)

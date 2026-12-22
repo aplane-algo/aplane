@@ -95,12 +95,18 @@ type (
 )
 
 // question is a question put to the person, and where their answer goes.
-// rendered is it drawn at width, kept since its text may be long.
+// It is drawn at width as plain, without a hint, and with hint as
+// rendered, both kept since its text may be long; top is the transcript
+// line it starts at, and height plain's height.
 type question struct {
 	Question
 	answer   chan reply
-	rendered string
 	width    int
+	plain    string
+	hint     string
+	rendered string
+	top      int
+	height   int
 }
 
 type reply struct {
@@ -108,9 +114,13 @@ type reply struct {
 	err error
 }
 
-// dwell is how long the window shows what it asks, or the answer picked,
-// before keys reach it: keys typed ahead of it, before the person could
-// have seen it, are dropped.
+// dwell is the quiet the window waits for before what it asks, or the
+// answer picked, takes a key: it starts when the question is raised or the
+// answer picked, and again at every key before it ends, so keys typed
+// ahead, before the person could have seen it, never answer it. It starts
+// as the question is put in place, not as it is drawn: bubbletea draws on
+// its next frame, a few milliseconds later, and tells the model nothing
+// when it has.
 const dwell = 300 * time.Millisecond
 
 // window is the full-screen chat: a header, the transcript, a status line
@@ -264,6 +274,7 @@ func (w *window) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		var cmd tea.Cmd
 		w.viewport, cmd = w.viewport.Update(msg)
+		w.syncQuestionHint()
 		return w, cmd
 	case tea.KeyMsg:
 		return w, w.key(msg)
@@ -396,6 +407,7 @@ func (w *window) raise(q *question) tea.Cmd {
 	w.asked, w.picked, w.transcriptKeys, w.selected = q, 0, false, -1
 	w.refresh()
 	w.viewport.GotoBottom()
+	w.syncQuestionHint()
 	if w.state == windowLeaving {
 		return nil
 	}
@@ -426,11 +438,11 @@ func (w *window) await() tea.Cmd {
 	return tea.Tick(dwell, func(time.Time) tea.Msg { return dwellMsg{seq: seq} })
 }
 
-// pick reads a key at a yes-or-no question: y or n, alone, picks that
-// answer, and a separate enter, once the pick has been shown, gives it.
-// A paste or several runes read at once are text, as is a message typed
-// ahead, and never answer; any key but y, n and enter takes the pick back.
-// The caller has dropped the keys that came before the question settled.
+// pick reads a key at a yes-or-no question that has settled: y or n,
+// alone, picks that answer, and a separate enter, once the pick has
+// settled in turn, gives it. Any other key takes the pick back and starts
+// the dwell again: a paste or several runes read at once are text, as is a
+// message typed ahead, and never answer.
 func (w *window) pick(msg tea.KeyMsg) (yes, given bool, cmd tea.Cmd) {
 	switch {
 	case msg.Type == tea.KeyEnter && w.picked != 0:
@@ -440,7 +452,7 @@ func (w *window) pick(msg tea.KeyMsg) (yes, given bool, cmd tea.Cmd) {
 		return false, false, w.await()
 	}
 	w.picked = 0
-	return false, false, nil
+	return false, false, w.await()
 }
 
 func (w *window) event(event modelask.Event) {
@@ -523,16 +535,7 @@ func (w *window) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	if w.asksYesNo() {
-		if !w.settled {
-			return nil
-		}
-		switch w.state {
-		case windowConsent:
-			return w.consentKey(msg)
-		case windowLeaving:
-			return w.leavingKey(msg)
-		}
-		return w.questionKey(msg)
+		return w.yesNoKey(msg)
 	}
 	switch msg.String() {
 	case "pgup", "pgdown":
@@ -557,18 +560,39 @@ func (w *window) asksYesNo() bool {
 	return w.state == windowConsent || w.state == windowLeaving || w.asked != nil
 }
 
+// yesNoKey is a key pressed while the window asks yes or no. The scroll
+// keys move through what it asks about at any time. Any other key before
+// the question has settled takes back the answer picked and starts the
+// dwell again, so a y counts only after a quiet moment, and so does the
+// enter after it.
+func (w *window) yesNoKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "pgup", "pgdown", "up", "down":
+		var cmd tea.Cmd
+		w.viewport, cmd = w.viewport.Update(msg)
+		w.syncQuestionHint()
+		return cmd
+	}
+	if !w.settled {
+		w.picked = 0
+		return w.await()
+	}
+	switch w.state {
+	case windowConsent:
+		return w.consentKey(msg)
+	case windowLeaving:
+		return w.leavingKey(msg)
+	}
+	return w.questionKey(msg)
+}
+
 // questionKey is a key pressed while a question waits for its answer. Esc
 // declines it, as no does.
 func (w *window) questionKey(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc":
+	if msg.String() == "esc" {
 		w.answer(false, nil)
 		w.refresh()
 		return nil
-	case "pgup", "pgdown":
-		var cmd tea.Cmd
-		w.viewport, cmd = w.viewport.Update(msg)
-		return cmd
 	}
 	yes, given, cmd := w.pick(msg)
 	if given {
@@ -629,13 +653,8 @@ func (w *window) leave() tea.Cmd {
 // consentKey is a key pressed at the consent: yes agrees, and no or esc
 // leaves.
 func (w *window) consentKey(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc":
+	if msg.String() == "esc" {
 		return w.declineConsent()
-	case "pgup", "pgdown", "up", "down":
-		var cmd tea.Cmd
-		w.viewport, cmd = w.viewport.Update(msg)
-		return cmd
 	}
 	yes, given, cmd := w.pick(msg)
 	switch {
@@ -823,4 +842,42 @@ func (w *window) refresh() {
 	if atEnd && w.state != windowConsent {
 		w.viewport.GotoBottom()
 	}
+	w.syncQuestionHint()
+}
+
+// syncQuestionHint draws the question's hint again when what is scrolled
+// out of view has changed. The hint keeps its line whatever it says, so
+// drawing it moves nothing.
+func (w *window) syncQuestionHint() {
+	if w.asked != nil && w.asked.plain != "" && w.asked.hint != w.questionHint() {
+		w.viewport.SetContent(w.body())
+	}
+}
+
+// questionHint is the line a question taller than the transcript shows
+// beside its prompt: how much of it is scrolled out of view, and the key
+// that shows it. A question that fits has none.
+func (w *window) questionHint() string {
+	q := w.asked
+	if q.height < w.viewport.Height {
+		return ""
+	}
+	// Its text starts below its top border and, with the hint, ends a
+	// line further than plain does, above its bottom border.
+	above := w.viewport.YOffset - (q.top + 1)
+	below := q.top + q.height - (w.viewport.YOffset + w.viewport.Height)
+	switch {
+	case above > 0:
+		return "pgup: " + moreLines(above) + " above"
+	case below > 0:
+		return "pgdown: " + moreLines(below) + " below"
+	}
+	return "pgup, pgdown: scroll"
+}
+
+func moreLines(n int) string {
+	if n == 1 {
+		return "1 more line"
+	}
+	return fmt.Sprintf("%d more lines", n)
 }

@@ -2281,10 +2281,14 @@ you decline a confirmation.
 such as `send`'s for an address that looks like one you know or a plugin's
 review of its transactions, opens a question below all the command
 printed, however long, with the end in view: scroll up with Page Up to
-read the rest. Press `y` or `n`, then Enter once the status line shows your
-answer. Keys pressed before the question has been shown for a moment are
-dropped, and pasted text or a word typed in one go is not an answer, so
-nothing you typed ahead answers it. Esc declines it, and declining ends the
+read the rest; while some of it is out of view, the question says how many
+lines and which key shows them. Wait a moment, press `y` or `n`, then
+Enter once the status line shows your answer. The window takes a key as
+an answer only after a quiet moment: any key before then, or between your
+answer and Enter, is dropped and starts the moment again, and pasted text
+or a word typed in one go is not an answer, so nothing you type ahead,
+even a message with a `y` in it and an Enter at its end, answers it. Esc
+declines it, and declining ends the
 turn. A chat asks only yes or no: a command that would read a line from
 you, such as `keyreg` with no arguments, is refused, so no answer you give
 in a chat is a secret. Run those at the shell prompt. So is a question

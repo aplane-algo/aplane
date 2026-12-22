@@ -148,15 +148,17 @@ func (p *terminalProcess) waitUpTo(want string, wait time.Duration) (string, boo
 }
 
 // answer answers the yes-or-no question the window asks, as a person
-// does: key, which the window takes once the question has been shown a
-// moment, then, once it shows the answer picked, a separate enter.
+// does: after a quiet moment key, then, once the window shows the answer
+// picked, a separate enter. A key that came too soon is dropped and starts
+// the window's wait again, so it tries again after another quiet moment.
 func (p *terminalProcess) answer(key string) {
 	p.t.Helper()
 	for range 20 {
+		time.Sleep(400 * time.Millisecond)
 		if _, err := p.pty.WriteString(key); err != nil {
 			p.t.Fatal(err)
 		}
-		if _, ok := p.waitUpTo("answer "+key+" · enter: give it", time.Second); ok {
+		if _, ok := p.waitUpTo(key+" · enter to answer", time.Second); ok {
 			if _, err := p.pty.WriteString("\r"); err != nil {
 				p.t.Fatal(err)
 			}
@@ -236,14 +238,24 @@ func TestApshellChatConfirmsASendInTheWindow(t *testing.T) {
 	if !strings.Contains(asked, "y or n, then enter") {
 		t.Fatalf("the send's confirmation was not asked in the window:\n%s", asked)
 	}
-	// Keys typed ahead of the question, y and enter together, answer
-	// nothing.
-	if _, err := shell.pty.WriteString("y\r"); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(1500 * time.Millisecond)
-	if strings.Contains(shell.screen(), "Sent the 0.2 ALGO.") || algoBalance(t, env, to) != 0 {
-		t.Fatal("y and enter typed together answered the send's confirmation")
+	// Keys typed ahead of the question answer nothing: y and enter
+	// together, or a message typed a key at a time with a y in it, then,
+	// after a pause, enter.
+	for _, ahead := range []string{"y\r", "ok thank you"} {
+		for _, key := range ahead {
+			if _, err := shell.pty.WriteString(string(key)); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(90 * time.Millisecond)
+		}
+		time.Sleep(400 * time.Millisecond)
+		if _, err := shell.pty.WriteString("\r"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if strings.Contains(shell.screen(), "Sent the 0.2 ALGO.") || algoBalance(t, env, to) != 0 {
+			t.Fatalf("%q typed ahead answered the send's confirmation", ahead)
+		}
 	}
 	shell.answer("y")
 	shell.waitFor("Sent the 0.2 ALGO.")
