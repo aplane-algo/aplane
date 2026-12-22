@@ -43,14 +43,10 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	if question == "" {
 		return nil, fmt.Errorf("usage: ask <question>")
 	}
-	provider, others, err := r.app().SelectModelProvider()
-	if errors.Is(err, modelask.ErrNoProvider) {
-		return nil, fmt.Errorf("%w: enable a plugin whose manifest sets model_provider in plugins.yaml", err)
-	}
+	name, others, err := r.modelProvider()
 	if err != nil {
 		return nil, err
 	}
-	name := provider.Manifest.Name
 	warning := ""
 	if len(others) > 0 {
 		warning = modelask.PassedOverText(name, others)
@@ -108,6 +104,19 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	}), nil
 }
 
+// modelProvider is the first enabled model provider plugin's name, which
+// an ask or a chat uses, and the names of the others it passes over.
+func (r *REPLState) modelProvider() (string, []string, error) {
+	provider, others, err := r.app().SelectModelProvider()
+	if errors.Is(err, modelask.ErrNoProvider) {
+		return "", nil, fmt.Errorf("%w: enable a plugin whose manifest sets model_provider in plugins.yaml", err)
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return provider.Manifest.Name, others, nil
+}
+
 func askSignerText(scope apshellapp.AskScope) string {
 	signer := scope.Signer
 	if signer == "" {
@@ -122,6 +131,13 @@ func askSignerText(scope apshellapp.AskScope) string {
 // askConsentText is what a person agrees to before an ask's first prompt
 // leaves the machine.
 func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) string {
+	return "\n" + providerConsentText("ask sends your question", "an ask", scope, status)
+}
+
+// providerConsentText is what a person agrees to before anything an ask
+// or a chat (sends) leaves the machine, with the payer's per-ask cap
+// counted per unit.
+func providerConsentText(sends, unit string, scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) string {
 	plugins := "none"
 	if len(scope.Plugins) > 0 {
 		escaped := make([]string, len(scope.Plugins))
@@ -133,8 +149,8 @@ func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) s
 	var payer, paid string
 	if p := status.Payer; p != nil {
 		asset := termsafe.Line(p.Asset)
-		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s an ask and %s %s a day\n",
-			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
+		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s %s and %s %s a day\n",
+			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, unit, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
 		if balance, ok := modelask.BalanceText(p); ok {
 			payer += "           which holds " + balance + ", as the provider last read it\n"
 		} else {
@@ -143,8 +159,7 @@ func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) s
 		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on. `%s` shows what it has spent,\nand `%s` recovers unfinished payments.\n",
 			termsafe.Line(p.Network), termsafe.Line(p.StatusCommand), termsafe.Line(p.RecoverCommand))
 	}
-	return fmt.Sprintf(`
-ask sends your question to the model provider %s and lets its model use apshell's tools until it answers:
+	return fmt.Sprintf(`%s to the model provider %s and lets its model use apshell's tools until it answers:
   model    %s
   network  %s
   signer   %s
@@ -154,7 +169,7 @@ ask sends your question to the model provider %s and lets its model use apshell'
 result the model asks for: accounts, aliases, balances, transactions, script output and documents.
 The model can run any command an MCP client can. Transactions your signer's policy allows go through
 without a prompt. Text the model reads, such as chain data or plugin output, can steer it.
-`, termsafe.Line(scope.Provider), termsafe.Line(status.Model), scope.Network, askSignerText(scope), plugins,
+`, sends, termsafe.Line(scope.Provider), termsafe.Line(status.Model), scope.Network, askSignerText(scope), plugins,
 		payer, askRequired(status.RelayRequired), askRequired(status.TEERequired), paid)
 }
 
@@ -181,27 +196,35 @@ func askProse(s string) string {
 // renderAskResult ends an ask with the model's answer, or one line saying
 // why there is none.
 func renderAskResult(w io.Writer, provider string, result *modelask.Result) error {
-	var text string
+	text := askEndText("Ask", provider, result)
+	if result.End == modelask.Answered {
+		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(askProse(strings.TrimSpace(result.Answer))))
+	}
+	_, err := fmt.Fprintln(w, text)
+	return err
+}
+
+// askEndText is why an ask, or a chat's turn (what), ended without an
+// answer, escaped, or nothing for an answer.
+func askEndText(what, provider string, result *modelask.Result) string {
 	switch result.End {
 	case modelask.Answered:
-		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(askProse(strings.TrimSpace(result.Answer))))
+		return ""
 	case modelask.Interrupted:
-		text = "Ask cancelled."
+		text := what + " cancelled."
 		var cancelled *manager.CompleteCancelledError
 		if errors.As(result.Err, &cancelled) && cancelled.Unconfirmed() {
 			text += " " + termsafe.Line(provider) + " did not confirm the model turn's cancel and was stopped."
 		}
+		return text
 	case modelask.ProviderFailed:
-		text = fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
+		return fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
 	case modelask.ProviderError:
-		text = fmt.Sprintf("%s failed: %s", termsafe.Line(provider), termsafe.Line(result.Err.Error()))
+		return fmt.Sprintf("%s failed: %s", termsafe.Line(provider), termsafe.Line(result.Err.Error()))
 	case modelask.InvalidReply:
-		text = "Ask stopped: the model's reply was invalid: " + termsafe.Line(result.Err.Error())
-	default:
-		text = "Ask stopped: " + termsafe.Line(result.Err.Error())
+		return what + " stopped: the model's reply was invalid: " + termsafe.Line(result.Err.Error())
 	}
-	_, err := fmt.Fprintln(w, text)
-	return err
+	return what + " stopped: " + termsafe.Line(result.Err.Error())
 }
 
 func indentLines(text string) string {
@@ -212,9 +235,12 @@ func indentLines(text string) string {
 // interactive session. It shows the person each call and its outcome, and
 // ends the ask when the watch halts it or a call changes the ask's scope.
 type askTools struct {
-	state    *REPLState
-	scope    apshellapp.AskScope
-	watch    *apshellapp.AskWatch
+	state *REPLState
+	scope apshellapp.AskScope
+	watch *apshellapp.AskWatch
+	// window is a chat's: its window shows each call and its outcome, so
+	// they are not printed, and what the call writes is its output.
+	window   bool
 	offered  []jsonrpc.ChatTool
 	handlers map[string]server.ToolHandlerFunc
 }
@@ -252,7 +278,9 @@ func (t *askTools) Tools() []jsonrpc.ChatTool {
 }
 
 func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (string, error) {
-	t.showCall(name, args)
+	if !t.window {
+		t.showCall(name, args)
+	}
 	t.state.flushOutput()
 	var request mcp.CallToolRequest
 	request.Params.Name = name
@@ -263,7 +291,9 @@ func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (
 		result = mcp.NewToolResultError(err.Error())
 	}
 	halt := t.watch.EndCall(result.IsError)
-	t.showOutcome(name, result)
+	if !t.window {
+		t.showOutcome(name, result)
+	}
 	// A command prints its own transactions; a script only what it chooses.
 	if name == "js" {
 		t.showSubmissions(t.watch.CallSubmissions())

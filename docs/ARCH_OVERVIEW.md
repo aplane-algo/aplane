@@ -1727,7 +1727,7 @@ in both modes. See [ARCH_COSIGNED.md](ARCH_COSIGNED.md).
 | Concern | Owner |
 |---------|-------|
 | Shell application use-cases and command semantics | `internal/apshellapp` |
-| A model's ask over a host's tools: the loop, its checks, consent and provider selection | `internal/modelask` |
+| A model's ask over a host's tools: the loop, its checks, consent, provider selection and the conversation engine | `internal/modelask` |
 | Business operations, transaction orchestration | `internal/engine` |
 | Cache-backed client state and alias/set mutation | `internal/clientstate` |
 | Persisted alias/set name validation and normalization | `internal/refname` |
@@ -2534,7 +2534,7 @@ Product-level boundaries:
 | Area | Files |
 |------|-------|
 | Server | `cmd/apsigner/main.go`, `internal/signerapp/daemon/server.go`, `internal/signerapp/startup/*.go` |
-| Client | `cmd/apshell/main.go`, `internal/apshellcli/registry.go`, `internal/apshellcli/mcp.go`, `internal/apshellcli/mcp_tools.go`, `internal/apshellcli/ask.go`, `internal/apshellapp/ask.go`, `internal/modelask/ask.go`, `internal/apshellapp/ask_watch.go`, `internal/apshellcli/status_poll.go`, `internal/shellrepl/*.go` |
+| Client | `cmd/apshell/main.go`, `internal/apshellcli/registry.go`, `internal/apshellcli/mcp.go`, `internal/apshellcli/mcp_tools.go`, `internal/apshellcli/ask.go`, `internal/apshellcli/chat.go`, `internal/apshellapp/ask.go`, `internal/apshellapp/chat.go`, `internal/modelask/ask.go`, `internal/modelask/conversation.go`, `internal/apshellapp/ask_watch.go`, `internal/apshellcli/status_poll.go`, `internal/shellrepl/*.go` |
 | Client Enrollment / Remote Preflight | `internal/clientenroll/preflight.go`, `internal/clientenroll/enrollment_request.go` |
 | Shell App | `internal/apshellapp/app.go`, `internal/apshellapp/runtime.go`, `internal/apshellapp/connect.go` |
 | Admin Client App | `cmd/apadmin/main.go`, `cmd/apadmin/admin_batch.go`, `internal/apadminapp/catalog.go`, `internal/apadminapp/session.go`, `internal/apadminapp/clients.go`, `internal/apadminapp/store.go` |

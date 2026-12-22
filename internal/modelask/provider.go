@@ -218,3 +218,23 @@ func AmountText(amount string, decimals uint64) string {
 	}
 	return whole + "." + fraction
 }
+
+// PayerText is what a chat's /balance shows of payer: its address and
+// network, its balance as the provider last read it, and its caps.
+func PayerText(payer *jsonrpc.ProviderPayer) string {
+	if payer == nil {
+		return "The provider names no payer."
+	}
+	asset := termsafe.Line(payer.Asset)
+	return fmt.Sprintf("The payer %s on %s: balance %s. The provider lets it spend %s %s a turn and %s %s a day.",
+		payer.Address, termsafe.Line(payer.Network), BalanceRead(payer),
+		AmountText(payer.PerAskLimit, payer.Decimals), asset, AmountText(payer.DailyLimit, payer.Decimals), asset)
+}
+
+// BalanceRead is payer's balance as the provider last read it, or unknown.
+func BalanceRead(payer *jsonrpc.ProviderPayer) string {
+	if text, ok := BalanceText(payer); ok {
+		return text + ", as the provider last read it"
+	}
+	return "unknown: the provider could not read it"
+}

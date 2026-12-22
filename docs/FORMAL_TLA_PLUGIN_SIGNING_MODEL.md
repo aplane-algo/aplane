@@ -43,8 +43,9 @@ outcome including the non-interactive context; apsigner authorization outcome);
 (`apshellcli/external_plugins.go`, `apshellapp/submission.go`,
 `engine/plugin_pregrouped.go`, `engine/plugin_presign.go`,
 `engine/plugin_signing.go`), which every entry point reaches through
-`external_plugins.go::processPluginResultStructured`: the REPL and MCP, and JS
-`plugin()` (`apshellcli/script_runtime.go`). The client's network precondition
+`external_plugins.go::processPluginResultStructured`: the REPL and MCP, JS
+`plugin()` (`apshellcli/script_runtime.go`), and an ask's or a chat's model
+through MCP's tools (`apshellcli/ask.go`, `apshellcli/chat.go`). The client's network precondition
 (`engine/active_network.go::checkActiveNetwork`: a reserved network name over
 another chain's algod, or a transaction for another network) is a further
 refusal the model does not transcribe, and it runs after the rekey judgments

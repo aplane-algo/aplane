@@ -2243,6 +2243,102 @@ command's prompt answers are saved as before. The apconsole pane leaves ask
 lines (`apshellcli.AskLine`) out of its own history and the history file,
 and saves no prompt answers.
 
+### Chat (`chat`)
+
+`chat` is a conversation with the same model over the same tools, in the
+window `apdeploy chat` uses (`internal/chatui`).
+
+```
+REPL line "chat"  -->  chatui.RunWindow  -->  chatSession.Send  -->  apshellapp.Chat.Send  -->  modelask.Conversation.Send  -->  modelask.Ask.Run
+                                                     |
+                                          askTools (mcpTools, askHost), one AskWatch a turn
+```
+
+**The engine** (`modelask.Conversation`) is the one apdeploy's chat runs
+on: the kept history, closing and dropping a turn that did not finish,
+consent checked before each send against the host's scope and the
+provider's settings, the size end, and the log `/save` renders, with the
+host's notes marked. A host gives it its prompt and limits, and for each
+turn its scope and tools (`modelask.Host`). `apshellapp.Chat` is apshell's:
+its chat prompt (the person replies and confirms in the window, a decline
+ends the turn), an ask's limits for each turn (20 rounds, 32 calls), and
+`AskScope` through the provider. `/save` writes `chats/chat-TIME.md` in
+the data directory, mode 0600, created exclusively; the doc tool reads only
+`docs/`, so the model never reads a transcript.
+
+**Who may chat.** As for `ask`, only a line typed at the readline REPL's
+prompt (`Command.Interactive`), with the automation policy blocked; and the
+REPL's terminal (`REPLState.terminal`, set by `StartREPL`, stdin and stdout
+both terminals). So scripts, MCP, the agent's `execute`, JS, apconsole's
+pane and the basic REPL cannot start one. The command holds `runtimeMu` for
+the whole chat, as an ask does; the window's goroutines run each turn, each
+read of the provider's settings for the consent and each command such as
+`/balance`, and `chatSession.close` cancels and waits for all of them
+before the shell is given back.
+
+**Each turn** runs as an ask: a fresh `AskWatch` over the window's turn
+context, bound as the command context, so every command and signer request
+runs under it, a halt cancels it, and Ctrl-C ends it. One JavaScript
+session serves the whole chat. `askTools` runs in window mode: it prints
+no `[ask]` lines, and the window shows each call (`chatSession.Call`).
+
+**The shell's input and output.** While the window is open
+(`REPLState.enterChat`), `REPLState.Out` is the session, which files what
+each command writes under the running call (`chatOutput`, by the
+`CallStarted` ID) and turns what is written outside a call into the turn's
+notices. A call's output is kept twice: a copy to show under the call, cut
+at 64 KiB and escaped once each time it grows, and what a question has yet
+to show, which is never cut. Every `[y/N]` question, `confirm`'s and
+`yesNo`'s, goes to `chatSession.prompt`, which raises a chatui question
+(`TurnIO.Ask`) below all the call wrote since the last question, APlane's
+own review last, and blocks the call until the person answers. A question
+below more than 1 MiB is not asked: `confirm` takes the refusal as a
+decline (`HaltDeclined`), as it does no, Esc, and a question closed by a
+cancel. Any other read of the person's input (`readPromptLine`'s line,
+`readInteractiveLine`, so `readLinesUntil` too) is refused
+(`errChatReadsPromptsOnly`), so a chat reads no secret: the only answers it
+takes are yes and no. No package apshell links reads a hidden line, masks
+one or puts the terminal in raw mode, and only the listed REPL, line
+reader, script and MCP functions use standard input
+(`test/arch/shell_secret_reads_test.go`). The restore runs however the
+window ends, a panic, which `RunWindow` returns, or a cancel included.
+
+**Answering a question.** The window asks yes or no for the consent, a
+turn's question and whether to leave while a turn runs, and takes the
+answer one way: it waits for a quiet moment (a bubbletea tick, 300 ms,
+from when the question is put in place, since bubbletea does not say when
+it has drawn it), and every key before the moment ends is dropped and
+starts it again. Then `y` or `n`, a key read alone, picks the answer and
+starts the wait once more, and a separate Enter after it gives it; any
+other key takes the pick back and starts the wait again. So a `y` counts
+only after a quiet moment, and so does the Enter after it: a message typed
+straight through a question, with a `y` in it and an Enter at its end, a
+paste, several runes read at once and a held Enter do not answer it. After
+a key of a message, typed in the composer or at the question, the wait is
+1.5 s, so a slow typist's "why" does not answer with its last letter. The
+scroll keys move through what it asks about at any time and count as no
+answer. Esc declines a question or the consent, and stays at the leave
+prompt. A question taller than the transcript shows, beside its prompt, how
+many of its lines are out of view and the key that shows them (`pgup: N
+more lines above`); it is a hint and holds nothing up. Plain mode, for no
+terminal, reads its consent as a line and refuses a host's question
+(`ErrNoQuestions`).
+
+**Signer waits.** During a chat the shell's progress lines
+(`REPLState.ProgressLine`), the signer client's "Waiting for approval from
+Signer..." among them, go into the call's output and onto the window's
+status line (`TurnIO.Activity`) until the call writes more, submits or
+ends: the turn's submit watch clears it when algod accepts a submission,
+so the signer's answer does not stand through the wait for confirmation. A
+cancel ends the sign request's context, and the client withdraws it with
+`/sign/cancel`.
+
+**Confirmations a chat cannot reach.** A model provider's commands run only
+when typed at the prompt (`ErrProviderCommand`), and the window takes no
+shell command, so a provider's settings change and its payer's transfers
+are never confirmed in a chat. Their prompts would go through the same
+reader.
+
 ## Deployment Client (`apdeploy`)
 
 `apdeploy` is the client an assistant, or a person, uses to build signer and
@@ -2268,7 +2364,7 @@ chat's model provider plugin: `plugins.yaml`, `plugins.available/` and
 cmd/apdeploy             flags, prompts, rendering, the MCP transport, the chat's adapter, clientlog host
 internal/apdeployapp     credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools, the chat (typed requests and results)
 internal/chatui          the chat window and plain mode, over a host's session (no host's code)
-internal/modelask        the ask loop, its checks, and the model provider adapter
+internal/modelask        the ask loop, its checks, the conversation engine, and the model provider adapter
 internal/deployment      the deployment file: parse, validate, references, order, resolved form (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
@@ -3013,8 +3109,8 @@ sign; the model is offered apdeploy's tools and no plugin's. The manager's
 state lock lets one host run a provider at a time: while apshell, or another
 chat, holds it, the chat says the provider is in use.
 
-**The session** (`apdeployapp.Chat`) is a conversation of the person's
-turns. Each turn is one `modelask.Ask.Run` under its own ask ID, with the
+**The session** (`apdeployapp.Chat`, on `modelask.Conversation`, which
+apshell's `chat` shares) is a conversation of the person's turns. Each turn is one `modelask.Ask.Run` under its own ask ID, with the
 host's system prompt (the manual, and how a chat differs from an MCP
 client) and limits: 30 rounds and 48 calls. The history a run
 returns is kept for the next, always sendable: a call that did not run is
@@ -3059,7 +3155,10 @@ to people, the status line and the slash commands. It knows no host and no
 plugin (`test/arch/chat_boundary_test.go`). It lays out at 80x24 and
 larger, says when a window is too small, and escapes the whole screen
 last (`termsafe.Screen`), after the host escaped its text and chatui the
-model's. Plain mode (`chatui.RunPlain`) runs the same session line by line,
+model's. It reads the consent, the leave prompt and a host's questions as
+[apshell's chat](#chat-chat) describes under *Answering a question*: `y` or
+`n` alone, then a separate Enter, and no key before the question has been
+shown. Plain mode (`chatui.RunPlain`) runs the same session line by line,
 when asked for or when stdin or stdout is no terminal. The conversation is
 kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
 through the workspace's confined create. Every text in it is fenced, so no

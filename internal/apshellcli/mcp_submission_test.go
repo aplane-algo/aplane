@@ -83,8 +83,12 @@ type submitFixture struct {
 	signRefusal      string
 	signRefusalAfter int
 	// signDelay is how long the signer takes over each /sign, as an
-	// operator's approval would.
-	signDelay time.Duration
+	// operator's approval would. With signHangs set it never answers, and
+	// the request ends only when the client gives up; signCancels counts
+	// its /sign/cancel calls.
+	signDelay   time.Duration
+	signHangs   bool
+	signCancels int
 	// failAccountsAfterSubmit makes the node's account queries fail once a
 	// transaction is submitted.
 	failAccountsAfterSubmit bool
@@ -115,8 +119,14 @@ func newSubmitFixture(t *testing.T, mode string) *submitFixture {
 			f.signRequests++
 			refusal := f.signRefusal
 			refuse := refusal != "" && f.signRequests > f.signRefusalAfter
-			delay := f.signDelay
+			delay, hangs := f.signDelay, f.signHangs
 			f.mu.Unlock()
+			if hangs {
+				// The server sees the client go only once the body is read.
+				_, _ = io.Copy(io.Discard, r.Body)
+				<-r.Context().Done()
+				return
+			}
 			time.Sleep(delay)
 			if refuse {
 				w.WriteHeader(http.StatusForbidden)
@@ -128,6 +138,11 @@ func newSubmitFixture(t *testing.T, mode string) *submitFixture {
 				t.Errorf("decode /sign request: %v", err)
 			}
 			_ = json.NewEncoder(w).Encode(f.sign(t, keys, req.Requests))
+		case r.Method == http.MethodPost && r.URL.Path == "/sign/cancel":
+			f.mu.Lock()
+			f.signCancels++
+			f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(signerapi.CancelSignResponse{State: signerapi.SignCancelStateCanceled})
 		default:
 			t.Errorf("unexpected signer request %s %s", r.Method, r.URL.Path)
 			http.Error(w, "not found", http.StatusNotFound)

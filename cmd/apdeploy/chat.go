@@ -120,12 +120,12 @@ func (s *chatSession) Consent(ctx context.Context) (*chatui.Consent, error) {
 	}}, nil
 }
 
-func (s *chatSession) Send(ctx context.Context, text string, observe func(modelask.Event)) (*chatui.Turn, error) {
-	turn, err := s.chat.Send(ctx, text, observe)
+func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (*chatui.Turn, error) {
+	turn, err := s.chat.Send(ctx, text, io.Observe)
 	switch {
-	case errors.Is(err, apdeployapp.ErrConsentNeeded):
+	case errors.Is(err, modelask.ErrConsentNeeded):
 		return nil, fmt.Errorf("%w: %w", chatui.ErrConsentNeeded, err)
-	case errors.Is(err, apdeployapp.ErrMessageTooLarge):
+	case errors.Is(err, modelask.ErrMessageTooLarge):
 		return &chatui.Turn{Notices: []string{"Not sent: " + termsafe.Line(err.Error()) + ". Send less at a time; the chat goes on."}}, nil
 	case err != nil:
 		return nil, err
@@ -237,7 +237,7 @@ func (s *chatSession) balance(ctx context.Context, _ string) string {
 	if err != nil {
 		return "The provider's status could not be read: " + termsafe.Line(err.Error())
 	}
-	return balanceText(payer)
+	return modelask.PayerText(payer)
 }
 
 func (s *chatSession) save(context.Context, string) string {
@@ -260,7 +260,7 @@ func consentText(provider string, consent *apdeployapp.ChatConsent) string {
 		asset := termsafe.Line(p.Asset)
 		fmt.Fprintf(&b, "  payer      %s on %s, which the provider lets spend %s %s a turn and %s %s a day\n",
 			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
-		fmt.Fprintf(&b, "  balance    %s\n", balanceRead(p))
+		fmt.Fprintf(&b, "  balance    %s\n", modelask.BalanceRead(p))
 	} else {
 		b.WriteString("  payer      none named\n")
 	}
@@ -312,29 +312,10 @@ func nodeText(node apdeployapp.NodeStatus) string {
 	return fmt.Sprintf("%s  %s", node.Node, node.Code)
 }
 
-// balanceText is what /balance shows of payer.
-func balanceText(payer *jsonrpc.ProviderPayer) string {
-	if payer == nil {
-		return "The provider names no payer."
-	}
-	asset := termsafe.Line(payer.Asset)
-	return fmt.Sprintf("The payer %s on %s: balance %s. The provider lets it spend %s %s a turn and %s %s a day.",
-		payer.Address, termsafe.Line(payer.Network), balanceRead(payer),
-		modelask.AmountText(payer.PerAskLimit, payer.Decimals), asset, modelask.AmountText(payer.DailyLimit, payer.Decimals), asset)
-}
-
-// balanceRead is payer's balance as the provider last read it, or unknown.
-func balanceRead(payer *jsonrpc.ProviderPayer) string {
-	if text, ok := modelask.BalanceText(payer); ok {
-		return text + ", as the provider last read it"
-	}
-	return "unknown: the provider could not read it"
-}
-
 // endText is why the session ended, for the person.
 func endText(err error) string {
 	switch {
-	case errors.Is(err, apdeployapp.ErrChatTooLarge):
+	case errors.Is(err, modelask.ErrChatTooLarge):
 		return "The conversation is too large to send, so the chat ends here. Start a new one to go on: what was done is in the workspace and on the nodes, where deployment_status reads it again."
 	}
 	return termsafe.Line(err.Error())

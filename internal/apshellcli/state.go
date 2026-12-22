@@ -50,6 +50,14 @@ type REPLState struct {
 	// stops the ask.
 	askWatch *apshellapp.AskWatch
 
+	// prompter is set while a chat runs, and asks every [y/N] question a
+	// command asks in the chat's window; no other read of the person's
+	// input runs then.
+	prompter func(prompt string) (bool, error)
+	// terminal is the interactive shell's terminal, which a chat's window
+	// takes over, or nil outside the interactive shell.
+	terminal *chatTerminal
+
 	// LineReader for multi-line input in REPL (set by repl.go after readline init)
 	LineReader func() (string, error)
 	// LineReaderContext is used by embedded hosts so a pending prompt can end

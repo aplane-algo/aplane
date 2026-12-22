@@ -1,7 +1,8 @@
-# ZeroSignal for `ask` and `apdeploy chat`
+# ZeroSignal for `ask`, `chat` and `apdeploy chat`
 
 [`ask`](USER_COMMANDS.md#ask) lets a model answer a question by working
-through apshell's tools, and [`apdeploy chat`](USER_APDEPLOY.md#7-talking-to-a-model)
+through apshell's tools, [`chat`](USER_COMMANDS.md#chat) lets you talk with
+it over the same tools, and [`apdeploy chat`](USER_APDEPLOY.md#7-talking-to-a-model)
 lets one build a deployment through apdeploy's. The model runs in a model provider plugin, and the
 one APlane bundles is `zerosignal`: inference on
 [ZeroSignal](https://zerosignal.ai)'s network of independent nodes, paid
@@ -136,6 +137,20 @@ node serves now that answers in text; add `--any` to choose one that is
 offline for the moment, and asks fail until a node serves it. Each turn asks the
 model for at most 8192 tokens of output; a reply cut off there is not used,
 and the model is asked to write less at a time.
+
+## Chat
+
+```
+chat
+```
+
+`chat` opens a window in apshell where you talk with the model over the
+same tools. Each message you send is one ask, against the same per-ask and
+daily limits, which alone bound what the chat spends; `/balance` shows what
+the payer holds. Each turn sends the conversation so far again, so what the
+model read earlier, account details among them, reaches the node again with
+every later turn. The `zs` commands are typed at the shell prompt, not in
+the chat.
 
 ## Chat with apdeploy
 

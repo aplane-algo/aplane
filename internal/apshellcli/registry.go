@@ -71,6 +71,7 @@ var builtInAutomationPolicies = map[string]command.AutomationPolicy{
 	"jssave":        command.BlockedAutomation("use the jssave MCP tool instead"),
 	"jslist":        command.BlockedAutomation("use the jslist MCP tool instead"),
 	"ask":           command.BlockedAutomation("ask needs a person at an interactive shell prompt"),
+	"chat":          command.BlockedAutomation("chat opens a window for a person at an interactive shell prompt"),
 	"enroll":        command.BlockedAutomation("client enrollment requires an interactive apshell session"),
 	"clear":         command.BlockedAutomation("terminal clearing has no machine meaning"),
 	"quit":          command.BlockedAutomation("Use MCP disconnect instead"),
@@ -447,6 +448,25 @@ and asks to allow it; a change of network, signer or plugins asks again. ask run
 only from a line typed at the prompt, and is not saved in the history.`,
 		Category: command.CategoryAutomation,
 		Handler:  command.NewInternalHandler(r.cmdAsk),
+	})
+
+	mustRegister(registry, &command.Command{
+		Name:        "chat",
+		Usage:       "chat",
+		Description: "Talk with the first enabled model provider plugin's model in a chat window; it can use the MCP tools",
+		LongHelp: `chat opens a window in which you talk with the first enabled model provider plugin's
+model. Each message you send is a turn: the model may call the tools an ask has, under
+the same limits, until it answers, and the conversation is kept until you leave with
+/exit or Ctrl-D. Ctrl-C cancels the running turn, and a sign request waiting for the
+signer's approval with it. A command's confirmation is asked in the window, and
+declining ends the turn. /balance shows the provider's payer, and /save writes the
+conversation to chats/ in the data directory.
+
+The chat shows what leaves the machine and asks to allow it before its first message,
+and again when the network, signer, plugins or the provider's settings change. It runs
+only from a line typed at the interactive prompt, on a terminal. ask is its one-shot form.`,
+		Category: command.CategoryAutomation,
+		Handler:  command.NewInternalHandler(r.cmdChat),
 	})
 
 	// Remote Signing

@@ -802,7 +802,13 @@ payer and its limits, what the payer holds as the provider last read it
 role.
 Everything the model reads goes to the provider. That is what you type, the
 deployment files, the policies, and each node's inventory and status. The
-chat asks again when the provider's settings or the nodes change.
+chat asks again when the provider's settings or the nodes change. In the
+window, wait a moment, press `y` or `n`, then Enter once the status line
+shows your answer; Esc leaves. The window takes a key as an answer only
+after a quiet moment: a key before then, or between your answer and Enter,
+is dropped and starts the moment again, and pasted text and a word typed
+in one go are not an answer. Right after you have been typing a message,
+the moment is a second and a half.
 
 The chat is a window: the nodes and the provider at the top, the
 conversation, a status line, and the box you type in. Enter sends,
@@ -810,7 +816,8 @@ Alt+Enter or Ctrl+J starts a new line, and Up recalls what you sent. Each
 tool call is one line. Tab moves to the conversation, where Up and Down
 pick a call and Enter shows its arguments and result. What a call leaves to
 an operator or to you is shown beside it. Ctrl-C cancels the turn that is
-running. Ctrl-D, `exit` or `/exit` leaves.
+running. Ctrl-D, `exit` or `/exit` leaves; Ctrl-D while a turn runs asks
+first, answered the same way.
 
 With a payer, each of your messages is paid as one ask. What the turns
 spend is bounded by the provider's own caps: its per-ask and daily limits,
