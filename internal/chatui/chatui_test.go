@@ -547,3 +547,21 @@ func TestWindowAsksAgainWhenTheSettingsChange(t *testing.T) {
 		t.Fatalf("sent %q after %d consents", session.sent, session.asked)
 	}
 }
+
+// The window shows a reply cut off at the output limit as a notice.
+func TestWindowSaysAReplyWasCutOff(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(_ context.Context, observe func(modelask.Event)) (*Turn, error) {
+			observe(modelask.CutOff{Round: 1, Calls: 1})
+			observe(modelask.Said{Text: "Done.", Answer: true})
+			return &Turn{}, nil
+		},
+	}}
+	p := agreed(t, session, 100, 30)
+	p.typed("Write it.")
+	p.keys(enter)
+	p.until("the turn", p.idle)
+	if screen := strings.Join(strings.Fields(p.w.View()), " "); !strings.Contains(screen, "so it was not kept and its call did not run") {
+		t.Fatalf("the screen lacks the cut-off notice:\n%s", screen)
+	}
+}

@@ -133,7 +133,7 @@ func TestChatWithoutAPayerShowsNoSpend(t *testing.T) {
 		t.Fatalf("/cost = %q", got)
 	}
 
-	chat = &fakeChat{consent: testConsent(testPayer(), true), turn: chat.turn, spend: apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000}, Cap: 1_000_000}}
+	chat = &fakeChat{consent: testConsent(testPayer(), true), turn: chat.turn, spend: apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000, Charged: 250000}, Cap: 1_000_000}}
 	session = newChatSession(chat, "model-a", nil)
 	consent, _ = session.Consent(t.Context())
 	consent.Agree()
@@ -142,6 +142,19 @@ func TestChatWithoutAPayerShowsNoSpend(t *testing.T) {
 	}
 	if got := session.StatusLine(1500); got != "turn 0.0015 · session 0.25 / 1 USDC · context 12%" {
 		t.Fatalf("StatusLine() = %q", got)
+	}
+
+	// A turn not yet settled counts its reserve, and the status line and
+	// /cost say what its receipt charged beside it.
+	chat.spend.Spend = modelask.Spend{Amount: 229000, Charged: 57500, Unsettled: true}
+	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.StatusLine(229000); got != "turn 0.229 · session 0.229 / 1 USDC (0.0575 charged, the rest reserved until settled) · context 12%" {
+		t.Fatalf("StatusLine() = %q", got)
+	}
+	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "This chat counts 0.229 USDC against its cap of 1 USDC. Its turns' receipts charged 0.0575 USDC; the other 0.1715 USDC is still reserved") {
+		t.Fatalf("/cost = %q", got)
 	}
 
 	// A turn that failed before its cost was known makes the spend an
@@ -158,11 +171,11 @@ func TestChatWithoutAPayerShowsNoSpend(t *testing.T) {
 	}
 
 	// What the payer holds and has spent today, once the provider says.
-	chat.spend = apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000}, Cap: 1_000_000, Balance: "2500000", SpentToday: "120000"}
+	chat.spend = apdeployapp.ChatSpend{Spend: modelask.Spend{Amount: 250000, Charged: 250000}, Cap: 1_000_000, Balance: "2500000", SpentToday: "120000"}
 	if _, err := session.Send(t.Context(), "Hello?", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := session.StatusLine(0); got != "turn 0 · session 0.25 / 1 USDC · payer holds 2.5 · context 12%" {
+	if got := session.StatusLine(0); got != "turn 0 · session 0.25 / 1 USDC · payer held 2.5 at the last read · context 12%" {
 		t.Fatalf("StatusLine() = %q", got)
 	}
 	if got := session.Commands()[1].Run(t.Context(), ""); !strings.Contains(got, "It holds 2.5 USDC, and today's asks count 0.12 USDC of its daily limit, as the provider last said.") {
@@ -252,6 +265,11 @@ func TestChatCallsAsTheyAreShown(t *testing.T) {
 		&modelask.CallFinished{ID: "4", Name: "node_status", Result: toolResult(t, "its arguments do not match", true)})
 	if refused.Outcome != "arguments refused" || !strings.Contains(refused.Detail, "its arguments do not match") {
 		t.Fatalf("a refused call = %+v", refused)
+	}
+	over := session.Call(modelask.CallStarted{ID: "5", Name: "node_status", OverBudget: true},
+		&modelask.CallFinished{ID: "5", Name: "node_status", Result: toolResult(t, "the turn's 48 tool calls are spent", true)})
+	if over.Outcome != "not run: the turn's calls are spent" {
+		t.Fatalf("a call over the budget = %+v", over)
 	}
 }
 

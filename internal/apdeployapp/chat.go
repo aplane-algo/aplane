@@ -16,7 +16,7 @@ import (
 
 // chatLimits bound each of the person's turns: one ask of the provider's.
 // Trial runs took up to about 40 calls in a turn.
-var chatLimits = modelask.Limits{Rounds: 30, Calls: 48, CallsPerRound: 4}
+var chatLimits = modelask.Limits{Rounds: 30, Calls: 48}
 
 // DefaultChatSpend is the most a session's model turns may cost, in the
 // payer's units, unless the person says otherwise.
@@ -107,9 +107,9 @@ type Chat struct {
 	consent *modelask.Consent[ChatScope]
 	cap     uint64
 	history []jsonrpc.ChatMessage
-	// notes are the positions in history of the host's notes in the
-	// model's place, which say how a turn ended.
-	notes map[int]bool
+	// log is what the transcript keeps: every turn, those history keeps
+	// nothing of among them, with the host's notes and each turn's cost.
+	log   []loggedMessage
 	spent modelask.Spend
 	// payer is the payer as the provider last reported it.
 	payer *jsonrpc.ProviderPayer
@@ -200,7 +200,9 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 	}
 	status, err := c.provider.Status(ctx)
 	if err != nil && ctx.Err() != nil {
-		return &ChatTurn{Result: &modelask.Result{End: modelask.Interrupted, Err: err}, Dropped: true}, nil
+		turn := &ChatTurn{Result: &modelask.Result{End: modelask.Interrupted, Err: err}, Dropped: true}
+		c.record(text, turn)
+		return turn, nil
 	}
 	if err != nil {
 		return nil, err
@@ -226,12 +228,7 @@ func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Even
 		return nil, err
 	}
 	turn := &ChatTurn{Result: result, Dropped: len(result.History) == len(c.history)}
-	if result.End != modelask.Answered && !turn.Dropped {
-		if c.notes == nil {
-			c.notes = make(map[int]bool)
-		}
-		c.notes[len(result.History)-1] = true
-	}
+	c.record(text, turn)
 	c.history = result.History
 	c.spent = c.spent.Plus(result.Spent)
 	switch {

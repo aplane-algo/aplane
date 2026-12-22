@@ -205,8 +205,8 @@ func TestAskTellsItsObserver(t *testing.T) {
 	if !slices.Equal(events, want) {
 		t.Fatalf("events = %q, want %q", events, want)
 	}
-	if result.Spent != (Spend{Amount: 2400, Unsettled: true}) {
-		t.Fatalf("spent %+v, want 2400 with one unsettled", result.Spent)
+	if result.Spent != (Spend{Amount: 2400, Charged: 2200, Unsettled: true}) || result.Spent.Reserved() != 200 {
+		t.Fatalf("spent %+v, want 2400, 2200 of it charged, with one unsettled", result.Spent)
 	}
 }
 
@@ -238,7 +238,8 @@ func verifiedCharge(settlement, total, reserved, charge string) jsonrpc.Provider
 }
 
 // A turn's charge is its whole debit once settled; until then the most it
-// may come to. A failed turn's counts too. A failure whose billing cannot
+// may come to, with what its receipt charged beside it: the debit its
+// settle takes, or else the operator's charge. A failed turn's counts too. A failure whose billing cannot
 // be counted is still the failure, its turn counted at the per-ask limit;
 // a response's ends the ask.
 func TestAskCountsWhatEachTurnCost(t *testing.T) {
@@ -246,16 +247,19 @@ func TestAskCountsWhatEachTurnCost(t *testing.T) {
 		name      string
 		billing   jsonrpc.ProviderBilling
 		spent     uint64
+		charged   uint64
 		unsettled bool
 	}{
-		{"settled", verifiedCharge("confirmed", "1200", "5000", "1000"), 1200, false},
-		{"confirmed without a debit", verifiedCharge("confirmed", "", "5000", "1000"), 5000, true},
-		{"pending, reserve larger", verifiedCharge("pending", "1200", "5000", "1000"), 5000, true},
-		{"pending, charge larger", verifiedCharge("pending", "", "1000", "3000"), 3000, true},
+		{"settled", verifiedCharge("confirmed", "1200", "5000", "1000"), 1200, 1200, false},
+		{"confirmed without a debit", verifiedCharge("confirmed", "", "5000", "1000"), 5000, 1000, true},
+		{"pending, reserve larger", verifiedCharge("pending", "1200", "5000", "1000"), 5000, 1200, true},
+		{"pending, no debit", verifiedCharge("pending", "", "5000", "1000"), 5000, 1000, true},
+		{"pending, charge larger", verifiedCharge("pending", "", "1000", "3000"), 3000, 3000, true},
+		{"pending, debit larger", verifiedCharge("pending", "6000", "5000", "1000"), 6000, 6000, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := runTestAsk(t, context.Background(), meteredProvider(t, reply(billed(answer("done"), tc.billing))), &recordingTools{})
-			if result.End != Answered || result.Spent != (Spend{Amount: tc.spent, Unsettled: tc.unsettled}) {
+			if result.End != Answered || result.Spent != (Spend{Amount: tc.spent, Charged: tc.charged, Unsettled: tc.unsettled}) {
 				t.Fatalf("result = %+v, want %d spent, unsettled %v", result, tc.spent, tc.unsettled)
 			}
 		})
@@ -341,11 +345,11 @@ func TestPayerFundsText(t *testing.T) {
 
 // Spends add up, and an amount past the largest uint64 stays there.
 func TestSpendAddsUp(t *testing.T) {
-	sum := Spend{Amount: 2, Unsettled: true}.Plus(Spend{Amount: 3, Estimated: true})
-	if sum != (Spend{Amount: 5, Unsettled: true, Estimated: true}) {
+	sum := Spend{Amount: 2, Charged: 1, Unsettled: true}.Plus(Spend{Amount: 3, Charged: 3, Estimated: true})
+	if sum != (Spend{Amount: 5, Charged: 4, Unsettled: true, Estimated: true}) || sum.Reserved() != 1 {
 		t.Fatalf("Plus() = %+v", sum)
 	}
-	if sum := (Spend{Amount: math.MaxUint64 - 1}).Plus(Spend{Amount: 2}); sum.Amount != math.MaxUint64 {
-		t.Fatalf("Plus() past the largest amount = %d", sum.Amount)
+	if sum := (Spend{Amount: math.MaxUint64 - 1, Charged: math.MaxUint64 - 1}).Plus(Spend{Amount: 2, Charged: 2}); sum.Amount != math.MaxUint64 || sum.Charged != math.MaxUint64 {
+		t.Fatalf("Plus() past the largest amount = %+v", sum)
 	}
 }

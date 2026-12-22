@@ -734,7 +734,7 @@ setting.
 | `request.messages` | `system`, `user`, `assistant` and `tool` messages; a `tool` message carries `tool_call_id` |
 | `request.tools` | The functions offered; absent in the round where the model must answer |
 | `result.response` | One choice: an answer (`finish_reason` `stop`, text content) or calls (`finish_reason` `tool_calls`) |
-| `result.billing` | What the turn cost, as far as the provider knows: `reserved`, `operator_charge`, `total_debit` (the whole debit, protocol fee included), `receipt`, `settlement` and `network_fee`; an amount not yet known is omitted |
+| `result.billing` | What the turn cost, as far as the provider knows: `reserved`, `operator_charge`, `total_debit` (the whole debit, protocol fee included: with `settlement` `confirmed`, what was taken; with `pending`, what the payer's settle at the receipt takes once it lands), `receipt`, `settlement` and `network_fee`; an amount not yet known is omitted. A host counts a pending turn at the larger of `reserved` and the charge, since until the settle lands the escrow can still pay the operator's own claim or an arbiter's award up to the reserve, and shows the charge beside it |
 | `result.failure` | In place of `response`: `{kind, code, message, billing}` for an expected failure |
 
 A result carries exactly one of `response` or `failure`. Failure kinds are

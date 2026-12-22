@@ -812,18 +812,21 @@ an operator or to you is shown beside it. Ctrl-C cancels the turn that is
 running. Ctrl-D, `exit` or `/exit` leaves.
 
 With a payer, each of your messages is paid as one ask. The status line
-shows what the turn and the session have cost, and what the payer holds,
-and the session ends once it has cost `--max-spend` (1, in the payer's
-units: 1 USDC for ZeroSignal). A turn that fails before the provider says
-what it cost is counted at the payer's per-ask limit, and the status line
-and `/cost` then say the figure is an estimate. These commands ask no model
-and cost nothing:
+shows what the turn and the session count, and what the payer held when
+the provider last read it, and the session ends once it has counted
+`--max-spend` (1, in the payer's units: 1 USDC for ZeroSignal). A turn
+counts what its provider reserved for it until its settle is seen to land,
+since until then the escrow could still pay up to the reserve; the status
+line and `/cost` say what the turns' receipts actually charged beside it.
+A turn whose reply never arrived is counted at the payer's per-ask limit,
+and the status line and `/cost` then say the figure is an estimate. These
+commands ask no model and cost nothing:
 
 | Command | Does |
 |---|---|
 | `/status [FILE]` | Shows where the deployment of `FILE` (`deployment.yaml`) stands, as `deployment status` prints it |
-| `/cost` | Shows what the session has spent, the payer's limits, and what it holds and has spent today |
-| `/save` | Writes the conversation to a new `chat-TIME.md` in the workspace, mode 0600. Your messages, the model's and each call are in fenced blocks, and the chat's own notes under `## Host` |
+| `/cost` | Shows what the session counts, what was charged and what is still reserved, the payer's limits, and what it holds and has spent today |
+| `/save` | Writes the conversation to a new `chat-TIME.md` in the workspace, mode 0600: every turn, one the model was never given again included, with what each cost. Your messages, the model's and each call are in fenced blocks or code spans, and the chat's own notes under `## Host` |
 | `/help` | Lists the commands |
 
 `/cost` and `/save` still work once the session has ended: the window
@@ -831,9 +834,14 @@ stays open until you leave, and `--plain` offers them once before it does.
 
 When the model calls a tool with arguments that do not fit it, the call
 does not run, and the model is told why and may call it again; the line
-says "arguments refused". When the model never answers a message, the turn
-ends and the conversation keeps nothing of that message: send it again to
-ask again. A message too large to send is not sent, and the chat goes on.
+says "arguments refused". A reply may make any number of calls; once a
+turn's 48 are spent, the rest are answered as not run. A reply cut off at
+the provider's output limit runs none of its calls: the chat says so, the
+model is told to write less at a time, for example by splitting a file
+across calls, and the turn goes on. When the model never answers a
+message, the turn ends and the conversation sent to the model keeps
+nothing of that message, though `/save` does: send it again to ask again.
+A message too large to send is not sent, and the chat goes on.
 
 The conversation is kept in memory only. When it grows too large to send,
 the session ends; start a new chat to go on. What was done is in the

@@ -284,6 +284,12 @@ func readPayer(ctx context.Context, chain payerChain) payerView {
 	return v
 }
 
+// closed reports a payer whose account was read and holds nothing and no
+// escrow opt-in: one zs withdraw all closed, or never funded.
+func (v payerView) closed() bool {
+	return v.AccountErr == nil && v.Account.MicroAlgos == 0 && !v.Account.EscrowOptedIn
+}
+
 // poolTarget is what the payer's pool must hold so the SDK has one ticket
 // slot and never tops it up: one ticket box and the quota term.
 func (t escrowTerms) poolTarget() (uint64, error) {

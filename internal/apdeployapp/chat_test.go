@@ -489,6 +489,66 @@ func TestChatDropsAMessageTheModelNeverAnswered(t *testing.T) {
 	}
 }
 
+// The transcript keeps every turn, a dropped one's message, why it stopped
+// and its cost among them, though the conversation sent to the model keeps
+// nothing of it; and a cut-off reply's note is the host's.
+func TestChatTranscriptKeepsDroppedTurns(t *testing.T) {
+	model := meteredChatModel(t)
+	chat, net := agreedChat(t, model, DefaultChatSpend)
+	cut := "half a"
+	model.then(costs(func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+		return &jsonrpc.CompleteResult{Response: &jsonrpc.ChatResponse{Choices: []jsonrpc.ChatChoice{
+			{FinishReason: "length", Message: modelask.TextMessage("assistant", cut)}}}}, nil
+	}, 1000), costs(says("Planned."), 2000))
+	send(t, chat, "Plan it.")
+	model.then(func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+		return &jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureUnavailable, Message: "no node",
+			Billing: &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Reserved: "300000", OperatorCharge: "0"}}}, nil
+	})
+	if turn := send(t, chat, "Apply it."); !turn.Dropped {
+		t.Fatalf("turn = %+v, want it dropped", turn)
+	}
+	name, err := chat.SaveTranscript(time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(readFile(t, filepath.Join(net.workspace, name)))
+	for _, want := range []string{
+		"## You\n\n```\nPlan it.\n```",
+		"## Host\n\n```\n(From the host, not the person: your last reply was cut off",
+		"Planned.",
+		"## Host\n\n```\nThe turn counts 0.003 USDC.\n```",
+		"## You\n\n```\nApply it.\n```",
+		"## Host\n\n```\nTurn stopped before the model replied, so the conversation sent to the model keeps nothing of it:",
+		"## Host\n\n```\nThe turn counts 0.3 USDC: its receipt charged 0 USDC, and the rest is reserved until its settle is seen to land.\n```",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the transcript lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, cut) {
+		t.Errorf("the transcript keeps the cut-off reply:\n%s", text)
+	}
+	if len(chat.history) != 3 {
+		t.Fatalf("history = %d messages, want the first turn only", len(chat.history))
+	}
+}
+
+// A call's ID and its tool's name are code spans, which no backtick in
+// them can end.
+func TestTranscriptCodeSpans(t *testing.T) {
+	for in, want := range map[string]string{
+		"nodes":  "` nodes `",
+		"a`b":    "`` a`b ``",
+		"``x":    "``` ``x ```",
+		"*bold*": "` *bold* `",
+	} {
+		if got := codeSpan(in); got != want {
+			t.Errorf("codeSpan(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The status line's share of a request grows with the conversation.
 func TestChatSaysHowMuchOfARequestItTakes(t *testing.T) {
 	model := newChatModel(t)
@@ -518,7 +578,7 @@ func TestChatSavesATranscript(t *testing.T) {
 		t.Fatalf("the transcript's mode = %v, %v", info, err)
 	}
 	text := string(readFile(t, path))
-	for _, want := range []string{"## You\n\n```\nWhich nodes?\n```", "of nodes:", "finance-signer", "Two nodes."} {
+	for _, want := range []string{"## You\n\n```\nWhich nodes?\n```", "of ` nodes `:", "finance-signer", "Two nodes."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the transcript lacks %q:\n%s", want, text)
 		}

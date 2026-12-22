@@ -42,14 +42,26 @@ before it was renamed `enroll`.
   call whose arguments do not match the tool's schema now runs nothing and
   is answered with an error giving the reason, counting against the ask's
   calls, so the model can call it again; it used to end the ask. A batch
-  that is too large, repeats an ID, or has arguments that are not one JSON
-  object still ends it.
+  that repeats an ID, or has arguments that are not one JSON object, still
+  ends it.
 
-- **A paid turn that fails without billing counts at the per-ask limit.**
-  When a metered provider's turn fails, or is cancelled, without billing the
-  host can count, `ask` and `apdeploy chat` count it at the payer's per-ask
-  limit and say the figure is an estimate; a failure also says why its
-  billing could not be counted. A turn's answer that the provider wrote
+- **A reply may make any number of tool calls.** The limit of four calls a
+  reply is gone, for `ask` and `apdeploy chat`; each turn keeps its limits
+  on rounds and calls. Calls past what is left of a turn's calls are
+  answered, in order, as not run because the calls are spent.
+
+- **A reply cut off at the output limit no longer ends the turn.** A reply
+  with `finish_reason` `length` runs none of its calls and is not kept; the
+  host tells the model it was cut off and to write less in one reply, and
+  the turn goes on within its rounds. It used to end the ask.
+
+- **A paid turn whose reply never arrived counts at the per-ask limit.**
+  When a metered provider's turn fails in transport, or is cancelled before
+  the provider answers, `ask` and `apdeploy chat` count it at the payer's
+  per-ask limit and say the figure is an estimate, as they do a reply billed
+  in another asset, where a failure also says why its billing could not be
+  counted. A reply that was read and reports no billing cost nothing. A
+  payer's per-ask limit of 0 is refused. A turn's answer that the provider wrote
   before confirming its cancel is now kept, and its billing counts: it used
   to be dropped. A turn the model never replied to leaves nothing in the
   conversation, the message that started it included.
@@ -61,7 +73,28 @@ before it was renamed `enroll`.
   from mainnet at most once a minute, and what today's asks count against
   the daily cap. `ask` shows them when it asks you to allow asks, and
   `apdeploy chat` at consent, in `/cost` and, the balance, in the status
-  line.
+  line. A paid turn has the next status read the balance again.
+
+- **`apdeploy chat` shows what was charged beside what it counts.** A turn
+  not yet seen to settle still counts its reserve against the session's cap,
+  since until its settle lands the escrow can pay up to it; the status line,
+  `/cost` and the saved transcript now say what the receipts charged and
+  what is still reserved. `/save` keeps every turn, those the conversation
+  sent to the model keeps nothing of included, with each turn's cost. A
+  model provider's `total_debit` may now come with a pending settlement:
+  the debit the payer's settle takes once it lands. ZeroSignal reports it
+  when it knows the ticket's fee rates.
+
+- **`zs model` lists the models ZeroSignal nodes serve, and sets one.**
+  With no name it lists each model the nodes serve now, how many serve it,
+  and the context window and output they declare, marking the one set.
+  `zs model <name>` changes the model through the same confirmation as
+  `zs cap`, and asks consent again; it takes only a model a node serves
+  now, unless `--any` is given. Each turn now asks for up to 8192 tokens
+  of output, from 2048.
+
+- **`zs status` says frozen USDC cannot be spent,** and `zs recover` on a
+  payer `zs withdraw all` closed no longer asks for its pool to be funded.
 
 - **apagent is now apdeploy.** The binary and its command are renamed, and
   so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema

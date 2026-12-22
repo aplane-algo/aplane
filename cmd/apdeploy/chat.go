@@ -203,6 +203,8 @@ func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.Call
 		view.Outcome = "no such tool"
 	case started.Refused != nil:
 		view.Outcome = "arguments refused"
+	case started.OverBudget:
+		view.Outcome = "not run: the turn's calls are spent"
 	case finished == nil:
 		return view
 	default:
@@ -337,11 +339,11 @@ func spendText(spend apdeployapp.ChatSpend, turn uint64, payer *jsonrpc.Provider
 	switch {
 	case spend.Estimated:
 		text += " (an estimate: /cost says why)"
-	case spend.Unsettled:
-		text += " (some not yet settled, counted at the most)"
+	case spend.Reserved() > 0:
+		text += fmt.Sprintf(" (%s charged, the rest reserved until settled)", units(spend.Charged))
 	}
 	if spend.Balance != "" {
-		text += " · payer holds " + modelask.AmountText(spend.Balance, payer.Decimals)
+		text += " · payer held " + modelask.AmountText(spend.Balance, payer.Decimals) + " at the last read"
 	}
 	return text
 }
@@ -354,9 +356,10 @@ func costText(spend apdeployapp.ChatSpend, payer *jsonrpc.ProviderPayer) string 
 	units := func(n string) string {
 		return modelask.AmountText(n, payer.Decimals) + " " + termsafe.Line(payer.Asset)
 	}
-	text := fmt.Sprintf("This chat has spent %s of its %s.", units(strconv.FormatUint(spend.Amount, 10)), units(strconv.FormatUint(spend.Cap, 10)))
+	text := fmt.Sprintf("This chat counts %s against its cap of %s.", units(strconv.FormatUint(spend.Amount, 10)), units(strconv.FormatUint(spend.Cap, 10)))
 	if spend.Unsettled {
-		text += " A turn not yet settled is counted at the most it may cost."
+		text += fmt.Sprintf(" Its turns' receipts charged %s; the other %s is still reserved in the escrow for turns whose settle has not been seen to land, and counts until it is, since until then the escrow may still pay up to the reserve.",
+			units(strconv.FormatUint(spend.Charged, 10)), units(strconv.FormatUint(spend.Reserved(), 10)))
 	}
 	if spend.Estimated {
 		text += " A turn that failed before the provider said what it cost is counted at the payer's per-ask limit, so this is an estimate."

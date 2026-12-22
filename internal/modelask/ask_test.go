@@ -102,7 +102,7 @@ func (r *recordingTools) Call(_ context.Context, name string, args map[string]an
 }
 
 // testLimits and testSystem are a host's limits and prompt.
-var testLimits = Limits{Rounds: 20, Calls: 32, CallsPerRound: 4}
+var testLimits = Limits{Rounds: 20, Calls: 32}
 
 const testSystem = "You are the assistant inside a test host."
 
@@ -290,7 +290,6 @@ func TestAskRefusesAnInvalidBatchBeforeAnyCall(t *testing.T) {
 		calls []jsonrpc.ChatToolCall
 		want  string
 	}{
-		{"five calls", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "mcp_manual", `{}`), toolCallOf("3", "mcp_manual", `{}`), toolCallOf("4", "mcp_manual", `{}`), toolCallOf("5", "mcp_manual", `{}`)}, "a reply may make 4"},
 		{"duplicate ID", []jsonrpc.ChatToolCall{valid, toolCallOf("ok", "mcp_manual", `{}`)}, `"ok" is used twice`},
 		{"unknown tool with a duplicate ID", []jsonrpc.ChatToolCall{valid, toolCallOf("ok", "rm", `{}`)}, `"ok" is used twice`},
 		{"unknown tool with array arguments", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "rm", `[]`)}, "not a JSON object"},
@@ -375,7 +374,7 @@ func TestAskRefusesAMalformedReply(t *testing.T) {
 		{"no choices", &jsonrpc.CompleteResult{Response: &jsonrpc.ChatResponse{}}, "0 choices"},
 		{"two choices", &jsonrpc.CompleteResult{Response: &jsonrpc.ChatResponse{Choices: []jsonrpc.ChatChoice{answer("a").Response.Choices[0], answer("b").Response.Choices[0]}}}, "2 choices"},
 		{"user role", choice("stop", jsonrpc.ChatMessage{Role: "user", Content: &text}), `role is "user"`},
-		{"cut short", choice("length", jsonrpc.ChatMessage{Role: "assistant", Content: &text}), `stopped with "length"`},
+		{"content filtered", choice("content_filter", jsonrpc.ChatMessage{Role: "assistant", Content: &text}), `stopped with "content_filter"`},
 		{"empty answer", choice("stop", jsonrpc.ChatMessage{Role: "assistant", Content: &empty}), "answer is empty"},
 		{"no content", choice("stop", jsonrpc.ChatMessage{Role: "assistant"}), "answer is empty"},
 		{"calls that stopped", choice("stop", jsonrpc.ChatMessage{Role: "assistant", ToolCalls: []jsonrpc.ChatToolCall{toolCallOf("1", "mcp_manual", `{}`)}}), `calls tools but stopped with "stop"`},
@@ -394,9 +393,9 @@ func TestAskRefusesAMalformedReply(t *testing.T) {
 // offers no tools, so the model must answer.
 func TestAskSpendsItsCallBudgetThenAsksForTheAnswer(t *testing.T) {
 	var replies []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
-	for round := 0; round < testLimits.Calls/testLimits.CallsPerRound; round++ {
+	for round := 0; round < testLimits.Calls/4; round++ {
 		var calls []jsonrpc.ChatToolCall
-		for i := 0; i < testLimits.CallsPerRound; i++ {
+		for i := 0; i < 4; i++ {
 			calls = append(calls, toolCallOf(fmt.Sprintf("c%d-%d", round, i), "mcp_manual", `{}`))
 		}
 		replies = append(replies, reply(callTools(calls...)))
@@ -416,8 +415,9 @@ func TestAskSpendsItsCallBudgetThenAsksForTheAnswer(t *testing.T) {
 		}
 	}
 
-	// A batch larger than what is left is refused whole: seven rounds of
-	// four and one of three leave one call for a batch of four.
+	// A batch larger than what is left runs what fits, in order, and
+	// answers the rest as over the budget: seven rounds of four and one of
+	// three leave one call for a batch of four.
 	batch := func(round, n int) func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
 		var calls []jsonrpc.ChatToolCall
 		for i := 0; i < n; i++ {
@@ -429,11 +429,105 @@ func TestAskSpendsItsCallBudgetThenAsksForTheAnswer(t *testing.T) {
 	for round := 1; round <= 7; round++ {
 		replies = append(replies, batch(round, 4))
 	}
-	replies = append(replies, batch(8, 3), batch(9, 4))
+	replies = append(replies, batch(8, 3), batch(9, 4), reply(answer("done")))
 	tools := &recordingTools{}
-	result = runTestAsk(t, context.Background(), provide(t, replies...), tools)
-	if result.End != InvalidReply || !strings.Contains(result.Err.Error(), "the ask has 1 left") || result.Calls != 31 || len(tools.calls) != 31 {
-		t.Fatalf("result = %+v, want the batch of 4 refused with 1 call left", result)
+	var overBudget []string
+	ask := testAsk(provide(t, replies...), &jsonrpc.ProviderStatus{Model: "test-model", SettingsRevision: "7"}, tools)
+	ask.Observe = func(event Event) {
+		if e, ok := event.(CallStarted); ok && e.OverBudget {
+			overBudget = append(overBudget, e.ID)
+		}
+	}
+	result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
+	if err != nil || result.End != Answered || result.Calls != 32 || len(tools.calls) != 32 {
+		t.Fatalf("result = %+v, %v, %d calls run, want an answer after 32", result, err, len(tools.calls))
+	}
+	if !slices.Equal(overBudget, []string{"r9-1", "r9-2", "r9-3"}) {
+		t.Fatalf("over the budget: %q, want the last three of the batch", overBudget)
+	}
+	for _, message := range result.History {
+		if message.Role == "tool" && slices.Contains(overBudget, message.ToolCallID) &&
+			!strings.Contains(*message.Content, "the turn's 32 tool calls are spent") {
+			t.Fatalf("%s was answered %q", message.ToolCallID, *message.Content)
+		}
+	}
+}
+
+// A reply may make any number of calls: one of 40 runs 32 and answers the
+// other eight as over the budget, and the model then answers.
+func TestAskRunsALargeBatchUpToItsBudget(t *testing.T) {
+	var calls []jsonrpc.ChatToolCall
+	for i := range 40 {
+		calls = append(calls, toolCallOf(fmt.Sprintf("c%d", i), "mcp_manual", `{}`))
+	}
+	tools := &recordingTools{}
+	provider := provide(t, reply(callTools(calls...)), reply(answer("done")))
+	result := runTestAsk(t, context.Background(), provider, tools)
+	if result.End != Answered || result.Calls != 32 || len(tools.calls) != 32 || len(provider.requests) != 2 {
+		t.Fatalf("result = %+v, %d run, want 32 of 40 run, then the answer", result, len(tools.calls))
+	}
+	if provider.requests[1].Request.Tools != nil {
+		t.Fatal("the round after the budget was spent offered tools")
+	}
+	answered := 0
+	for _, message := range result.History {
+		if message.Role == "tool" {
+			answered++
+		}
+	}
+	if answered != 40 {
+		t.Fatalf("%d calls answered, want all 40", answered)
+	}
+}
+
+// A reply cut off at the output limit, with calls or without, runs
+// nothing and is not kept: the host tells the model it was cut off, and
+// the turn goes on within its rounds.
+func TestAskGoesOnAfterAReplyCutOff(t *testing.T) {
+	partial := "Here is the first half of"
+	for name, cutOff := range map[string]*jsonrpc.CompleteResult{
+		"text":  choice("length", jsonrpc.ChatMessage{Role: "assistant", Content: &partial}),
+		"calls": choice("length", jsonrpc.ChatMessage{Role: "assistant", ToolCalls: []jsonrpc.ChatToolCall{toolCallOf("big", "jssave", `{"name":"a.js","content":"x"}`)}}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tools := &recordingTools{}
+			provider := provide(t, reply(cutOff), reply(answer("done")))
+			var events []CutOff
+			ask := testAsk(provider, &provider.status, tools)
+			ask.Observe = func(event Event) {
+				if e, ok := event.(CutOff); ok {
+					events = append(events, e)
+				}
+			}
+			result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
+			if err != nil || result.End != Answered || result.Answer != "done" || len(tools.calls) != 0 || result.Calls != 0 {
+				t.Fatalf("Run() = %+v, %v, calls %q, want the answer after the cut-off reply, nothing run", result, err, tools.calls)
+			}
+			wantCalls := len(cutOff.Response.Choices[0].Message.ToolCalls)
+			if len(events) != 1 || events[0] != (CutOff{Round: 1, Calls: wantCalls}) {
+				t.Fatalf("events = %+v", events)
+			}
+			second := provider.requests[1].Request.Messages
+			last := second[len(second)-1]
+			if len(second) != 3 || last.Role != "user" || !strings.Contains(*last.Content, "cut off at the model provider's output limit") {
+				t.Fatalf("round 2 was sent %+v, want the question and the host's note only", second)
+			}
+			if len(result.History) != 3 || !slices.Equal(result.Notes, []int{1}) {
+				t.Fatalf("history = %+v, notes %v, want the question, the note and the answer", result.History, result.Notes)
+			}
+		})
+	}
+	// A cut-off reply uses its round: in the last, the ask ends unanswered.
+	var replies []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
+	for range testLimits.Rounds {
+		replies = append(replies, reply(choice("length", jsonrpc.ChatMessage{Role: "assistant", Content: &partial})))
+	}
+	result := runTestAsk(t, context.Background(), provide(t, replies...), &recordingTools{})
+	if result.End != InvalidReply || !strings.Contains(result.Err.Error(), "no answer in 20 rounds") {
+		t.Fatalf("result = %+v, want no answer within the rounds", result)
+	}
+	if last := result.History[len(result.History)-1]; last.Role != "assistant" || !slices.Contains(result.Notes, len(result.History)-1) {
+		t.Fatalf("history ends %+v, notes %v, want the host's closing note", last, result.Notes)
 	}
 }
 
@@ -550,6 +644,8 @@ func TestAskCountsAFailedPaidTurn(t *testing.T) {
 		{"cancelled after an answer it billed in another asset", cancelledWithReply{billed(answer("x"), jsonrpc.ProviderBilling{Asset: "ALGO", Reserved: "1"})},
 			Spend{Amount: 500000, Unsettled: true, Estimated: true}},
 		{"cancelled before an answer", cancelledWithReply{}, Spend{Amount: 500000, Unsettled: true, Estimated: true}},
+		// A reply that was read and reports no billing cost nothing.
+		{"cancelled after an answer with no billing", cancelledWithReply{answer("x")}, Spend{}},
 		{"cancelled", context.Canceled, Spend{Amount: 500000, Unsettled: true, Estimated: true}},
 		{"in transport", errors.New("plugin exited"), Spend{Amount: 500000, Unsettled: true, Estimated: true}},
 	} {
@@ -563,7 +659,11 @@ func TestAskCountsAFailedPaidTurn(t *testing.T) {
 				}
 			}
 			result, err := ask.Run(context.Background(), []jsonrpc.ChatMessage{TextMessage("user", "q")})
-			if err != nil || result.Spent != tc.spent || len(charged) != 1 || charged[0].Estimated != tc.spent.Estimated {
+			wantCharges := 1
+			if tc.spent == (Spend{}) {
+				wantCharges = 0
+			}
+			if err != nil || result.Spent != tc.spent || len(charged) != wantCharges || wantCharges == 1 && charged[0].Estimated != tc.spent.Estimated {
 				t.Fatalf("Run() = %+v, %v, charged %+v, want %+v spent", result, err, charged, tc.spent)
 			}
 			unmetered := provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) { return nil, tc.err })
@@ -806,18 +906,20 @@ func TestProviderStatusIsChecked(t *testing.T) {
 		t.Fatalf("CheckProviderStatus(valid) = %v", err)
 	}
 	for name, change := range map[string]func(*jsonrpc.ProviderStatus){
-		"model":    func(s *jsonrpc.ProviderStatus) { s.Model = "" },
-		"revision": func(s *jsonrpc.ProviderStatus) { s.SettingsRevision = "" },
-		"network":  func(s *jsonrpc.ProviderStatus) { s.Payer.Network = "" },
-		"address":  func(s *jsonrpc.ProviderStatus) { s.Payer.Address = "alice" },
-		"asset":    func(s *jsonrpc.ProviderStatus) { s.Payer.Asset = "" },
-		"decimals": func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
-		"per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
-		"daily":    func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
-		"status":   func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
-		"recover":  func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
-		"balance":  func(s *jsonrpc.ProviderStatus) { s.Payer.Balance = "1.5" },
-		"spend":    func(s *jsonrpc.ProviderStatus) { s.Payer.SpentToday = "-1" },
+		"model":         func(s *jsonrpc.ProviderStatus) { s.Model = "" },
+		"revision":      func(s *jsonrpc.ProviderStatus) { s.SettingsRevision = "" },
+		"network":       func(s *jsonrpc.ProviderStatus) { s.Payer.Network = "" },
+		"address":       func(s *jsonrpc.ProviderStatus) { s.Payer.Address = "alice" },
+		"asset":         func(s *jsonrpc.ProviderStatus) { s.Payer.Asset = "" },
+		"decimals":      func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
+		"per ask":       func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
+		"daily":         func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
+		"status":        func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
+		"recover":       func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
+		"balance":       func(s *jsonrpc.ProviderStatus) { s.Payer.Balance = "1.5" },
+		"zero per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0" },
+		"zeros per ask": func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "000" },
+		"spend":         func(s *jsonrpc.ProviderStatus) { s.Payer.SpentToday = "-1" },
 	} {
 		status := valid
 		payer := *valid.Payer

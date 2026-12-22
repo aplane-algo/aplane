@@ -59,10 +59,9 @@ type Limits struct {
 	// Rounds is the most model turns; the last offers no tools.
 	Rounds int
 	// Calls is the most tool calls; once they are spent, the next round
-	// offers no tools.
+	// offers no tools. A reply may make any number of calls: those past
+	// the budget are answered, unrun, as over it.
 	Calls int
-	// CallsPerRound is the most calls one reply may make.
-	CallsPerRound int
 	// Spend, when set, is the most the ask's model turns may cost, in base
 	// units of the payer's asset: once they have, no further round is
 	// asked for. The provider's own caps apply whether or not it is set.
@@ -142,6 +141,10 @@ type Result struct {
 	Calls int
 	// Spent is what the ask's model turns cost.
 	Spent Spend
+	// Notes are the positions in History of the host's own messages to the
+	// model: a note that a reply was cut off, and the note that closes a
+	// turn that ended before its answer.
+	Notes []int
 	// BillingErr is why the billing of the turn that ended the ask could
 	// not be counted, for ProviderFailed: the turn is counted as
 	// Estimated.
@@ -171,7 +174,7 @@ func (a Ask) Run(ctx context.Context, history []jsonrpc.ChatMessage) (*Result, e
 	}
 	result := &Result{ID: newAskID()}
 	messages := a.run(ctx, result, offered, schemas, a.messages(history))
-	result.History = closeTurn(result.End, messages[1:])
+	result.History = result.closeTurn(messages[1:], len(history))
 	return result, nil
 }
 
@@ -190,15 +193,15 @@ func (a Ask) RequestSize(history []jsonrpc.ChatMessage) int {
 		Request: jsonrpc.ChatRequest{Messages: a.messages(history), Tools: a.Tools.Tools()}})
 }
 
-// closeTurn is history, which an ask that ended so left, made one that can
-// be sent again: see Result.History.
-func closeTurn(end End, history []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
+// closeTurn is history, which the ask over the first given messages of it
+// left, made one that can be sent again: see Result.History.
+func (r *Result) closeTurn(history []jsonrpc.ChatMessage, given int) []jsonrpc.ChatMessage {
 	history = slices.Clip(history)
-	if end == Answered {
+	if r.End == Answered {
 		return history
 	}
-	if n := len(history); n > 0 && history[n-1].Role == "user" {
-		return history[:n-1]
+	if len(history) == given && given > 0 {
+		return history[:given-1]
 	}
 	answered := make(map[string]bool)
 	for i := len(history) - 1; i >= 0 && history[i].Role != "user"; i-- {
@@ -213,8 +216,14 @@ func closeTurn(end End, history []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
 		}
 		break
 	}
-	return append(history, TextMessage("assistant", "(The host ended this turn before your answer: "+end.note()+".)"))
+	r.Notes = append(r.Notes, len(history))
+	return append(history, TextMessage("assistant", "(The host ended this turn before your answer: "+r.End.note()+".)"))
 }
+
+// cutOffNote is the host's word to a model whose reply stopped at the
+// output limit. It is the person's role's, as the host's instructions are:
+// the cut-off reply is not kept, so the conversation goes on from here.
+const cutOffNote = "(From the host, not the person: your last reply was cut off at the model provider's output limit, so nothing in it ran and it was not kept. Write less in one reply: for example, split a long file across several calls.)"
 
 // conversationCallIDs are the IDs of the calls history's replies made: a
 // call's ID names its result across the whole conversation.
@@ -253,9 +262,16 @@ func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool
 			return messages
 		}
 		a.observe(RoundStarted{Round: round})
-		message, ok := a.turn(ctx, result, params, withTools)
+		message, cutOff, ok := a.turn(ctx, result, params, withTools)
 		if !ok {
 			return messages
+		}
+		if cutOff {
+			a.observe(CutOff{Round: round, Calls: len(message.ToolCalls)})
+			// messages[0] is the host's prompt, which History leaves out.
+			result.Notes = append(result.Notes, len(messages)-1)
+			messages = append(messages, TextMessage("user", cutOffNote))
+			continue
 		}
 		messages = append(messages, message)
 		if message.Content != nil && strings.TrimSpace(*message.Content) != "" {
@@ -266,7 +282,7 @@ func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool
 			result.Answer = *message.Content
 			return messages
 		}
-		calls, err := validateToolCalls(message.ToolCalls, schemas, callIDs, limits.CallsPerRound, limits.Calls-result.Calls)
+		calls, err := validateToolCalls(message.ToolCalls, schemas, callIDs, limits.Calls-result.Calls)
 		if err != nil {
 			result.end(InvalidReply, err)
 			return messages[:len(messages)-1]
@@ -282,9 +298,9 @@ func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool
 	return messages
 }
 
-// turn sends one round and returns the model's reply, accepted, or ends
-// the ask.
-func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompleteParams, withTools bool) (jsonrpc.ChatMessage, bool) {
+// turn sends one round and returns the model's reply, accepted, and
+// whether it was cut off at the output limit, or ends the ask.
+func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompleteParams, withTools bool) (jsonrpc.ChatMessage, bool, bool) {
 	reply, err := a.Provider.Complete(ctx, params)
 	if err != nil {
 		var cancelled cancelledReply
@@ -292,18 +308,19 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 		if errors.As(err, &cancelled) {
 			late = cancelled.CancelledReply()
 		}
-		// A turn that fails in transport may still have been charged.
-		_ = a.chargeTurn(result, params.Round, late, true)
+		// A turn that fails in transport may still have been charged; a
+		// late answer says what it cost.
+		_ = a.chargeTurn(result, params.Round, late, late == nil)
 		// err says whether the provider confirmed the turn's cancel.
 		if ctx.Err() != nil {
 			result.end(Interrupted, err)
 		} else {
 			result.end(ProviderError, err)
 		}
-		return jsonrpc.ChatMessage{}, false
+		return jsonrpc.ChatMessage{}, false, false
 	}
 	billingErr := a.chargeTurn(result, params.Round, reply, false)
-	message, err := acceptReply(reply, withTools)
+	message, cutOff, err := acceptReply(reply, withTools)
 	if err != nil {
 		var failure *providerFailureError
 		if errors.As(err, &failure) {
@@ -312,30 +329,30 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 		} else {
 			result.end(InvalidReply, err)
 		}
-		return jsonrpc.ChatMessage{}, false
+		return jsonrpc.ChatMessage{}, false, false
 	}
 	if billingErr != nil {
 		result.end(InvalidReply, billingErr)
-		return jsonrpc.ChatMessage{}, false
+		return jsonrpc.ChatMessage{}, false, false
 	}
 	// No tool runs, and no answer counts, from a paid turn whose receipt
 	// the provider did not verify.
 	if a.Status.Payer != nil {
 		if err := checkPaidTurn(reply.Billing, a.Status.Payer); err != nil {
 			result.end(InvalidReply, err)
-			return jsonrpc.ChatMessage{}, false
+			return jsonrpc.ChatMessage{}, false, false
 		}
 	}
-	return message, true
+	return message, cutOff, true
 }
 
 // chargeTurn counts what a paid turn cost, whatever its reply, a failure's
 // included, and returns why its billing could not be counted. A turn whose
-// reply reports no usable billing is counted at the payer's per-ask limit,
-// the most a turn may cost, when it may have cost anything: it failed in
-// transport, or its billing was not in the payer's asset. A reply that is
-// read and reports no billing says the turn cost nothing.
-func (a Ask) chargeTurn(result *Result, round int, reply *jsonrpc.CompleteResult, failed bool) error {
+// cost is not known is counted at the payer's per-ask limit, the most a
+// turn may cost: one whose reply was never read (unread), and one whose
+// billing was not in the payer's asset. A reply that is read and reports
+// no billing says the turn cost nothing.
+func (a Ask) chargeTurn(result *Result, round int, reply *jsonrpc.CompleteResult, unread bool) error {
 	payer := a.Status.Payer
 	if payer == nil {
 		return nil
@@ -352,7 +369,7 @@ func (a Ask) chargeTurn(result *Result, round int, reply *jsonrpc.CompleteResult
 	case err != nil:
 		err = fmt.Errorf("the provider's billing: %w", err)
 		charge = estimate(payer)
-	case billing == nil && failed:
+	case billing == nil && unread:
 		charge = estimate(payer)
 	case billing == nil:
 		return nil
@@ -372,8 +389,10 @@ func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []
 		}
 		var content string
 		var stop error
-		a.observe(CallStarted{ID: call.id, Name: call.name, Args: call.args, Unknown: call.unknown, Refused: call.refused})
+		a.observe(CallStarted{ID: call.id, Name: call.name, Args: call.args, Unknown: call.unknown, Refused: call.refused, OverBudget: call.overBudget})
 		switch {
+		case call.overBudget:
+			content = toolError(fmt.Sprintf("This call was not run: the turn's %d tool calls are spent. Answer with what you have.", a.Limits.Calls))
 		case call.unknown:
 			content = unknownToolResult(call.name, schemas)
 		case call.refused != nil:
@@ -381,7 +400,9 @@ func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []
 		default:
 			content, stop = a.Tools.Call(ctx, call.name, call.args)
 		}
-		result.Calls++
+		if !call.overBudget {
+			result.Calls++
+		}
 		next := jsonrpc.CompleteParams{AskID: result.ID, Round: round + 1, SettingsRevision: a.Status.SettingsRevision,
 			Request: jsonrpc.ChatRequest{Messages: messages, Tools: offered}}
 		message, fits := fitToolResult(next, a.Tools, call, content)
@@ -411,7 +432,7 @@ func (r *Result) end(end End, err error) {
 }
 
 func (r *Result) charge(c Charge) {
-	r.Spent = r.Spent.Plus(Spend{Amount: c.Amount, Unsettled: c.Amount > 0 && !c.Settled, Estimated: c.Estimated})
+	r.Spent = r.Spent.Plus(Spend{Amount: c.Amount, Charged: c.Charged, Unsettled: c.Amount > 0 && !c.Settled, Estimated: c.Estimated})
 }
 
 func (a Ask) observe(event Event) {
@@ -475,40 +496,48 @@ func (e *providerFailureError) Error() string {
 // acceptReply is the assistant message of a provider's reply: one choice
 // that either answers in text or calls tools, and calls them only when
 // tools were offered.
-func acceptReply(reply *jsonrpc.CompleteResult, toolsOffered bool) (jsonrpc.ChatMessage, error) {
+func acceptReply(reply *jsonrpc.CompleteResult, toolsOffered bool) (jsonrpc.ChatMessage, bool, error) {
 	switch {
 	case reply.Failure != nil && reply.Response != nil:
-		return jsonrpc.ChatMessage{}, errors.New("the provider returned both a response and a failure")
+		return jsonrpc.ChatMessage{}, false, errors.New("the provider returned both a response and a failure")
 	case reply.Failure != nil:
-		return jsonrpc.ChatMessage{}, &providerFailureError{failure: reply.Failure}
+		return jsonrpc.ChatMessage{}, false, &providerFailureError{failure: reply.Failure}
 	case reply.Response == nil:
-		return jsonrpc.ChatMessage{}, errors.New("the provider returned neither a response nor a failure")
+		return jsonrpc.ChatMessage{}, false, errors.New("the provider returned neither a response nor a failure")
 	}
 	if len(reply.Response.Choices) != 1 {
-		return jsonrpc.ChatMessage{}, fmt.Errorf("the reply has %d choices, not one", len(reply.Response.Choices))
+		return jsonrpc.ChatMessage{}, false, fmt.Errorf("the reply has %d choices, not one", len(reply.Response.Choices))
 	}
 	choice := reply.Response.Choices[0]
 	message := choice.Message
 	if message.Role != "assistant" {
-		return jsonrpc.ChatMessage{}, fmt.Errorf("the reply's role is %q, not assistant", message.Role)
+		return jsonrpc.ChatMessage{}, false, fmt.Errorf("the reply's role is %q, not assistant", message.Role)
+	}
+	// A reply cut off at the output limit, calls or not, is incomplete:
+	// nothing in it is acted on, and the model is asked again.
+	if choice.FinishReason == finishLength {
+		return message, true, nil
 	}
 	if len(message.ToolCalls) == 0 {
 		if choice.FinishReason != "stop" {
-			return jsonrpc.ChatMessage{}, fmt.Errorf("the model stopped with %q before finishing its answer", choice.FinishReason)
+			return jsonrpc.ChatMessage{}, false, fmt.Errorf("the model stopped with %q before finishing its answer", choice.FinishReason)
 		}
 		if message.Content == nil || strings.TrimSpace(*message.Content) == "" {
-			return jsonrpc.ChatMessage{}, errors.New("the model's answer is empty")
+			return jsonrpc.ChatMessage{}, false, errors.New("the model's answer is empty")
 		}
-		return message, nil
+		return message, false, nil
 	}
 	if choice.FinishReason != "tool_calls" {
-		return jsonrpc.ChatMessage{}, fmt.Errorf("the reply calls tools but stopped with %q", choice.FinishReason)
+		return jsonrpc.ChatMessage{}, false, fmt.Errorf("the reply calls tools but stopped with %q", choice.FinishReason)
 	}
 	if !toolsOffered {
-		return jsonrpc.ChatMessage{}, errors.New("the model called tools in the round reserved for its answer")
+		return jsonrpc.ChatMessage{}, false, errors.New("the model called tools in the round reserved for its answer")
 	}
-	return message, nil
+	return message, false, nil
 }
+
+// finishLength is the finish reason of a reply cut off at the output limit.
+const finishLength = "length"
 
 // toolCall is a validated call of one tool.
 type toolCall struct {
@@ -519,6 +548,9 @@ type toolCall struct {
 	// whose arguments its tool's schema refuses: neither runs anything.
 	unknown bool
 	refused error
+	// overBudget is a call past what is left of the ask's calls, in the
+	// reply's order: it runs nothing and counts against nothing.
+	overBudget bool
 }
 
 // validateToolCalls checks a reply's whole batch before any call runs:
@@ -528,13 +560,7 @@ type toolCall struct {
 // invalid batch: it is answered with an error the model can act on, since
 // a name or an argument is the slip a model most often makes, and running
 // nothing is safe.
-func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSchema, seenIDs map[string]bool, perRound, remaining int) ([]toolCall, error) {
-	if len(calls) > perRound {
-		return nil, fmt.Errorf("the reply makes %d tool calls; a reply may make %d", len(calls), perRound)
-	}
-	if len(calls) > remaining {
-		return nil, fmt.Errorf("the reply makes %d tool calls; the ask has %d left", len(calls), remaining)
-	}
+func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSchema, seenIDs map[string]bool, remaining int) ([]toolCall, error) {
 	batch := make(map[string]bool, len(calls))
 	validated := make([]toolCall, len(calls))
 	for i, call := range calls {
@@ -552,7 +578,7 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSch
 		if err != nil {
 			return nil, fmt.Errorf("tool call %q to %s: %w", call.ID, call.Function.Name, err)
 		}
-		validated[i] = toolCall{id: call.ID, name: call.Function.Name, args: args}
+		validated[i] = toolCall{id: call.ID, name: call.Function.Name, args: args, overBudget: i >= remaining}
 		schema, ok := schemas[call.Function.Name]
 		if !ok {
 			validated[i].unknown = true
@@ -586,7 +612,6 @@ func toolMessage(id, content string) jsonrpc.ChatMessage {
 	return jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: id}
 }
 
-// objectArguments decodes a call's arguments, which must be a JSON object.
 // objectArguments are a call's arguments, a JSON object and nothing after
 // it, its numbers kept as written for the schema to check.
 func objectArguments(arguments string) (map[string]any, error) {

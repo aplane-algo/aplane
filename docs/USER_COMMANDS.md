@@ -2229,7 +2229,10 @@ transactions in its output, and after a script the ask lists the
 transactions it submitted with their state; check any not `confirmed` on
 the network before trying again.
 
-Limits: 20 model turns, 32 tool calls, and 4 calls per turn. Each `js` call
+Limits: 20 model turns and 32 tool calls; a turn may make any number of
+calls, and those past the 32 are answered as not run. A reply cut off at
+the provider's output limit runs nothing, and the model is asked to write
+less at a time. Each `js` call
 has 30 seconds of script time; waiting for the signer, the network, a plugin
 or you does not count, and a script that runs out is stopped. `jssave` from an
 ask takes only a single filename in `scripts/` and never writes through a

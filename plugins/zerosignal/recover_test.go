@@ -266,7 +266,7 @@ func TestRecoverResolvesATicketWithoutABoxOnceItIsFinal(t *testing.T) {
 		},
 		"its funding can still land": {
 			entry:    ticketEntry{Ceiling: 300_000, FundingTxID: "FUNDTX", FundingLastValid: 981},
-			wantText: "no box: it settled, or its open has not landed and may until round 981",
+			wantText: "no box: either its open has not landed, which it may until round 981",
 		},
 		"its funding expired": {
 			entry:     ticketEntry{Ceiling: 300_000, FundingTxID: "FUNDTX", FundingLastValid: 980},

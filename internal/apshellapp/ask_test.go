@@ -180,7 +180,7 @@ func TestAskConsentCoversItsScopeOnly(t *testing.T) {
 
 // apshell's ask keeps the limits it had before the loop moved to modelask.
 func TestAskLimitsAreApshells(t *testing.T) {
-	if askLimits != (modelask.Limits{Rounds: 20, Calls: 32, CallsPerRound: 4}) {
+	if askLimits != (modelask.Limits{Rounds: 20, Calls: 32}) {
 		t.Fatalf("askLimits = %+v, want 20 rounds, 32 calls, 4 a round and no spend limit", askLimits)
 	}
 }

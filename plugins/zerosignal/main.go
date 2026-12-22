@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -70,8 +71,10 @@ type server struct {
 	// before its first paid admission.
 	slotsChecked bool
 	// balance is the payer's balance as providerStatus last read it, on the
-	// serving goroutine.
-	balance readBalance
+	// serving goroutine; balanceStale says a paid turn ended since, so the
+	// next status reads it again.
+	balance      readBalance
+	balanceStale atomic.Bool
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
 	// ops are the settings changes waiting for their confirmation, read and
@@ -290,15 +293,26 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 		defer s.turns.Done()
 		result := s.runTurn(ctx, params)
 		cancel()
-		// The turn ends before its answer goes out, so the host's next
-		// round never finds it still running.
-		s.mu.Lock()
-		s.running = nil
-		s.mu.Unlock()
-		_ = s.write(&response{JSONRPC: jsonrpcVersion, ID: id, Result: result})
-		close(turn.done)
+		s.answerTurn(id, turn, result)
 	}()
 	return completeResult{}, true
+}
+
+// answerTurn writes a finished turn's answer and ends the turn. The answer
+// goes out, and the turn ends, under the lock a cancel and the next round
+// take: a cancel finds the turn running until its answer is written, so it
+// never answers already_finished ahead of it, and the host's next round
+// never finds it still running. A paid turn has the next status read the
+// payer's balance again.
+func (s *server) answerTurn(id json.RawMessage, turn *runningTurn, result completeResult) {
+	if paid(result) {
+		s.balanceStale.Store(true)
+	}
+	s.mu.Lock()
+	_ = s.write(&response{JSONRPC: jsonrpcVersion, ID: id, Result: result})
+	s.running = nil
+	s.mu.Unlock()
+	close(turn.done)
 }
 
 // runTurn checks admission, opens the provider on the first turn, then
@@ -307,20 +321,30 @@ func (s *server) runTurn(ctx context.Context, params completeParams) completeRes
 	if failure := s.checkAdmission(ctx); failure != nil {
 		return completeResult{Failure: failure}
 	}
+	p, err := s.openedProvider(ctx)
+	if err != nil {
+		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client", Message: err.Error()}}
+	}
+	return p.turn(ctx, params)
+}
+
+// openedProvider is the provider, opened by the first caller that needs
+// it: the running turn, or a command while no turn runs.
+func (s *server) openedProvider(ctx context.Context) (*provider, error) {
 	s.mu.Lock()
 	p := s.provider
 	s.mu.Unlock()
-	if p == nil {
-		var err error
-		if p, err = s.openProvider(ctx, s.state); err != nil {
-			return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client",
-				Message: "could not reach ZeroSignal: " + err.Error()}}
-		}
-		s.mu.Lock()
-		s.provider = p
-		s.mu.Unlock()
+	if p != nil {
+		return p, nil
 	}
-	return p.turn(ctx, params)
+	p, err := s.openProvider(ctx, s.state)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach ZeroSignal: %w", err)
+	}
+	s.mu.Lock()
+	s.provider = p
+	s.mu.Unlock()
+	return p, nil
 }
 
 // cancelRunning cancels the running turn, the one params names or, for

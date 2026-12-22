@@ -28,7 +28,10 @@ it is settled, against two limits: per ask (0.50 USDC to start) and per UTC
 day (5 USDC). `zs status` shows what today's asks count against the daily cap.
 `apdeploy chat`, and `ask` when it asks you to allow asks, show that figure
 too, with the payer's USDC as the plugin last read it from mainnet, at most
-once a minute.
+once a minute and again after each paid turn; frozen USDC counts as 0.
+A ticket counts at its ceiling until its settle is seen to land, as the
+escrow can pay up to it until then, so `apdeploy chat` shows what the
+receipts charged beside what it counts.
 
 What the model sees goes to a ZeroSignal node: your question, the tool
 descriptions, and every tool result the model asks for, such as balances
@@ -106,23 +109,33 @@ payer and its limits, and asks you to allow it. apshell can be on any
 network for an ask: the tools act on that network, and the payer always
 pays on mainnet.
 
-Change the limits or the TEE requirement with:
+Change the limits, the TEE requirement or the model with:
 
 ```
 zs cap 0.25 2
 zs tee on
+zs model qwen3-coder
 ```
 
 Each asks you to confirm the change, and asks need your consent again
 after it. With the TEE requirement on, only nodes that prove they run in a
 TEE serve you; `zs tee off` turns it off again.
 
+`zs model` alone lists the models ZeroSignal's nodes serve now: for each,
+how many nodes serve it and, when they say, its context window and the
+most output it gives, with the model in use marked. `zs model <name>` takes
+only a model a node serves now; add `--any` to choose one that is offline
+for the moment, and asks fail until a node serves it. Each turn asks the
+model for at most 8192 tokens of output; a reply cut off there is not used,
+and the model is asked to write less at a time.
+
 ## Chat with apdeploy
 
 `apdeploy chat` uses the same plugin, from the same client data directory:
 the same `plugins.yaml`, payer and limits, so there is one payer to fund.
-Funding, recovering and withdrawing stay in apshell, and so do `zs cap`
-and `zs tee`: apdeploy runs no `zs` command, and its model can run none.
+Funding, recovering and withdrawing stay in apshell, and so do `zs cap`,
+`zs tee` and `zs model`: apdeploy runs no `zs` command, and its model can
+run none.
 
 ```bash
 apdeploy -client-data "$APCLIENT_DATA" chat --workspace ~/finance

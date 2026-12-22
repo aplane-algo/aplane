@@ -146,6 +146,11 @@ func CheckProviderStatus(status *jsonrpc.ProviderStatus) error {
 	if err := CheckAmount("per-ask limit", payer.PerAskLimit); err != nil {
 		return err
 	}
+	// A turn whose cost is not known counts at the per-ask limit, which
+	// must then count something.
+	if strings.TrimLeft(payer.PerAskLimit, "0") == "" {
+		return errors.New("its payer's per-ask limit is 0")
+	}
 	if err := CheckAmount("daily limit", payer.DailyLimit); err != nil {
 		return err
 	}
@@ -202,8 +207,15 @@ type Charge struct {
 	Amount uint64
 	// Settled is a whole debit the provider saw land. Until then Amount is
 	// the most the turn may still come to: the larger of what it reserved
-	// and what its receipt charged.
+	// and what its receipt charged. A verified receipt does not bound the
+	// debit until its settle lands: the escrow can still pay the operator's
+	// own claim, or an arbiter's award, up to the reserve.
 	Settled bool
+	// Charged is what the turn's receipt charged: its whole debit once
+	// settled, and until then the debit its settle takes if it lands, or
+	// the operator's charge when the provider gives no debit. Amount less
+	// Charged is what is still reserved.
+	Charged uint64
 	// Estimated is a turn whose cost the provider did not report, which
 	// failed or was cancelled before it could: Amount is the payer's
 	// per-ask limit, the most a turn may cost.
@@ -221,6 +233,9 @@ func estimate(payer *jsonrpc.ProviderPayer) Charge {
 type Spend struct {
 	// Amount counts each turn as its Charge says.
 	Amount uint64
+	// Charged is what the turns' receipts charged, of Amount: the rest is
+	// still reserved, or estimated.
+	Charged uint64
 	// Unsettled reports a turn whose debit was not yet seen to land,
 	// counted at the most it may come to.
 	Unsettled bool
@@ -232,11 +247,20 @@ type Spend struct {
 // Plus is s and t together. An amount past the largest uint64 stays
 // there.
 func (s Spend) Plus(t Spend) Spend {
-	amount := s.Amount + t.Amount
-	if amount < s.Amount {
-		amount = math.MaxUint64
+	return Spend{Amount: saturatingAdd(s.Amount, t.Amount), Charged: saturatingAdd(s.Charged, t.Charged),
+		Unsettled: s.Unsettled || t.Unsettled, Estimated: s.Estimated || t.Estimated}
+}
+
+// Reserved is what the spend counts beyond what was charged.
+func (s Spend) Reserved() uint64 {
+	return s.Amount - min(s.Charged, s.Amount)
+}
+
+func saturatingAdd(a, b uint64) uint64 {
+	if sum := a + b; sum >= a {
+		return sum
 	}
-	return Spend{Amount: amount, Unsettled: s.Unsettled || t.Unsettled, Estimated: s.Estimated || t.Estimated}
+	return math.MaxUint64
 }
 
 // chargeOf is what billing says a turn cost, which must be in the payer's
@@ -261,9 +285,14 @@ func chargeOf(billing *jsonrpc.ProviderBilling, payer *jsonrpc.ProviderPayer) (C
 		amounts[i], _ = strconv.ParseUint(amount.value, 10, 64)
 	}
 	if billing.Settlement == jsonrpc.SettlementConfirmed && billing.TotalDebit != "" {
-		return Charge{Amount: amounts[0], Settled: true}, nil
+		return Charge{Amount: amounts[0], Settled: true, Charged: amounts[0]}, nil
 	}
-	return Charge{Amount: max(amounts[1], amounts[2])}, nil
+	charged := amounts[2]
+	if billing.TotalDebit != "" {
+		charged = amounts[0]
+	}
+	amount := max(amounts[1], amounts[2], charged)
+	return Charge{Amount: amount, Charged: charged}, nil
 }
 
 // PayerFundsText is what a checked payer holds and has spent today, as far

@@ -17,7 +17,7 @@ import (
 
 // askLimits are the limits of one ask. A call can still submit several
 // transactions: these bound the conversation, not what it does.
-var askLimits = modelask.Limits{Rounds: 20, Calls: 32, CallsPerRound: 4}
+var askLimits = modelask.Limits{Rounds: 20, Calls: 32}
 
 // AskScriptBudget is the script time of each of an ask's js calls. Signer,
 // network, plugin and prompt waits do not count, so a call can wait out

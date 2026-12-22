@@ -19,7 +19,7 @@ import (
 
 // maxOutputTokens bounds each turn's answer, and with it the ceiling a node
 // signs.
-const maxOutputTokens = 2048
+const maxOutputTokens = 8192
 
 // chatBody is the request sent to ZeroSignal: the selected model and the
 // host's messages and tools, re-encoded from the typed fields so nothing

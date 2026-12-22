@@ -44,6 +44,9 @@ type provider struct {
 	journal zs.TicketJournal
 	now     func() time.Time
 	poll    time.Duration
+	// models are the models the nodes serve now, from the SDK's node
+	// discovery.
+	models func(ctx context.Context) []servedModel
 	// close waits for the SDK's escrow work, bounded by ctx, and stops it.
 	close func(ctx context.Context)
 }
@@ -91,6 +94,7 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 				stream:  func(ctx context.Context, req zs.Request) modelStream { return client.Stream(ctx, req) },
 				chain:   ec,
 				journal: spendJournal,
+				models:  func(ctx context.Context) []servedModel { return servedModels(ctx, client.Registry()) },
 				now:     time.Now,
 				poll:    2 * time.Second,
 				close: func(ctx context.Context) {
@@ -168,6 +172,14 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 	}
 	billing := o.billing(reserved, settlement.NetworkFees)
 	billing.Settlement = settlementPending
+	// The debit the payer's settle at the receipt takes once it lands; until
+	// it does the ticket may still cost up to its ceiling, which the
+	// pending settlement says.
+	if o.snapshot != nil && o.receipt != nil {
+		if debit, err := settledDebit(o.receipt.Receipt.AmountCharged, o.snapshot.FeeBps, o.snapshot.DiscountBps); err == nil {
+			billing.TotalDebit = strconv.FormatUint(debit, 10)
+		}
+	}
 	if debit, ok := p.confirmSettle(ctx, o, settlement.TxID); ok {
 		billing.Settlement = settlementConfirmed
 		billing.TotalDebit = strconv.FormatUint(debit, 10)

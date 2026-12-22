@@ -143,3 +143,28 @@ func TestPlainEscapesWhatTheModelWrote(t *testing.T) {
 		t.Fatalf("output %q", out)
 	}
 }
+
+// A reply cut off at the output limit is told to the person, with the
+// calls of it that did not run.
+func TestPlainSaysAReplyWasCutOff(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(_ context.Context, observe func(modelask.Event)) (*Turn, error) {
+			observe(modelask.CutOff{Round: 1, Calls: 2})
+			observe(modelask.CutOff{Round: 2})
+			observe(modelask.Said{Text: "Done.", Answer: true})
+			return &Turn{}, nil
+		},
+	}}
+	out, err := runPlain(t, session, "y\nWrite it.\n/exit\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"The model's reply was cut off at the provider's output limit, so it was not kept and none of its 2 calls ran. The model was asked to write less in one reply.\n",
+		"The model's reply was cut off at the provider's output limit, so it was not kept. The model was asked to write less in one reply.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+}

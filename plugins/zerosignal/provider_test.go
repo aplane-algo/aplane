@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -436,7 +437,12 @@ func TestASettleNotSeenToLandStaysAtItsCeiling(t *testing.T) {
 			if got.Failure != nil {
 				t.Fatalf("failure: %+v", got.Failure)
 			}
-			if b := got.Billing; b.Settlement != settlementPending || b.TotalDebit != "" || b.OperatorCharge != "40000" {
+			// The debit at the receipt is reported once the fee rates are known.
+			wantDebit := "44000"
+			if slices.Contains([]string{"no fee snapshot", "frozen at the snapshot", "a box for another payer", "a box with a fee out of range"}, name) {
+				wantDebit = ""
+			}
+			if b := got.Billing; b.Settlement != settlementPending || b.TotalDebit != wantDebit || b.OperatorCharge != "40000" {
 				t.Fatalf("billing: %+v", b)
 			}
 			if f.entry(t).Resolution != nil {
@@ -714,7 +720,7 @@ func TestAVerifiedReceiptIsSettledHoweverTheStreamEnds(t *testing.T) {
 		"cancelled, the settle submitted": {func(f *turnFixture, cancel context.CancelFunc) {
 			f.stream.err, f.stream.cancelLast = interrupted, cancel
 		}, failureCancelled, string(zs.KindInterrupted),
-			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","settlement":"pending","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`, false},
+			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","total_debit":"44000","receipt":"verified","settlement":"pending","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`, false},
 		"cancelled, the settle unseen": {func(f *turnFixture, cancel context.CancelFunc) {
 			f.stream.err, f.stream.cancelLast, f.stream.unseen = interrupted, cancel, true
 		}, failureCancelled, "settle_unseen",

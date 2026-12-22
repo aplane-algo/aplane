@@ -194,6 +194,8 @@ func (p *plain) observe(event modelask.Event) {
 		p.turnCost += e.Charge.Amount
 	case modelask.Said:
 		p.writeln("model  " + strings.ReplaceAll(modelText(e.Text), "\n", "\n       "))
+	case modelask.CutOff:
+		p.writeln(cutOffText(e))
 	case modelask.CallStarted:
 		p.calls[e.ID] = e
 	case modelask.CallFinished:
@@ -203,6 +205,19 @@ func (p *plain) observe(event modelask.Event) {
 			p.writeln("    " + strings.ReplaceAll(view.Steps, "\n", "\n    "))
 		}
 	}
+}
+
+// cutOffText is what the person is told of a reply cut off at the output
+// limit.
+func cutOffText(e modelask.CutOff) string {
+	text := "The model's reply was cut off at the provider's output limit, so it was not kept"
+	switch {
+	case e.Calls == 1:
+		text += " and its call did not run"
+	case e.Calls > 1:
+		text += fmt.Sprintf(" and none of its %d calls ran", e.Calls)
+	}
+	return text + ". The model was asked to write less in one reply."
 }
 
 // modelText is the model's text as it is shown: escaped, its Unicode

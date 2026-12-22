@@ -36,10 +36,12 @@ func (s *server) providerStatus() providerStatus {
 
 // payerBalance is the payer's USDC, which pays for its asks, as last read
 // from mainnet: read again, bounded, once the last read is balanceFresh
-// old, and empty when it could not be read. Frozen USDC, or none, is 0.
+// old or a paid turn has ended since, and empty when it could not be read.
+// Frozen USDC, or none, is 0: it cannot be spent.
 func (s *server) payerBalance() string {
 	now := s.state.spend.now()
-	if !s.balance.at.IsZero() && now.Sub(s.balance.at) < balanceFresh {
+	stale := s.balanceStale.Swap(false)
+	if !stale && !s.balance.at.IsZero() && now.Sub(s.balance.at) < balanceFresh {
 		return s.balance.amount
 	}
 	s.balance = readBalance{at: now}
@@ -58,4 +60,14 @@ func (s *server) payerBalance() string {
 		s.balance.amount = strconv.FormatUint(*account.USDC, 10)
 	}
 	return s.balance.amount
+}
+
+// paid reports a turn whose billing says it reserved or was charged
+// something, which moves the payer's USDC.
+func paid(result completeResult) bool {
+	billing := result.Billing
+	if result.Failure != nil {
+		billing = result.Failure.Billing
+	}
+	return billing != nil && (billing.Reserved != "" || billing.OperatorCharge != "")
 }

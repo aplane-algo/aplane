@@ -2135,13 +2135,20 @@ under any other. Declining sends nothing.
    ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)). The reply must be one
    assistant choice. Text with `finish_reason` `stop`
    is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
-   checked whole before any call runs: at most four, within what is left of
-   the ask's 32, unique IDs, and arguments that are one JSON object. A call
-   whose arguments do not match the tool's schema (an unknown, missing or
-   mistyped argument) runs nothing and counts against the 32: it is
-   answered with an error result giving the reason, so the model can call
-   it again. So is a call to a tool the ask does not offer, whose error
-   names the tools there are. Anything else ends the ask; nothing is
+   checked whole before any call runs: unique IDs, and arguments that are
+   one JSON object. A reply may make any number of calls: those past what
+   is left of the ask's 32 run nothing, in the reply's order, and are
+   answered with an error saying the calls are spent (`CallStarted.OverBudget`).
+   A call whose arguments do not match the tool's schema (an unknown,
+   missing or mistyped argument) runs nothing and counts against the 32: it
+   is answered with an error result giving the reason, so the model can
+   call it again. So is a call to a tool the ask does not offer, whose
+   error names the tools there are. A reply with `finish_reason` `length`,
+   cut off at the provider's output limit, calls or not, is not kept and
+   none of its calls runs: the host adds a note in the person's role telling
+   the model it was cut off and to write less in one reply, and the ask
+   goes on within its rounds (`modelask.CutOff`; `Result.Notes` holds the
+   positions of the host's notes). Anything else ends the ask; nothing is
    retried.
 4. Calls run one at a time. The person sees each call that acts
    (`execute`, `js`, `jssave`, `jslist`) before it runs, with its outcome
@@ -2153,12 +2160,20 @@ under any other. Declining sends nothing.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
-   A turn of a metered provider that fails, or is cancelled, without
-   billing the host can count (none, or in another asset) counts at the
+   A turn of a metered provider whose reply was never read (it failed in
+   transport, or was cancelled before the provider answered) counts at the
    payer's per-ask limit, marked as an estimate (`modelask.Spend`,
-   `Charge.Estimated`), and a failure says why its billing could not be
-   counted (`Result.BillingErr`). A cancelled turn whose answer the provider
-   wrote first is billed as answered ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)).
+   `Charge.Estimated`), and so does a reply billed in another asset, where
+   a failure says why its billing could not be counted (`Result.BillingErr`).
+   A reply that was read and reports no billing cost nothing. A cancelled
+   turn whose answer the provider wrote first is billed as answered
+   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)). A payer's per-ask
+   limit of 0 is refused, so an estimate always counts something.
+   A turn not yet settled counts at the larger of its reserve and its
+   charge, since until its settle lands the escrow can still pay the
+   operator's own claim, or an arbiter's award, up to the reserve; beside
+   that, `Spend.Charged` keeps what the receipts charged, so a host can
+   show both.
    A turn the model never replied to leaves nothing in the conversation, the
    message that started it included.
 5. A call whose outcome ends the ask is its last: one the watch halts the
@@ -3007,11 +3022,14 @@ chat, holds it, the chat says the provider is in use.
 **The session** (`apdeployapp.Chat`) is a conversation of the person's
 turns. Each turn is one `modelask.Ask.Run` under its own ask ID, with the
 host's system prompt (the manual, and how a chat differs from an MCP
-client) and limits: 30 rounds, 48 calls, 4 calls a round. The history a run
+client) and limits: 30 rounds and 48 calls. The history a run
 returns is kept for the next, always sendable: a call that did not run is
 answered as not run, an oversize result is replaced by an error, and a turn
 that ended without an answer closes with the host's note of why. A call ID
-the conversation used before is refused.
+the conversation used before is refused. The session's log, which `/save`
+writes, keeps more than the history: every turn, one the history keeps
+nothing of included, with the person's message, the host's note of why it
+stopped, and each turn's cost.
 
 **Consent.** The person agrees before the first turn to `ChatScope` (the
 provider's name, the workspace, the nodes in `nodes.yaml`) and the
@@ -3024,9 +3042,10 @@ provider with no payer shows no spend and has no cap.
 
 **Spend.** Each turn's charges come from the provider's billing, checked to
 be in the payer's asset: a settled debit at its total, an unsettled one at
-the most it may come to, and a paid turn that failed without billing the
-host can count at the payer's per-ask limit, an estimate the status line and
-`/cost` say is one. The session ends once its turns cost the cap,
+the most it may come to, and a paid turn whose reply was never read at the
+payer's per-ask limit, an estimate the status line and `/cost` say is one.
+The status line and `/cost` show, beside what the session counts, what the
+receipts charged and what is still reserved. The session ends once its turns cost the cap,
 `--max-spend` in the payer's units (default 1), and each turn's ask gets
 what is left as `Limits.Spend`, which ends it before a round once spent.
 The status before each turn also gives the payer's balance and today's
@@ -3041,8 +3060,8 @@ goes on (`ErrMessageTooLarge`); the window's composer and plain mode's line
 reader take no more than that much.
 
 **The window** (`internal/chatui`) renders the engine's events
-(`modelask.Event`: a round started, a charge, the model's text, a call
-started or finished) and what the host's `chatui.Session` gives it: the
+(`modelask.Event`: a round started, a charge, the model's text, a reply
+cut off, a call started or finished) and what the host's `chatui.Session` gives it: the
 header, the consent text, each call's line, detail and the steps it leaves
 to people, the status line and the slash commands. It knows no host and no
 plugin (`test/arch/chat_boundary_test.go`). It lays out at 80x24 and

@@ -303,6 +303,8 @@ func (w *window) event(event modelask.Event) {
 		w.turnCost += e.Charge.Amount
 	case modelask.Said:
 		w.add(&entry{kind: entryModel, text: e.Text})
+	case modelask.CutOff:
+		w.notice(cutOffText(e))
 	case modelask.CallStarted:
 		w.add(&entry{kind: entryCall, call: e})
 		w.turnActivity("calling " + termsafe.Line(e.Name))

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | recover [restored] | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off"
+const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | recover [restored] | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off | model [<name> [--any]]"
 
 // execute runs a zs command. The host runs a provider's commands only for a
 // person at the prompt, never for a model or a script.
@@ -44,6 +44,12 @@ func (s *server) execute(params executeParams) executeResult {
 		return s.proposeSettings(params, capEdit(args[1], args[2]))
 	case len(args) == 2 && args[0] == "tee":
 		return s.proposeSettings(params, teeEdit(args[1]))
+	case len(args) == 1 && args[0] == "model":
+		return s.listModels()
+	case len(args) == 2 && args[0] == "model":
+		return s.setModel(params, args[1], false)
+	case len(args) == 3 && args[0] == "model" && args[2] == "--any":
+		return s.setModel(params, args[1], true)
 	default:
 		return executeResult{Message: zsUsage}
 	}
@@ -97,9 +103,12 @@ func (v payerView) text() string {
 	} else {
 		lines = append(lines, fmt.Sprintf("ALGO:        %s, %s of it held as minimum balance",
 			formatMicro(v.Account.MicroAlgos, 1), formatMicro(max(v.Account.MinBalance, baseMinBalance), 1)))
-		if v.Account.USDC == nil {
+		switch {
+		case v.Account.USDC == nil:
 			lines = append(lines, "USDC:        not opted in")
-		} else {
+		case v.Account.USDCFrozen:
+			lines = append(lines, "USDC:        "+formatUSDC(*v.Account.USDC)+", frozen: none of it can be spent on asks, so the balance asks are shown is 0")
+		default:
 			lines = append(lines, "USDC:        "+formatUSDC(*v.Account.USDC))
 		}
 	}
