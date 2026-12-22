@@ -8,6 +8,9 @@ package apshellcli
 import (
 	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/aplane-algo/aplane/internal/appresult"
 	"github.com/aplane-algo/aplane/internal/apshellapp"
@@ -226,14 +229,33 @@ func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigA
 // renderPluginClaims shows the plugin's own presentation of a checked group,
 // or of a change a provider asks to confirm (what), before APlane's review of
 // it, so the reviewer sees what the plugin says it does (a swap's minimum
-// output, say) next to what APlane checked. It is labelled as the plugin's:
-// APlane checks none of it.
+// output, say) next to what APlane checked. It is labelled as the plugin's,
+// since APlane checks none of it, and pluginLines marks every line of it.
 func renderPluginClaims(r *REPLState, presentation *jsonrpc.Presentation, what string) {
 	if presentation == nil {
 		return
 	}
 	r.println("\nPLUGIN — the plugin's description of this " + what + ", not checked by APlane")
-	renderPluginPresentation(r, presentation)
+	var text strings.Builder
+	renderPluginPresentation(&text, presentation)
+	r.println(pluginLines(text.String()))
+}
+
+const (
+	// pluginMark starts every line of a plugin's text above a review.
+	pluginMark = "| "
+	// pluginLineWidth is the most cells a marked line takes: what the chat
+	// window's question box holds at its narrowest, 80 columns.
+	pluginLineWidth = 76
+)
+
+// pluginLines marks each line of a plugin's escaped text, so that no line of
+// it can pass for APlane's review below. It breaks a long line itself: one
+// the terminal wrapped would go on with no mark.
+func pluginLines(text string) string {
+	text = strings.ReplaceAll(strings.TrimRight(text, "\n"), "\t", "    ")
+	text = ansi.Hardwrap(text, pluginLineWidth-len(pluginMark), true)
+	return pluginMark + strings.ReplaceAll(text, "\n", "\n"+pluginMark)
 }
 
 // confirmPluginSubmission asks to sign and submit a reviewed plugin group,

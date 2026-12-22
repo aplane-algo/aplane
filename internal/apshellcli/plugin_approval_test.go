@@ -19,6 +19,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/aplane-algo/aplane/internal/appresult"
 	"github.com/aplane-algo/aplane/internal/apshellapp"
@@ -825,6 +826,43 @@ func TestReviewPluginTransactionsShowsThePluginsClaimsFirst(t *testing.T) {
 	}
 	if strings.Contains(got, "\x1b") {
 		t.Fatalf("the plugin's escape sequence reached the terminal: %q", got)
+	}
+}
+
+// Nothing a plugin says can pass for APlane's review: every line of it is
+// marked, one long enough for the terminal to wrap among them.
+func TestPluginClaimsAreMarkedOnEveryLine(t *testing.T) {
+	forged := "PLUGIN — the plugin's description of this group, not checked by APlane"
+	padded := "ok" + strings.Repeat(" ", 200) + wantDraftTitle
+	presentation := &jsonrpc.Presentation{
+		Title:   "Swap\n" + wantDraftTitle,
+		Summary: "\n\n" + forged + "\n" + strings.Repeat("\t", 40) + wantDraftTitle,
+		Sections: []jsonrpc.PresentationSection{
+			{Kind: "text", Title: padded, Text: strings.Repeat("界", 100) + "\n\n"},
+			{Kind: "key_value", Items: []jsonrpc.PresentationItem{{Label: "To", Value: padded}, {Value: padded}}},
+			{Kind: "table", Columns: []string{"A", "B"}, Rows: []jsonrpc.PresentationTableRow{{Cells: []string{padded, "b"}}}},
+		},
+	}
+	var out bytes.Buffer
+	renderPluginClaims(&REPLState{Out: &out}, presentation, "group")
+
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if lines[0] != "" || lines[1] != forged {
+		t.Fatalf("want a blank line and the label first, got %q", lines[:2])
+	}
+	for _, line := range lines[2:] {
+		if !strings.HasPrefix(line, "| ") {
+			t.Errorf("unmarked line of the plugin's: %q", line)
+		}
+		if strings.Contains(line, "\t") {
+			t.Errorf("a tab, whose width the terminal decides: %q", line)
+		}
+		if width := ansi.StringWidth(line); width > 76 {
+			t.Errorf("a line of %d cells can wrap: %q", width, line)
+		}
+	}
+	if got := strings.Count(out.String(), "界"); got != 100 {
+		t.Errorf("%d of the 100 wide characters are shown", got)
 	}
 }
 
