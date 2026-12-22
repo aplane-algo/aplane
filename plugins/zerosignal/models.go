@@ -7,17 +7,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/TxnLab/zerosignal/go/httpx"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
 
-// servedModel is a model the nodes serve now, as the SDK's node discovery
-// reports it: how many nodes serve it, the context window and largest
-// output they declare, 0 when none does, and the kinds of output they
-// declare, none when none does.
+// discoveryWait bounds zs model's discovery: the chain read and every
+// node's probe.
+const discoveryWait = 30 * time.Second
+
+// servedModel is a model the nodes serve now, as one discovery found it:
+// how many nodes serve it, the context window and largest output they
+// declare, 0 when none does, and the kinds of output they declare, none
+// when none does.
 type servedModel struct {
 	ID            string
 	Nodes         int
@@ -33,26 +40,53 @@ func (m servedModel) answersInText() bool {
 	return len(m.Outputs) == 0 || slices.ContainsFunc(m.Outputs, func(kind string) bool { return strings.EqualFold(kind, "text") })
 }
 
-// servedModels are the models registry lists as served now, by name.
-func servedModels(ctx context.Context, registry zs.RegistryProvider) []servedModel {
+// discoverOperators reads the operators from the escrow on mainnet and
+// probes each node's details once, each probe through a relay, another node,
+// so that no node sees this machine's address: the client's own discovery,
+// without opening a client, so no reconciler runs and nothing refreshes
+// after. The probes dial only public addresses, as the client's do.
+func discoverOperators(ctx context.Context, payer string) ([]zs.Operator, error) {
+	chain, err := mainnetAlgod(ctx)
+	if err != nil {
+		return nil, err
+	}
+	probe := httpx.Client(0, httpx.Options{BlockPrivateTargets: true})
+	probe.Transport.(*http.Transport).Proxy = nil
+	source := &zs.ChainOperatorSource{
+		EscrowAppID:    mainnetDeployment.EscrowAppID,
+		Algod:          chain,
+		ProxyPayerAddr: payer,
+		Details:        zs.NewDetailsClient(probe, 0),
+		Log:            sdkLogger(),
+		Privacy:        true,
+	}
+	return source.Fetch(ctx)
+}
+
+// servedModels are the models operators serve now, by name, as the SDK's
+// registry aggregates them: a node counts once its probe reached it.
+func servedModels(ctx context.Context, operators []zs.Operator) ([]servedModel, error) {
+	registry, err := zs.NewStaticRegistryProvider(operators)
+	if err != nil {
+		return nil, err
+	}
 	details := make(map[string]servedModel)
 	for _, d := range registry.AllModelDetails(ctx) {
 		details[d.ID] = servedModel{ContextWindow: d.ContextWindow, MaxOutput: d.MaxOutputTokens, Outputs: d.OutputModalities}
 	}
-	operators := registry.AllOperators(ctx)
 	var models []servedModel
 	for _, id := range registry.AllModels(ctx) {
 		m := details[id]
 		m.ID = id
 		for _, op := range operators {
-			if !op.Staging && op.ServesModel(id) {
+			if op.Reachable && !op.Staging && op.ServesModel(id) {
 				m.Nodes++
 			}
 		}
 		models = append(models, m)
 	}
 	slices.SortFunc(models, func(a, b servedModel) int { return strings.Compare(a.ID, b.ID) })
-	return models
+	return models, nil
 }
 
 // maxListed is the most models zs model lists at once.
@@ -177,18 +211,18 @@ func (s *server) setModel(params executeParams, name string, anyModel bool) exec
 	return result
 }
 
-// servedNow are the models served now, through the client, opened if no
-// turn has opened it.
+// servedNow are the models served now, from one discovery of the nodes.
 func (s *server) servedNow() ([]servedModel, error) {
-	// A turn that runs may be opening the client: only one opens it.
+	// Discovery holds the serving goroutine, which a running turn's cancel
+	// needs.
 	if s.turnRunning() {
 		return nil, errors.New("a model turn is running; list the models after it")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), chainReadWait)
+	ctx, cancel := context.WithTimeout(context.Background(), discoveryWait)
 	defer cancel()
-	p, err := s.openedProvider(ctx)
+	operators, err := s.discover(ctx, s.state.settings.Payer)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not read the ZeroSignal nodes: %w", err)
 	}
-	return p.models(ctx), nil
+	return servedModels(ctx, operators)
 }

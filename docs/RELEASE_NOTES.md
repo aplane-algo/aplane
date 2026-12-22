@@ -91,7 +91,21 @@ before it was renamed `enroll`.
   `zs cap`, and asks consent again; it takes only a model a node serves
   now that answers in text, unless `--any` is given, and never a name no
   setting could hold. Each turn now asks for up to 8192 tokens
-  of output, from 2048.
+  of output, from 2048. Both read the nodes with one run of the SDK's node
+  discovery, which reads the escrow's operators from mainnet algod and
+  probes each node through a relay, bounded to 30 seconds; they open no
+  client, so nothing refunds or refreshes behind them.
+
+- **ZeroSignal confirms a turn's settle from what it paid out.** The plugin
+  used to read the ticket's box during the turn for the protocol fee rates
+  fixed at its open, and missed them when content came before the open
+  landed and the receipt after the settle had: the ticket then stayed at
+  its ceiling in the plugin's ledger, filling the daily cap with spend that
+  never happened. It now reads the settle's inner transactions once it is
+  confirmed, and the debit is the ticket's ceiling less the USDC refunded
+  to the payer, whenever the open and the settle landed. A settle that
+  pays out confirms whether or not it was atomic; one that only recorded
+  its half stays pending.
 
 - **`zs status` says frozen USDC cannot be spent,** and `zs recover` on a
   payer `zs withdraw all` closed no longer asks for its pool to be funded.

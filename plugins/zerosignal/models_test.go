@@ -5,66 +5,56 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/TxnLab/zerosignal/go/inject"
+	"github.com/TxnLab/zerosignal/go/wire"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
 
-// fakeRegistry is node discovery over a fixed set of operators.
-type fakeRegistry struct {
-	models    []string
-	operators []zs.Operator
-	details   []inject.OperatorDetailsModel
-}
-
-func (r fakeRegistry) Operators(context.Context, string) ([]zs.Operator, error) { return nil, nil }
-func (r fakeRegistry) Resolve(context.Context, uint64, uint64) (zs.Operator, error) {
-	return zs.Operator{}, nil
-}
-func (r fakeRegistry) AllModels(context.Context) []string                  { return r.models }
-func (r fakeRegistry) AllBuiltinTools(context.Context) []zs.BuiltinToolDef { return nil }
-func (r fakeRegistry) AllModelDetails(context.Context) []inject.OperatorDetailsModel {
-	return r.details
-}
-func (r fakeRegistry) AllNodeVersions(context.Context) []string   { return nil }
-func (r fakeRegistry) AllOperators(context.Context) []zs.Operator { return r.operators }
-func (r fakeRegistry) ReprobeEphemeral(_ context.Context, op zs.Operator) (zs.Operator, bool) {
-	return op, true
-}
-func (r fakeRegistry) RecordModelDemand(string) {}
-
-var _ zs.RegistryProvider = fakeRegistry{}
-
 const hostileModel = "evil\x1b[2J\u202e"
 
-func testRegistry() fakeRegistry {
-	return fakeRegistry{
-		models: []string{"qwen3-coder", defaultModel, hostileModel, "flux-edit"},
-		operators: []zs.Operator{
-			{ID: 1, NodeID: 1, Models: []string{defaultModel, "qwen3-coder", "flux-edit"}},
-			{ID: 2, NodeID: 1, Models: []string{defaultModel}},
-			{ID: 3, NodeID: 1, Models: []string{defaultModel}, Staging: true},
-			{ID: 4, NodeID: 1, Models: []string{hostileModel}},
-		},
-		details: []inject.OperatorDetailsModel{
-			{ID: defaultModel, ContextWindow: 131072, MaxOutputTokens: 32768, OutputModalities: []string{"text"}},
-			{ID: "flux-edit", OutputModalities: []string{"image"}},
-		},
+// testOperators are a discovery's operators: two nodes that serve the
+// default model, one staging and one the probe never reached, which do not
+// count, one serving an operator's hostile name, and an image model.
+func testOperators() []zs.Operator {
+	node := func(id uint64, models ...string) zs.Operator {
+		return zs.Operator{ID: id, NodeID: 1, Models: models, Reachable: true, ProtoVersion: wire.ProtoVersion,
+			ModelCapacities: map[string]zs.ModelCapacity{
+				defaultModel: {ContextWindow: 131072, MaxOutputTokens: 32768, OutputModalities: []string{"text"}},
+				"flux-edit":  {OutputModalities: []string{"image"}},
+			}}
 	}
+	staging, unreached := node(3, defaultModel), node(5, defaultModel)
+	staging.Staging, unreached.Reachable = true, false
+	return []zs.Operator{node(1, defaultModel, "qwen3-coder", "flux-edit"), node(2, defaultModel), staging, node(4, hostileModel), unreached}
 }
 
-// modelServer is a settings server whose client lists the test registry's
-// models.
-func modelServer(t *testing.T) *server {
+// modelServer is a settings server whose discovery finds testOperators,
+// bounded by discoveryWait, and counts its runs, and whose client never
+// opens.
+func modelServer(t *testing.T) (*server, *int) {
 	t.Helper()
 	srv := settingsServer(t)
-	srv.provider = &provider{state: srv.state, models: func(ctx context.Context) []servedModel {
-		return servedModels(ctx, testRegistry())
-	}}
-	return srv
+	discoveries := new(int)
+	srv.discover = func(ctx context.Context, payer string) ([]zs.Operator, error) {
+		if payer != srv.state.settings.Payer {
+			t.Errorf("discovery for %q, not the payer", payer)
+		}
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > discoveryWait {
+			t.Errorf("discovery unbounded, or bounded beyond %s", discoveryWait)
+		}
+		*discoveries++
+		return testOperators(), nil
+	}
+	srv.openProvider = func(context.Context, *pluginState) (*provider, error) {
+		t.Error("zs model opened a client")
+		return nil, errors.New("no client in tests")
+	}
+	return srv, discoveries
 }
 
 // zs model lists the models the nodes serve now that answer in text, with
@@ -72,9 +62,13 @@ func modelServer(t *testing.T) *server {
 // their nodes declare, the one set marked, and every operator's name
 // escaped; it counts those that answer otherwise, and lists none of them.
 func TestZSModelListsTheModelsServed(t *testing.T) {
-	result := modelServer(t).execute(zsCmd("model"))
-	if !result.Success {
+	srv, discoveries := modelServer(t)
+	result := srv.execute(zsCmd("model"))
+	switch {
+	case !result.Success:
 		t.Fatalf("zs model = %+v", result)
+	case *discoveries != 1 || srv.provider != nil:
+		t.Fatalf("zs model ran %d discoveries and left a client %v", *discoveries, srv.provider != nil)
 	}
 	for _, want := range []string{
 		"Models the ZeroSignal nodes serve now that answer in text (* is the one set):\n",
@@ -96,7 +90,7 @@ func TestZSModelListsTheModelsServed(t *testing.T) {
 // zs model --find <text> lists the models whose names contain text, in any
 // case, and the list shows at most maxListed, saying how many it leaves out.
 func TestZSModelFindsAndCapsTheList(t *testing.T) {
-	srv := modelServer(t)
+	srv, _ := modelServer(t)
 	found := srv.execute(zsCmd("model", "--find", "QWEN"))
 	if !found.Success || !strings.Contains(found.Message, `their names containing "QWEN"`) || !strings.Contains(found.Message, "qwen3-coder") ||
 		strings.Contains(found.Message, "gpt-oss-120b") || strings.Contains(found.Message, "served by no node") {
@@ -120,7 +114,7 @@ func TestZSModelFindsAndCapsTheList(t *testing.T) {
 // zs model <name> is a settings change, confirmed and then applied under
 // the next revision; a model no node serves now is refused unless --any.
 func TestZSModelSetsTheModel(t *testing.T) {
-	srv := modelServer(t)
+	srv, discoveries := modelServer(t)
 	proposed := srv.execute(zsCmd("model", "qwen3-coder"))
 	if proposed.Confirm == nil || proposed.Confirm.Settings.Model != "qwen3-coder" || proposed.Confirm.Settings.SettingsRevision != "2" ||
 		proposed.Presentation == nil || !strings.Contains(proposed.Presentation.Summary, "qwen3-coder is served by 1 node now") {
@@ -151,5 +145,24 @@ func TestZSModelSetsTheModel(t *testing.T) {
 	}
 	if image := srv.execute(zsCmd("model", "flux-edit")); image.Confirm != nil || !strings.Contains(image.Message, "No node serves flux-edit now as a model that answers in text") {
 		t.Fatalf("zs model flux-edit = %+v", image)
+	}
+	if srv.provider != nil || *discoveries == 0 {
+		t.Fatalf("zs model <name> left a client %v after %d discoveries", srv.provider != nil, *discoveries)
+	}
+}
+
+// zs model reads nothing while a turn runs, and says why when discovery
+// fails, opening no client either way.
+func TestZSModelWithoutDiscovery(t *testing.T) {
+	srv, discoveries := modelServer(t)
+	srv.running = &runningTurn{askID: "a", round: 1, done: make(chan struct{})}
+	if busy := srv.execute(zsCmd("model")); busy.Success || *discoveries != 0 || !strings.Contains(busy.Message, "a model turn is running") {
+		t.Fatalf("zs model during a turn = %+v, %d discoveries", busy, *discoveries)
+	}
+	srv.running = nil
+	srv.discover = func(context.Context, string) ([]zs.Operator, error) { return nil, errors.New("algod down") }
+	failed := srv.execute(zsCmd("model"))
+	if failed.Success || !strings.Contains(failed.Message, "could not read the ZeroSignal nodes: algod down") || srv.provider != nil {
+		t.Fatalf("zs model with discovery failing = %+v", failed)
 	}
 }

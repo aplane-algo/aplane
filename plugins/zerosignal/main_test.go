@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/TxnLab/zerosignal/go/zs"
 )
@@ -251,7 +250,6 @@ func blockingSession(t *testing.T, lines ...string) map[string]response {
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
 				return &scriptedStream{ctx: ctx, guard: state.spend, block: true}
 			},
-			now:   time.Now,
 			close: func(context.Context) {},
 		}, nil
 	}, lines...)
@@ -301,7 +299,6 @@ func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
 				return &scriptedStream{ctx: ctx, guard: state.spend, err: &zs.Error{Kind: zs.KindBusy}}
 			},
-			now:   time.Now,
 			close: func(context.Context) {},
 		}, nil
 	}}

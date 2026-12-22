@@ -126,7 +126,11 @@ window and the most output it gives, with the model in use marked. Models
 that answer only in other forms, such as images, cannot serve an ask; the
 list says how many there are, and marks a model whose nodes do not say
 what it answers in. It shows at most 30; `zs model --find <text>` lists
-those whose names contain the text. `zs model <name>` takes only a model a
+those whose names contain the text. To find them it reads the operators
+from the escrow through the mainnet algod endpoint, and asks each node for
+its details through another node, a relay, so no node sees your address;
+this takes up to 30 seconds and spends nothing, and it is refused while
+an ask's turn runs. `zs model <name>` takes only a model a
 node serves now that answers in text; add `--any` to choose one that is
 offline for the moment, and asks fail until a node serves it. Each turn asks the
 model for at most 8192 tokens of output; a reply cut off there is not used,

@@ -74,10 +74,14 @@ fees can spend no more.
 - `zs tee on|off`: require TEE attestation for each turn, or not. A new
   payer starts with it off.
 - `zs model [--find <text>]`: the models the nodes serve now that answer
-  in text, from the SDK's node discovery (the client opens for it, as for
-  a turn, unless a turn runs), each with how many non-staging nodes serve
-  it and the context window and largest output the nodes declare, if they
-  do, the one set marked. A model answers in text when its declared
+  in text, from one run of the SDK's node discovery, each with how many
+  non-staging nodes serve it and the context window and largest output the
+  nodes declare, if they do, the one set marked. The discovery reads the
+  escrow's operator boxes from the mainnet algod endpoint, then asks each
+  node for its details through a relay, another node, so no node sees this
+  machine's address, and dials only public addresses; it is bounded to 30
+  seconds, opens no client, so nothing refunds or refreshes, and runs only
+  while no turn does. A model answers in text when its declared
   outputs include text or it declares none, the SDK's own rule; one whose
   outputs are undeclared is marked so, and those that answer only in other
   forms, such as images, are counted, not listed. At most 30 are listed,
@@ -86,7 +90,7 @@ fees can spend no more.
   takes is shown quoted, its unprintable characters escaped.
 - `zs model <name> [--any]`: use another model, a settings change like
   `zs cap`. A name no setting takes is refused first. It takes only a
-  model a node serves now that answers in text, unless `--any` is given
+  model a node serves now that answers in text, by the same discovery, unless `--any` is given
   for one that is offline for the moment; the confirmation says how many
   nodes serve it, or that none does.
 
@@ -197,8 +201,8 @@ and whether its settle was seen to land (`confirmed`) or not yet
 ledger keeps the ticket at its ceiling: on chain only the ceiling bounds
 the debit until then, as the operator's own claim can lapse into payment
 and a frozen ticket goes to arbitration. Once it lands, the ledger lowers
-the ticket to the charge plus the protocol fee at the rates the ticket's
-box fixed.
+the ticket to what the settle kept of the ceiling: see
+[Settlement](#settlement).
 
 ## Model turns
 
@@ -277,20 +281,19 @@ counts USDC only: ALGO fees are bounded per transaction, not per day.
 
 ## Settlement
 
-The plugin reads the paid ticket's box at the turn's first content, when
-the open has landed and the settle not yet, and again at the receipt if
-that read failed: it holds the protocol fee rates fixed at the open and the
-ticket's expiry. After an atomic settle, the operator's half and the
-payer's at the receipt's amount in one group, it watches the box for up to
-20 seconds. Before the ticket expires nothing deletes the box but that
-group landing, or the escrow's admin resolving a frozen ticket. So a box
-seen gone by a read that ends two minutes before expiry, and never seen
-frozen, proves the debit: the verified charge plus the protocol fee at the
-open's rates. The ledger drops the ticket to that debit and the turn
-reports it as confirmed. Anything less certain, a standalone settle
-included, leaves the ticket at its ceiling and reports the settlement as
-pending; so do tickets reserved but never funded, until `zs recover`
-resolves them. The box reads trust the algod endpoint.
+Once the stream ends, the plugin waits up to 20 seconds for the turn's
+settle to be confirmed and reads its inner transactions. A settle that
+finalizes the ticket pays out of the escrow in that transaction: the
+operator's charge, the protocol fee and the payer's refund, those that are
+not zero. What the payer was debited is the ticket's ceiling, which its
+open locked, less the USDC refunded to the payer. The ledger drops the
+ticket to that debit and the turn reports it as confirmed. The debit comes
+from the chain, not from the fee rates, so it does not matter when the
+open or the settle landed during the turn. A settle that pays no one only
+recorded its half, and that, a settle not seen confirmed, or a refund
+above the ceiling leaves the ticket at its ceiling and reports the
+settlement as pending; so do tickets reserved but never funded, until
+`zs recover` resolves them. The reads trust the algod endpoint.
 
 ## Recovery
 

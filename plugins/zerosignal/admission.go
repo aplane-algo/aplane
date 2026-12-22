@@ -195,26 +195,25 @@ func (s *server) closeClient(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// startClient opens the client unless one is live: its reconciler sweeps
-// the journal at once and refunds what the SDK journaled.
-func (s *server) startClient(ctx context.Context) error {
+// startClient returns the live client, or opens it: the only place one
+// opens. It opens for turn, the running turn, or with turn nil for a
+// command while no turn runs; while another turn runs it returns nil, as
+// that turn opens its own. So one caller opens at a time, since only the
+// serving goroutine runs commands and starts turns. A client's reconciler
+// sweeps the journal at once and refunds what the SDK journaled.
+func (s *server) startClient(ctx context.Context, turn *runningTurn) (*provider, error) {
 	s.mu.Lock()
-	live := s.provider != nil || s.running != nil
+	p, running := s.provider, s.running
 	s.mu.Unlock()
-	if live {
-		return nil
+	if p != nil || running != turn {
+		return p, nil
 	}
 	p, err := s.openProvider(ctx, s.state)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.provider != nil || s.running != nil {
-		// A turn started meanwhile and opens its own.
-		p.close(ctx)
-		return nil
-	}
 	s.provider = p
-	return nil
+	s.mu.Unlock()
+	return p, nil
 }

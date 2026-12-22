@@ -154,7 +154,7 @@ func admissionServer(t *testing.T, view payerView) (*server, *stubChain, *int) {
 }
 
 func runTestTurn(srv *server) *providerFailure {
-	return srv.runTurn(context.Background(), completeParams{AskID: "a", Round: 1, SettingsRevision: "1"}).Failure
+	return srv.runTurn(context.Background(), nil, completeParams{AskID: "a", Round: 1, SettingsRevision: "1"}).Failure
 }
 
 // The first turn of a process compares the ledger with the chain before

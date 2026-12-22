@@ -149,7 +149,7 @@ func (s *server) readRecovery(ctx context.Context, chain payerChain) (*recovery,
 		}
 	}
 	if r.sdkRefunds() {
-		if err := s.startClient(ctx); err != nil {
+		if _, err := s.startClient(ctx, nil); err != nil {
 			r.notes = append(r.notes, "Could not start the ZeroSignal client, whose reconciler refunds the tickets its journal holds: "+err.Error())
 		}
 	}

@@ -13,7 +13,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
 
@@ -51,13 +50,8 @@ type turnOutcome struct {
 	ticketID  string
 	receipt   *zs.ReceiptVerified
 	violation *zs.ReceiptViolated
-	settled   *zs.SettleSubmitted
 	done      *zs.Done
-	// snapshot is the paid ticket's box, read during the turn: the protocol
-	// fee rates fixed at its open, and its expiry.
-	snapshot      *escrow.TicketRecord
-	snapshotTried bool
-	err           error
+	err       error
 }
 
 func (o *turnOutcome) record(event zs.Event) {
@@ -87,8 +81,6 @@ func (o *turnOutcome) record(event zs.Event) {
 		o.receipt = &e
 	case zs.ReceiptViolated:
 		o.violation = &e
-	case zs.SettleSubmitted:
-		o.settled = &e
 	case zs.Done:
 		o.done = &e
 	}

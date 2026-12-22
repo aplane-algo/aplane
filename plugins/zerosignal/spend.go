@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/TxnLab/zerosignal/go/escrow"
-	"github.com/TxnLab/zerosignal/go/settle"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
 
@@ -369,8 +368,7 @@ func (g *spendGuard) fund(txid string, amount, lastValid uint64) error {
 }
 
 // settleable allows the payer's settle of ticketID at the verified charge
-// the SDK reported for it, so the debit a landed settle makes is the one
-// resolveSettled computes; before a charge, only at zero, which debits
+// the SDK reported for it; before a charge, only at zero, which debits
 // nothing or freezes the ticket (the SDK accepts an operator's zero claim,
 // or freezes an over-claim against a receipt that failed its checks).
 func (g *spendGuard) settleable(ticketID string, amount uint64) error {
@@ -401,21 +399,21 @@ func (g *spendGuard) recorded(ticketID string) error {
 	return nil
 }
 
-// resolveSettled lowers a ticket to its debit once its settle is seen to
-// land: the charge the payer's settle carried, which settleable bound to the
-// verified charge, plus the protocol fee at the ticket's open-time rates.
-func (g *spendGuard) resolveSettled(ticketID string, feeBps, discountBps uint64, evidence string) error {
+// resolveSettled lowers a ticket to its debit once its settle txID is seen
+// confirmed, finalizing it: its ceiling, which its open locked, less what
+// the settle refunded to the payer.
+func (g *spendGuard) resolveSettled(ticketID string, refunded uint64, txID string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	e := g.index[ticketID]
-	if e == nil || e.Charged == nil {
-		return fmt.Errorf("ticket %s has no verified charge", ticketID)
+	switch {
+	case e == nil:
+		return fmt.Errorf("ticket %s is not in the ledger", ticketID)
+	case refunded > e.Ceiling:
+		return fmt.Errorf("the settle %s of ticket %s refunded %s USDC, more than its ceiling of %s", txID, ticketID, formatUSDC(refunded), formatUSDC(e.Ceiling))
 	}
-	debit, err := settledDebit(*e.Charged, feeBps, discountBps)
-	if err != nil {
-		return fmt.Errorf("ticket %s: %w", ticketID, err)
-	}
-	return g.resolveLocked(e, debit, evidence)
+	evidence := fmt.Sprintf("settle %s returned %s of its %s USDC to the payer", txID, formatUSDC(refunded), formatUSDC(e.Ceiling))
+	return g.resolveLocked(e, e.Ceiling-refunded, evidence)
 }
 
 // resolve lowers a ticket to the debit chain evidence other than its settle
@@ -631,32 +629,6 @@ func (g *spendGuard) takeInJournaled(rows []zs.TicketRecord) ([]ticketEntry, err
 		return nil, nil
 	}
 	return taken, g.saveLocked()
-}
-
-// maxFeeBps is the most protocol fee the contract allows.
-const maxFeeBps = 2000
-
-// settledDebit is a charge plus its protocol fee, as the contract computes
-// it.
-func settledDebit(charged, feeBps, discountBps uint64) (uint64, error) {
-	if feeBps > maxFeeBps {
-		return 0, fmt.Errorf("a protocol fee of %d basis points", feeBps)
-	}
-	if hi, _ := bits.Mul64(charged, feeBps); hi != 0 {
-		return 0, fmt.Errorf("a charge of %d overflows its fee", charged)
-	}
-	debit, carry := bits.Add64(charged, settle.NetFee(charged, feeBps, discountBps), 0)
-	if carry != 0 {
-		return 0, fmt.Errorf("a charge of %d overflows its debit", charged)
-	}
-	return debit, nil
-}
-
-// health is why the guard admits nothing, or nil.
-func (g *spendGuard) health() error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.blocked
 }
 
 // refusal is why the guard refuses any turn now: a block, or a hold.

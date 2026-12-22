@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/TxnLab/zerosignal/go/zs"
 )
 
 // maxRequestBytes bounds one request line. The host sends at most 512 KiB
@@ -36,7 +38,7 @@ const (
 )
 
 func main() {
-	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider, openChain: openChain}
+	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider, openChain: openChain, discover: discoverOperators}
 	if err := srv.serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "zerosignal: %v\n", err)
 		os.Exit(1)
@@ -48,6 +50,9 @@ type server struct {
 	openProvider func(context.Context, *pluginState) (*provider, error)
 	// openChain reaches mainnet for the payer's state.
 	openChain func(ctx context.Context, payer string) (payerChain, error)
+	// discover finds the operators and the models their nodes serve, for
+	// zs model, without a client.
+	discover func(ctx context.Context, payer string) ([]zs.Operator, error)
 	// state is nil until initialize opens it. The host stops a plugin whose
 	// initialize fails.
 	state *pluginState
@@ -291,7 +296,7 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 	s.turns.Add(1)
 	go func() {
 		defer s.turns.Done()
-		result := s.runTurn(ctx, params)
+		result := s.runTurn(ctx, turn, params)
 		cancel()
 		s.answerTurn(id, turn, result)
 	}()
@@ -313,36 +318,17 @@ func (s *server) answerTurn(id json.RawMessage, turn *runningTurn, result comple
 	close(turn.done)
 }
 
-// runTurn checks admission, opens the provider on the first turn, then
-// runs the turn.
-func (s *server) runTurn(ctx context.Context, params completeParams) completeResult {
+// runTurn checks admission, opens the client on the first turn, then runs
+// turn, the running one.
+func (s *server) runTurn(ctx context.Context, turn *runningTurn, params completeParams) completeResult {
 	if failure := s.checkAdmission(ctx); failure != nil {
 		return completeResult{Failure: failure}
 	}
-	p, err := s.openedProvider(ctx)
+	p, err := s.startClient(ctx, turn)
 	if err != nil {
-		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client", Message: err.Error()}}
+		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client", Message: "could not reach ZeroSignal: " + err.Error()}}
 	}
 	return p.turn(ctx, params)
-}
-
-// openedProvider is the provider, opened by the first caller that needs
-// it: the running turn, or a command while no turn runs.
-func (s *server) openedProvider(ctx context.Context) (*provider, error) {
-	s.mu.Lock()
-	p := s.provider
-	s.mu.Unlock()
-	if p != nil {
-		return p, nil
-	}
-	p, err := s.openProvider(ctx, s.state)
-	if err != nil {
-		return nil, fmt.Errorf("could not reach ZeroSignal: %w", err)
-	}
-	s.mu.Lock()
-	s.provider = p
-	s.mu.Unlock()
-	return p, nil
 }
 
 // cancelRunning cancels the running turn, the one params names or, for

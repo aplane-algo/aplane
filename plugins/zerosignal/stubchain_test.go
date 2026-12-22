@@ -179,6 +179,11 @@ func (c *stubChain) refund(_ context.Context, idRaw []byte, box escrow.TicketRec
 	return crypto.GetTxID(call.txn), paid, nil
 }
 
+// settled is a turn's, which the stub never runs.
+func (c *stubChain) settled(context.Context, string) (uint64, uint64, error) {
+	return 0, 0, errors.New("no settles in the stub chain")
+}
+
 // closeDeposit signs closeDeposit as the SDK composes it, and returns the
 // pool's ALGO to the payer.
 func (c *stubChain) closeDeposit(_ context.Context, signer transaction.TransactionSigner) (string, error) {

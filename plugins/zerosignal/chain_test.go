@@ -131,7 +131,8 @@ func TestStatusSaysAClosedPayerIsClosed(t *testing.T) {
 	}
 }
 
-// A refund's evidence is only the escrow's USDC transfers to the payer.
+// A refund's or settle's evidence is only the escrow's USDC transfers: to
+// the payer, and to anyone.
 func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 	payer := mustAddress(testPayer)
 	app := crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID)
@@ -142,7 +143,7 @@ func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 		edit(&txn)
 		return models.PendingTransactionResponse{Transaction: types.SignedTxn{Txn: txn}}
 	}
-	got := usdcPaid([]models.PendingTransactionResponse{
+	toPayer, total := usdcPaid([]models.PendingTransactionResponse{
 		inner(func(*types.Transaction) {}),
 		inner(func(t *types.Transaction) { t.AssetAmount = 50 }),
 		inner(func(t *types.Transaction) { t.AssetReceiver = funder }),
@@ -151,8 +152,8 @@ func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 		inner(func(t *types.Transaction) { t.AssetSender = funder }),
 		inner(func(t *types.Transaction) { t.Type = types.PaymentTx }),
 	}, testPayer)
-	if got != 150 {
-		t.Fatalf("usdcPaid = %d, want 150", got)
+	if toPayer != 150 || total != 250 {
+		t.Fatalf("usdcPaid = %d to the payer, %d in all; want 150 and 250", toPayer, total)
 	}
 }
 
