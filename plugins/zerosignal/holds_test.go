@@ -154,7 +154,7 @@ func admissionServer(t *testing.T, view payerView) (*server, *stubChain, *int) {
 }
 
 func runTestTurn(srv *server) *providerFailure {
-	return srv.runTurn(context.Background(), completeParams{AskID: "a", Round: 1, SettingsRevision: "1"}).Failure
+	return srv.runTurn(context.Background(), nil, completeParams{AskID: "a", Round: 1, SettingsRevision: "1"}).Failure
 }
 
 // The first turn of a process compares the ledger with the chain before
@@ -296,7 +296,7 @@ func TestRecoverRestoredHoldsSpendingUntilMidnight(t *testing.T) {
 	if failure := runTestTurn(srv); failure == nil || failure.Code != "spending_blocked" || !strings.Contains(failure.Message, held) || reads != 0 {
 		t.Fatalf("turn = %+v, %d chain reads", failure, reads)
 	}
-	if text := srv.state.ledgerText(); !strings.Contains(text, "Hold:        "+held) {
+	if text := srv.state.ledgerText(false); !strings.Contains(text, "Hold:        "+held) {
 		t.Fatalf("status:\n%s", text)
 	}
 

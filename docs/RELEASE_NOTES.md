@@ -9,6 +9,110 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **`apdeploy chat` builds deployments by talking with a model.** It gives
+  the model of a model provider plugin, such as ZeroSignal, the tools
+  `apdeploy --mcp` serves, over a workspace, in a chat window or with
+  `--plain` line by line. The model acts as the agent and never signs; it
+  is offered no plugin's commands, and apdeploy runs no plugin but the
+  provider. The person agrees first to what leaves the machine, and again
+  when the provider's settings or the nodes change. What its turns spend
+  is bounded by the provider's own per-ask and daily caps, which the
+  consent shows with the payer's balance; `/balance` shows the balance
+  again. The conversation is kept in memory; `/save` writes it to the
+  workspace, every turn included, those the conversation sent to the model
+  keeps nothing of among them, and with `/balance` still works after the
+  session ends.
+  apdeploy finds the provider in apshell's client data directory
+  (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
+  time, and its credential directory defaults to the `apdeploy` directory
+  there when neither `-d` nor `APDEPLOY_DATA` names one. See
+  [USER_APDEPLOY.md](USER_APDEPLOY.md#7-talking-to-a-model).
+
+- **With several model provider plugins enabled, `ask` uses the first.**
+  It used to refuse. apshell and apdeploy both take the first in
+  `plugins.yaml` and warn once, naming the ones they pass over.
+
+- **A plugin's state directory is in `APLANE_PLUGIN_STATE_DIR`.** The
+  variable was `APSHELL_PLUGIN_STATE_DIR`; apshell is no longer the only
+  client-side program that hosts plugins. The directory itself,
+  `$APCLIENT_DATA/plugin-state/<name>`, is unchanged, and the old name is
+  no longer set: a plugin that reads it must read the new one. The
+  bundled ZeroSignal plugin and the haystack example do. apshell's `ask`
+  loop moved into its own package, `internal/modelask`, for apdeploy to
+  share.
+
+- **`ask` answers a call with bad arguments instead of ending.** A tool
+  call whose arguments do not match the tool's schema now runs nothing and
+  is answered with an error giving the reason, counting against the ask's
+  calls, so the model can call it again; it used to end the ask. A batch
+  that repeats an ID, or has arguments that are not one JSON object, still
+  ends it.
+
+- **A reply may make any number of tool calls.** The limit of four calls a
+  reply is gone, for `ask` and `apdeploy chat`; each turn keeps its limits
+  on rounds and calls. A reply that asks for more calls than the turn has
+  left runs none of them and is not kept: the host tells the model how many
+  it asked for and how many are left, and the turn goes on.
+
+- **A reply cut off at the output limit no longer ends the turn.** A reply
+  with `finish_reason` `length` runs none of its calls and is not kept; the
+  host tells the model it was cut off and to write less in one reply, and
+  the turn goes on within its rounds. It used to end the ask. A reply not
+  kept, cut off or asking for too many calls, stays in the conversation as
+  a placeholder followed by the host's note, so the roles still alternate;
+  two in a row end the turn. A turn the model never replied to, or whose
+  replies were all not kept, leaves nothing in the conversation, the
+  message that started it included.
+
+- **Hosts count no spend: the provider's caps bound it.** `ask` and
+  `apdeploy chat` no longer count what model turns cost, and show no spend
+  after a turn. A metered provider's own per-ask and daily caps bound it,
+  and consent shows them. A paid turn must still be billed in the payer's
+  asset under a verified receipt, its settlement pending or confirmed, or
+  the ask ends. The billing a response carries is narrowed to `asset`,
+  `decimals`, `receipt` and `settlement`: `reserved`, `operator_charge`,
+  `total_debit` and `network_fee` are gone, and a failure carries none.
+
+- **A model provider may report its payer's balance.** `providerStatus`'s
+  payer takes an optional `balance`, in base units, which the host only
+  shows: one missing, unreadable or malformed is shown as unknown, and
+  never holds up consent or a turn, nor asks for consent again when it
+  changes. ZeroSignal reports the payer's USDC, read from mainnet at most
+  once a minute and again after each turn. `ask` shows it when it asks you
+  to allow asks, and `apdeploy chat` at consent and in `/balance`.
+
+- **`zs model` lists the models ZeroSignal nodes serve, and sets one.**
+  With no name it lists each model the nodes serve now that answers in
+  text, how many nodes serve it, and the context window and output they
+  declare, marking the one set; it says how many answer only in other
+  forms, such as images, which an ask cannot use. It lists at most 30, and
+  `zs model --find <text>` those whose names contain text.
+  `zs model <name>` changes the model through the same confirmation as
+  `zs cap`, and asks consent again; it takes only a model a node serves
+  now that answers in text, unless `--any` is given, and never a name no
+  setting could hold. Each turn now asks for up to 8192 tokens
+  of output, from 2048. Both read the nodes with one run of the SDK's node
+  discovery, which reads the escrow's operators from mainnet algod and
+  probes each node through a relay, bounded to 30 seconds; they open no
+  client, so nothing refunds or refreshes behind them.
+
+- **ZeroSignal confirms a turn's settle from what it paid out.** The plugin
+  used to read the ticket's box during the turn for the protocol fee rates
+  fixed at its open, and missed them when content came before the open
+  landed and the receipt after the settle had: the ticket then stayed at
+  its ceiling in the plugin's ledger, filling the daily cap with spend that
+  never happened. It now reads the settle's inner transactions once it is
+  confirmed, and the debit is the ticket's ceiling less the USDC refunded
+  to the payer, whenever the open and the settle landed. A settle that
+  pays out confirms whether or not it was atomic; one that only recorded
+  its half stays pending.
+
+- **`zs status` says frozen USDC cannot be spent,** and `zs recover` on a
+  payer `zs withdraw all` closed no longer asks for its pool to be funded.
+  `zs status` on such a payer says its account is closed, not what minimum
+  balance it would hold, and that its tickets are kept in the ledger until
+  their rounds pass, not at their ceiling until settled.
+
 - **apagent is now apdeploy.** The binary and its command are renamed, and
   so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema
   `aplane.apdeploy-nodes.v1`, the default enrollment label

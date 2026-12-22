@@ -15,7 +15,10 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/TxnLab/zerosignal/go/zs"
 )
 
 // maxRequestBytes bounds one request line. The host sends at most 512 KiB
@@ -35,7 +38,7 @@ const (
 )
 
 func main() {
-	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider, openChain: openChain}
+	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider, openChain: openChain, discover: discoverOperators}
 	if err := srv.serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "zerosignal: %v\n", err)
 		os.Exit(1)
@@ -47,6 +50,9 @@ type server struct {
 	openProvider func(context.Context, *pluginState) (*provider, error)
 	// openChain reaches mainnet for the payer's state.
 	openChain func(ctx context.Context, payer string) (payerChain, error)
+	// discover finds the operators and the models their nodes serve, for
+	// zs model, without a client.
+	discover func(ctx context.Context, payer string) ([]zs.Operator, error)
 	// state is nil until initialize opens it. The host stops a plugin whose
 	// initialize fails.
 	state *pluginState
@@ -69,6 +75,11 @@ type server struct {
 	// slotsChecked is the ledger compared with the chain, once a process,
 	// before its first paid admission.
 	slotsChecked bool
+	// balance is the payer's balance as providerStatus last read it, on the
+	// serving goroutine; balanceStale says a turn ended since, which may
+	// have moved the payer's USDC, so the next status reads it again.
+	balance      readBalance
+	balanceStale atomic.Bool
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
 	// ops are the settings changes waiting for their confirmation, read and
@@ -198,7 +209,7 @@ func (s *server) dispatch(req request) (any, *rpcError) {
 		if s.state == nil {
 			return nil, &rpcError{Code: errCodeInvalidRequest, Message: errNotInitialized.Error()}
 		}
-		return s.state.settings.status(), nil
+		return s.providerStatus(), nil
 	case methodCancelComplete:
 		var params cancelCompleteParams
 		if err := decodeParams(req.Params, &params); err != nil {
@@ -285,37 +296,37 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 	s.turns.Add(1)
 	go func() {
 		defer s.turns.Done()
-		result := s.runTurn(ctx, params)
+		result := s.runTurn(ctx, turn, params)
 		cancel()
-		// The turn ends before its answer goes out, so the host's next
-		// round never finds it still running.
-		s.mu.Lock()
-		s.running = nil
-		s.mu.Unlock()
-		_ = s.write(&response{JSONRPC: jsonrpcVersion, ID: id, Result: result})
-		close(turn.done)
+		s.answerTurn(id, turn, result)
 	}()
 	return completeResult{}, true
 }
 
-// runTurn checks admission, opens the provider on the first turn, then
-// runs the turn.
-func (s *server) runTurn(ctx context.Context, params completeParams) completeResult {
+// answerTurn writes a finished turn's answer and ends the turn. The answer
+// goes out, and the turn ends, under the lock a cancel and the next round
+// take: a cancel finds the turn running until its answer is written, so it
+// never answers already_finished ahead of it, and the host's next round
+// never finds it still running. The next status reads the payer's balance
+// again.
+func (s *server) answerTurn(id json.RawMessage, turn *runningTurn, result completeResult) {
+	s.balanceStale.Store(true)
+	s.mu.Lock()
+	_ = s.write(&response{JSONRPC: jsonrpcVersion, ID: id, Result: result})
+	s.running = nil
+	s.mu.Unlock()
+	close(turn.done)
+}
+
+// runTurn checks admission, opens the client on the first turn, then runs
+// turn, the running one.
+func (s *server) runTurn(ctx context.Context, turn *runningTurn, params completeParams) completeResult {
 	if failure := s.checkAdmission(ctx); failure != nil {
 		return completeResult{Failure: failure}
 	}
-	s.mu.Lock()
-	p := s.provider
-	s.mu.Unlock()
-	if p == nil {
-		var err error
-		if p, err = s.openProvider(ctx, s.state); err != nil {
-			return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client",
-				Message: "could not reach ZeroSignal: " + err.Error()}}
-		}
-		s.mu.Lock()
-		s.provider = p
-		s.mu.Unlock()
+	p, err := s.startClient(ctx, turn)
+	if err != nil {
+		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client", Message: "could not reach ZeroSignal: " + err.Error()}}
 	}
 	return p.turn(ctx, params)
 }

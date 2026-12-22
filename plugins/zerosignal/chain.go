@@ -89,6 +89,9 @@ type payerChain interface {
 	// it to be confirmed. It returns the call's ID and the USDC its inner
 	// transfers paid the payer.
 	refund(ctx context.Context, idRaw []byte, box escrow.TicketRecord, signer transaction.TransactionSigner) (string, uint64, error)
+	// settled waits for the settle txID to be confirmed and returns the
+	// USDC its escrow inner transfers paid the payer, and paid in all.
+	settled(ctx context.Context, txID string) (toPayer, total uint64, err error)
 	// closeDeposit closes the payer's ticket pool through signer and waits
 	// for it to be confirmed.
 	closeDeposit(ctx context.Context, signer transaction.TransactionSigner) (string, error)
@@ -106,7 +109,9 @@ type chainClient struct {
 
 var errNotMainnet = errors.New("the algod endpoint is not on Algorand mainnet")
 
-func openChain(ctx context.Context, payer string) (payerChain, error) {
+// mainnetAlgod is the SDK's default mainnet algod endpoint, checked by its
+// genesis hash to be mainnet.
+func mainnetAlgod(ctx context.Context) (algod.Client, error) {
 	cfg := algod.Config{Network: string(algod.NetworkMainnet)}
 	if err := cfg.Resolve(); err != nil {
 		return nil, err
@@ -121,6 +126,14 @@ func openChain(ctx context.Context, payer string) (payerChain, error) {
 	}
 	if string(params.GenesisHash) != string(mainnetDeployment.GenesisHash[:]) {
 		return nil, errNotMainnet
+	}
+	return ac, nil
+}
+
+func openChain(ctx context.Context, payer string) (payerChain, error) {
+	ac, err := mainnetAlgod(ctx)
+	if err != nil {
+		return nil, err
 	}
 	ec, err := escrow.NewClient(mainnetDeployment.EscrowAppID, ac)
 	if err != nil {
@@ -221,21 +234,35 @@ func (c *chainClient) refund(ctx context.Context, idRaw []byte, box escrow.Ticke
 	if err != nil {
 		return sent.TxID, 0, err
 	}
-	return sent.TxID, usdcPaid(info.InnerTxns, c.payer), nil
+	paid, _ := usdcPaid(info.InnerTxns, c.payer)
+	return sent.TxID, paid, nil
 }
 
-// usdcPaid is the USDC the escrow's inner transfers paid to address.
-func usdcPaid(inner []models.PendingTransactionResponse, address string) uint64 {
+func (c *chainClient) settled(ctx context.Context, txID string) (uint64, uint64, error) {
+	info, err := c.confirm(ctx, txID)
+	if err != nil {
+		return 0, 0, err
+	}
+	toPayer, total := usdcPaid(info.InnerTxns, c.payer)
+	return toPayer, total, nil
+}
+
+// usdcPaid is the USDC the escrow's inner transfers paid to address, and
+// paid in all.
+func usdcPaid(inner []models.PendingTransactionResponse, address string) (toAddress, total uint64) {
 	escrowAddress := crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID)
-	var paid uint64
 	for _, t := range inner {
 		txn := t.Transaction.Txn
-		if txn.Type == types.AssetTransferTx && txn.Sender == escrowAddress && txn.AssetSender.IsZero() &&
-			uint64(txn.XferAsset) == mainnetDeployment.USDCAssetID && txn.AssetReceiver.String() == address {
-			paid = saturatingAdd(paid, txn.AssetAmount)
+		if txn.Type != types.AssetTransferTx || txn.Sender != escrowAddress || !txn.AssetSender.IsZero() ||
+			uint64(txn.XferAsset) != mainnetDeployment.USDCAssetID {
+			continue
+		}
+		total = saturatingAdd(total, txn.AssetAmount)
+		if txn.AssetReceiver.String() == address {
+			toAddress = saturatingAdd(toAddress, txn.AssetAmount)
 		}
 	}
-	return paid
+	return toAddress, total
 }
 
 func (c *chainClient) closeDeposit(ctx context.Context, signer transaction.TransactionSigner) (string, error) {
@@ -282,6 +309,12 @@ func readPayer(ctx context.Context, chain payerChain) payerView {
 	v.Pool, v.PoolErr = chain.pool(ctx)
 	v.Terms, v.TermsErr = chain.terms(ctx)
 	return v
+}
+
+// closed reports a payer whose account was read and holds nothing and no
+// escrow opt-in: one zs withdraw all closed, or never funded.
+func (v payerView) closed() bool {
+	return v.AccountErr == nil && v.Account.MicroAlgos == 0 && !v.Account.EscrowOptedIn
 }
 
 // poolTarget is what the payer's pool must hold so the SDK has one ticket

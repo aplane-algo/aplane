@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"strings"
 	"unicode"
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -43,15 +43,23 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	if question == "" {
 		return nil, fmt.Errorf("usage: ask <question>")
 	}
-	provider, err := r.app().SelectModelProvider()
-	if errors.Is(err, apshellapp.ErrNoModelProvider) {
+	provider, others, err := r.app().SelectModelProvider()
+	if errors.Is(err, modelask.ErrNoProvider) {
 		return nil, fmt.Errorf("%w: enable a plugin whose manifest sets model_provider in plugins.yaml", err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	name := provider.Manifest.Name
-	model := r.app().ModelProviderPlugin(name)
+	warning := ""
+	if len(others) > 0 {
+		warning = modelask.PassedOverText(name, others)
+	}
+	if warning != "" && warning != r.askPassedOver {
+		r.print(termsafe.Line(warning) + "\n")
+	}
+	r.askPassedOver = warning
+	model := modelask.PluginProvider{Host: r.app().Plugins, Name: name}
 	status, err := model.Status(r.commandContext())
 	if err != nil {
 		return nil, err
@@ -69,7 +77,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 				return err
 			}), nil
 		}
-		r.askConsent = &apshellapp.AskConsent{Scope: scope, Status: *status}
+		r.askConsent = &modelask.Consent[apshellapp.AskScope]{Scope: scope, Status: *status}
 	}
 
 	// Every command the ask runs, and the signer requests they make, run
@@ -126,7 +134,12 @@ func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) s
 	if p := status.Payer; p != nil {
 		asset := termsafe.Line(p.Asset)
 		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s an ask and %s %s a day\n",
-			p.Address, termsafe.Line(p.Network), askAmountText(p.PerAskLimit, p.Decimals), asset, askAmountText(p.DailyLimit, p.Decimals), asset)
+			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
+		if balance, ok := modelask.BalanceText(p); ok {
+			payer += "           which holds " + balance + ", as the provider last read it\n"
+		} else {
+			payer += "           whose balance is unknown: the provider could not read it\n"
+		}
 		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on. `%s` shows what it has spent,\nand `%s` recovers unfinished payments.\n",
 			termsafe.Line(p.Network), termsafe.Line(p.StatusCommand), termsafe.Line(p.RecoverCommand))
 	}
@@ -152,30 +165,6 @@ func askRequired(required bool) string {
 	return "not required"
 }
 
-// askAmountText is a checked amount in base units in its asset's units.
-func askAmountText(amount string, decimals uint64) string {
-	n, _ := new(big.Int).SetString(amount, 10)
-	return askUnitsText(n, decimals)
-}
-
-// askUnitsText is n base units in units with decimals places, without
-// trailing zeros: 1500000 with 6 decimals is 1.5.
-func askUnitsText(n *big.Int, decimals uint64) string {
-	digits := n.String()
-	places := int(decimals)
-	if places == 0 {
-		return digits
-	}
-	if len(digits) <= places {
-		digits = strings.Repeat("0", places-len(digits)+1) + digits
-	}
-	whole, fraction := digits[:len(digits)-places], strings.TrimRight(digits[len(digits)-places:], "0")
-	if fraction == "" {
-		return whole
-	}
-	return whole + "." + fraction
-}
-
 // askProse prints the model's Unicode spaces, such as the narrow no-break
 // spaces some models put between numbers and units, as plain spaces, so
 // termsafe does not escape them; format and control characters, bidi
@@ -191,22 +180,22 @@ func askProse(s string) string {
 
 // renderAskResult ends an ask with the model's answer, or one line saying
 // why there is none.
-func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult) error {
+func renderAskResult(w io.Writer, provider string, result *modelask.Result) error {
 	var text string
 	switch result.End {
-	case apshellapp.AskAnswered:
+	case modelask.Answered:
 		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(askProse(strings.TrimSpace(result.Answer))))
-	case apshellapp.AskInterrupted:
+	case modelask.Interrupted:
 		text = "Ask cancelled."
 		var cancelled *manager.CompleteCancelledError
 		if errors.As(result.Err, &cancelled) && cancelled.Unconfirmed() {
 			text += " " + termsafe.Line(provider) + " did not confirm the model turn's cancel and was stopped."
 		}
-	case apshellapp.AskProviderFailed:
+	case modelask.ProviderFailed:
 		text = fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
-	case apshellapp.AskProviderError:
+	case modelask.ProviderError:
 		text = fmt.Sprintf("%s failed: %s", termsafe.Line(provider), termsafe.Line(result.Err.Error()))
-	case apshellapp.AskInvalidReply:
+	case modelask.InvalidReply:
 		text = "Ask stopped: the model's reply was invalid: " + termsafe.Line(result.Err.Error())
 	default:
 		text = "Ask stopped: " + termsafe.Line(result.Err.Error())
@@ -230,7 +219,7 @@ type askTools struct {
 	handlers map[string]server.ToolHandlerFunc
 }
 
-var _ apshellapp.ToolExecutor = (*askTools)(nil)
+var _ modelask.ToolExecutor = (*askTools)(nil)
 
 func newAskTools(state *REPLState, scope apshellapp.AskScope, watch *apshellapp.AskWatch) (*askTools, error) {
 	table := mcpTools(state, askHost)

@@ -23,7 +23,9 @@ var apdeployPackagePrefixes = []string{
 // or the signer's provider registrations either, the packages
 // cmd/apshell/deps_test.go keeps from the shell. And it shares nothing of
 // apshell's client: not its single signer connection, nor the enrollment
-// bound to apshell's configuration and endpoint registry.
+// bound to apshell's configuration and endpoint registry. It shares apshell's
+// plugin manager only to host a model provider for its chat, which
+// chat_boundary_test.go holds it to.
 var apdeployForbiddenTransitive = []string{
 	modulePrefix + "/internal/protocol",
 	modulePrefix + "/internal/adminproto",

@@ -642,13 +642,14 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
 | `model` | The model the provider answers with; required |
 | `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
 | `relay_required`, `tee_required` | The provider's routing and attestation requirements |
-| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, and `status_command` and `recover_command`, the provider's commands as a person types them that show what the payer spent and recover its unfinished payments, which the host shows when it asks the person to allow asks |
+| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, which alone bound what asks spend, and `status_command` and `recover_command`, the provider's commands as a person types them that show the payer's state and recover its unfinished payments, which the host shows when it asks the person to allow asks |
+| `payer.balance` | Optional: what the payer can still spend on asks, in base units, as the provider last read it; left out when it could not. It is informational only: the host shows it, does not bind consent to it, and shows one that is missing or malformed as unknown, which never holds up consent, a turn or a session. ZeroSignal reports the payer's USDC, read from mainnet at most once a minute and again after each turn |
 
 Money amounts here and in `complete` are unsigned base-10 integer strings in
 base units that fit in 64 bits. The host refuses an ask on a status it cannot
 check: no model or revision, or a payer with a bad address, asset, decimals
-(at most 19) or limit, or a status or recovery command that is empty or over
-64 bytes.
+(at most 19) or limit, or a status or recovery command that is empty or
+over 64 bytes. It does not check `balance` there.
 
 #### complete
 
@@ -715,11 +716,8 @@ setting.
     "billing": {
       "asset": "USDC",
       "decimals": 6,
-      "reserved": "12000",
-      "operator_charge": "2310",
       "receipt": "verified",
-      "settlement": "pending",
-      "network_fee": {"asset": "ALGO", "decimals": 6, "amount": "2000"}
+      "settlement": "pending"
     }
   }
 }
@@ -733,8 +731,8 @@ setting.
 | `request.messages` | `system`, `user`, `assistant` and `tool` messages; a `tool` message carries `tool_call_id` |
 | `request.tools` | The functions offered; absent in the round where the model must answer |
 | `result.response` | One choice: an answer (`finish_reason` `stop`, text content) or calls (`finish_reason` `tool_calls`) |
-| `result.billing` | What the turn cost, as far as the provider knows: `reserved`, `operator_charge`, `total_debit` (the whole debit, protocol fee included), `receipt`, `settlement` and `network_fee`; an amount not yet known is omitted |
-| `result.failure` | In place of `response`: `{kind, code, message, billing}` for an expected failure |
+| `result.billing` | How a metered provider's response was paid for: in which `asset`, with `decimals` places, whether its `receipt` verified, and whether its `settlement` is `pending` or `confirmed`. What the turn cost is not reported: the provider's per-ask and daily limits bound it |
+| `result.failure` | In place of `response`: `{kind, code, message}` for an expected failure |
 
 A result carries exactly one of `response` or `failure`. Failure kinds are
 `unfunded`, `unavailable`, `refused`, `cancelled`, `unverified`,
@@ -749,10 +747,8 @@ cancels, is cancelled with [`cancelComplete`](#cancelcomplete).
 `billing` is optional for an unmetered provider, one whose status has no
 `payer`. A metered provider's response is used only
 with billing in the payer's asset, `receipt` `verified` and `settlement`
-`pending` or `confirmed`; otherwise no tool runs and no answer counts, and
-the turn may have been charged with nothing reported. A metered provider's
-failure carries billing whenever the turn may have cost anything; one
-without it says the turn was refused before it spent. The host shows no
+`pending` or `confirmed`; otherwise no tool runs, no answer counts and
+the ask ends. A failure carries no billing. The host counts and shows no
 charges; the provider's own commands show what it spent. The encoded params
 of a request and
 the encoded result of a reply are each bounded by 512 KiB
@@ -775,20 +771,41 @@ The provider keeps reading its input while it generates, so the cancel
 reaches it. It cancels only that turn's work, and answers `cancelled` once it
 has stopped starting new work for the turn and recorded what may still be
 charged, or `already_finished` for a turn it had finished or never started; a
-duplicate or late cancel is harmless. The turn's own late answer is dropped.
-A provider that confirms keeps running. One that does not answer in time,
-answers anything else, or cannot be written to is stopped, and the ask says
-so (`manager.CompleteCancelledError`, `Unconfirmed`). Either way the
-cancelled turn's billing is lost: a confirmed cancel says the provider
-stopped the turn, not what it had cost by then. Other plugins' calls keep
+duplicate or late cancel is harmless. A provider that confirms keeps
+running. One that does not answer in time, answers anything else, or cannot
+be written to is stopped, and the ask says so
+(`manager.CompleteCancelledError`, `Unconfirmed`). Once the cancel is sent
+the turn's own answer is dropped (`jsonrpc.Client.CallCancelling` sends the
+cancel on the same connection), whenever the provider wrote it: a
+cancelled turn's reply never reaches the conversation. Other plugins' calls keep
 the one-second abandonment.
 
 ### Model Providers
 
-A plugin whose manifest sets `model_provider` supplies the model for `ask`.
-apshell uses one only when it is the sole enabled provider. Beyond the core
-methods it answers [`providerStatus`](#providerstatus), [`complete`](#complete)
+A plugin whose manifest sets `model_provider` supplies the model for
+apshell's `ask` and `apdeploy chat`. Each host uses the first provider
+`plugins.yaml` enables (`modelask.SelectProvider`) and warns once, naming
+the others, when there are several; one that fails to load is skipped, as
+discovery skips any plugin, so the next is used. Beyond the core methods a
+provider answers [`providerStatus`](#providerstatus), [`complete`](#complete)
 and [`cancelComplete`](#cancelcomplete).
+
+The two hosts share the client data root (`plugins.yaml`,
+`plugins.available/`, `plugin-state/`), so one payer serves both, and the
+state lock lets one of them run a provider at a time. They offer it
+differently:
+
+| | apshell | apdeploy |
+|---|---|---|
+| Plugins it starts | Every enabled plugin, on use | The provider alone |
+| Methods it calls | All of them | `providerStatus`, `complete` and `cancelComplete` |
+| The provider's commands | Typed at the prompt, by the person only | None: funding, settings and recovery stay in apshell |
+| Tools the model is offered | apshell's, with the other plugins' commands through `execute` | apdeploy's, and no plugin's |
+| Conversation | One ask, with a fresh conversation | A chat of the person's turns, the history kept between them |
+
+A provider learns nothing of which host runs it; the consent each host asks
+for binds the provider's name with its settings, so a different provider
+is always agreed to again.
 
 A provider gets a minimal context from its first start, whatever the first
 command is: `initialize` carries the network but no algod URL or token, and
@@ -1174,7 +1191,7 @@ The `groupMode` field is the top-level selector for the flow; `presign-plan` req
 `pluginSigners` entry for every plugin-owned slot, and `pregrouped-signed` uses no
 `pluginSigners`.
 
-Supporting machinery: a **per-plugin state directory** (`APSHELL_PLUGIN_STATE_DIR`) for
+Supporting machinery: a **per-plugin state directory** (`APLANE_PLUGIN_STATE_DIR`) for
 persisting keys, cursors, or watermarks across invocations, and a role-aware review
 renderer that shows, per slot, which party signs it, its valid rounds and who
 authorizes a slot handed over signed, and the fees APlane-managed accounts pay.
@@ -1490,14 +1507,14 @@ filtering" below describes, plus one variable APlane sets:
 
 | Variable | Description |
 |----------|-------------|
-| `APSHELL_PLUGIN_STATE_DIR` | Private persistent state directory for this plugin, under `$APCLIENT_DATA/plugin-state/<name>`, where `<name>` is the manifest `name` |
+| `APLANE_PLUGIN_STATE_DIR` | Private persistent state directory for this plugin, under `$APCLIENT_DATA/plugin-state/<name>`, where `<name>` is the manifest `name` |
 
 The network and algod settings arrive in `initialize`, not in the environment.
 Algod settings are read from the `networks.<network>.algod` section of `config.yaml`. If algod is not configured for the current network, `algodUrl` and `algodToken` are empty strings and the plugin must handle this gracefully. A model provider always gets them empty.
 
-`APSHELL_PLUGIN_STATE_DIR` is writable by the plugin and is preserved by
+`APLANE_PLUGIN_STATE_DIR` is writable by the plugin and is preserved by
 default. APlane takes a non-blocking advisory lock on a lockfile in that
-directory before starting the plugin; if another shell already has the same
+directory before starting the plugin; if another host (apshell or apdeploy) already has the same
 plugin state open, startup fails clearly instead of allowing concurrent
 mutation. The state directory may contain plugin-owned signing material or
 protocol state. Removing a plugin from `plugins.yaml` or deleting its executable
@@ -1691,7 +1708,7 @@ External plugins run in OS-level sandboxes that restrict filesystem access. This
 - `/etc/ssl`, `/etc/ca-certificates` (read-only, when present) - TLS certificates
 - `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf` (read-only, when present) - DNS resolution
 - Plugin directory (read-only) - the plugin's own files
-- Plugin state directory (read-write), when `APSHELL_PLUGIN_STATE_DIR` is set
+- Plugin state directory (read-write), when `APLANE_PLUGIN_STATE_DIR` is set
 - `/tmp` (read-write) - a private tmpfs, not the host `/tmp`
 - `/proc` and `/dev` - fresh mounts for the sandbox
 - Network - enabled for all external plugins for algod, KMD, or indexer API calls
@@ -1702,7 +1719,7 @@ External plugins run in OS-level sandboxes that restrict filesystem access. This
 - `/etc/ssl` (read-only) - TLS certificates
 - `/etc/resolv.conf`, `/etc/hosts` (read-only) - DNS resolution
 - Plugin directory (read-only) - the plugin's own files
-- Plugin state directory (read-write), when `APSHELL_PLUGIN_STATE_DIR` is set
+- Plugin state directory (read-write), when `APLANE_PLUGIN_STATE_DIR` is set
 - `/tmp`, `/private/tmp`, and `/var/folders` (read-write) - temporary files
 - File metadata (stat) on any path; file contents stay behind the allowlist
 - Allowlisted Mach lookup services required by Go/Node.js DNS, TLS, and runtime
@@ -1727,7 +1744,7 @@ Plugins start from an explicit allowlist rather than inheriting the host
 environment. Only these variables pass from the host into the sandbox:
 - Base runtime variables: `HOME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `TZ`,
   `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`,
-  `APSHELL_PLUGIN_STATE_DIR`, `__CF_USER_TEXT_ENCODING`, and `PATH` (rewritten
+  `APLANE_PLUGIN_STATE_DIR`, `__CF_USER_TEXT_ENCODING`, and `PATH` (rewritten
   to keep only entries under `/usr/`, `/bin/`, `/lib/`, `/lib64/`, and `/sbin/`)
 - Additional variable names explicitly declared in the plugin manifest's `env`
   array. A manifest's `env` list is its consent surface: operators reviewing or

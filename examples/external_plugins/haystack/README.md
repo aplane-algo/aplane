@@ -112,7 +112,7 @@ verified one, with nothing changed but that group ID.
 
 The plugin uses Haystack's public free-tier key, which allows 30 requests a
 minute and 2,500 quotes a day per IP. To use your own key, put it in a file
-named `api-key` in the plugin's state directory (`APSHELL_PLUGIN_STATE_DIR`,
+named `api-key` in the plugin's state directory (`APLANE_PLUGIN_STATE_DIR`,
 which apshell sets).
 
 The key can't come from an environment variable: the plugin sandbox strips

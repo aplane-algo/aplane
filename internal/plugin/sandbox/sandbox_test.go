@@ -50,7 +50,7 @@ func TestFilterEnv(t *testing.T) {
 		"APSHELL_EXTRA_SECRET=operator_set",
 		"APSHELL_NETWORK=testnet",
 		"RETI_APP_ID=12345",
-		"APSHELL_PLUGIN_STATE_DIR=/var/lib/plugin-state",
+		"APLANE_PLUGIN_STATE_DIR=/var/lib/plugin-state",
 		"__CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0",
 	}
 
@@ -106,8 +106,8 @@ func TestFilterEnv(t *testing.T) {
 	if envMap["TERM"] != "xterm" {
 		t.Error("filterEnv should keep TERM")
 	}
-	if envMap["APSHELL_PLUGIN_STATE_DIR"] != "/var/lib/plugin-state" {
-		t.Error("filterEnv should keep APSHELL_PLUGIN_STATE_DIR")
+	if envMap["APLANE_PLUGIN_STATE_DIR"] != "/var/lib/plugin-state" {
+		t.Error("filterEnv should keep APLANE_PLUGIN_STATE_DIR")
 	}
 	if envMap["RETI_APP_ID"] != "12345" {
 		t.Error("filterEnv should keep a manifest-declared non-secret config variable")

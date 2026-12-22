@@ -17,6 +17,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/docassets"
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
@@ -299,31 +300,50 @@ func TestAskConsent(t *testing.T) {
 	}
 }
 
+// With several model providers enabled, ask uses the first in plugins.yaml
+// and says so, once.
+func TestAskWarnsOnceWhenSeveralProvidersAreEnabled(t *testing.T) {
+	state, plugins, out := newAskTestState(t, askAnswer("Hello."), askAnswer("Hello again."))
+	other := askProviderPlugin(t.TempDir())
+	other.Manifest.Name = "other"
+	plugins.SetCachedPluginsForTest([]*discovery.Plugin{askProviderPlugin(t.TempDir()), askWeatherPlugin(t.TempDir()), other})
+	state.LineReader = askAnswers(t, "y")
+
+	warning := "Several model provider plugins are enabled: using zs, the first in plugins.yaml, and not other."
+	for range 2 {
+		if err := typed(t, state, "ask hello"); err != nil {
+			t.Fatalf("ask = %v", err)
+		}
+	}
+	if got := strings.Count(out.String(), warning); got != 1 || len(plugins.requests) != 2 {
+		t.Fatalf("two asks warned %d times and sent %d requests, output %q, want one warning and both sent", got, len(plugins.requests), out.String())
+	}
+}
+
 // A metered provider's consent shows its model, payer, limits and routing,
 // and that inference is paid on the payer's network; an ask prints no
 // charges. Any change in the provider's settings asks again.
 func TestAskShowsTheProviderSettingsAndNoCharges(t *testing.T) {
-	billing := func(settlement, total string) *jsonrpc.ProviderBilling {
-		return &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement,
-			Reserved: "300000", OperatorCharge: "2310", TotalDebit: total,
-			NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6, Amount: "2000"}}
+	billing := func(settlement string) *jsonrpc.ProviderBilling {
+		return &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement}
 	}
 	turn := askCalls(executeCall("status"))
 	state, plugins, out := newAskTestState(t,
 		func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
 			result := turn(params)
-			result.Billing = billing("confirmed", "2541")
+			result.Billing = billing("confirmed")
 			return result
 		},
 		func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
 			result := askAnswer("Done.")(params)
-			result.Billing = billing("pending", "")
+			result.Billing = billing("pending")
 			return result
 		},
 	)
 	plugins.status = jsonrpc.ProviderStatus{Model: "qwen-tools", SettingsRevision: "4", TEERequired: true,
 		Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover"}}
+			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover",
+			Balance: "2500000"}}
 	state.LineReader = askAnswers(t, "y")
 	if err := typed(t, state, "ask go"); err != nil {
 		t.Fatalf("ask = %v", err)
@@ -331,7 +351,8 @@ func TestAskShowsTheProviderSettingsAndNoCharges(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"  model    qwen-tools\n",
-		"  payer    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ on mainnet, which the provider lets spend 0.5 USDC an ask and 5 USDC a day\n",
+		"  payer    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ on mainnet, which the provider lets spend 0.5 USDC an ask and 5 USDC a day\n" +
+			"           which holds 2.5 USDC, as the provider last read it\n",
 		"  routing  relay not required, TEE attestation required\n",
 		"Each model turn is paid from the payer on mainnet, whatever network apshell is on. `zs status` shows what it has spent,\nand `zs recover` recovers unfinished payments.",
 		"zs:\n    Done.",
@@ -400,12 +421,43 @@ func TestAskCancelledReportsAnUnconfirmedCancel(t *testing.T) {
 		{&manager.CompleteCancelledError{Cause: context.Canceled, CancelErr: errors.New("no answer")}, true},
 	} {
 		var out strings.Builder
-		result := &apshellapp.AskResult{End: apshellapp.AskInterrupted, Err: tc.err}
+		result := &modelask.Result{End: modelask.Interrupted, Err: tc.err}
 		if err := renderAskResult(&out, "zs", result); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(out.String(), "did not confirm"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
 			t.Errorf("render of %v = %q, want the unconfirmed cancel named %t", tc.err, out.String(), tc.want)
+		}
+	}
+}
+
+// A call whose arguments its tool's schema refuses runs nothing, and the
+// model is told why, so it can call it again; the ask goes on.
+func TestAskTellsTheModelWhyItsArgumentsWereRefused(t *testing.T) {
+	state, plugins, out := newAskTestState(t, askCalls([2]string{"execute", `{"command":null}`}), askAnswer("Corrected."))
+	state.LineReader = askAnswers(t, "y")
+	if err := typed(t, state, "ask hello"); err != nil {
+		t.Fatalf("ask = %v", err)
+	}
+	if got := out.String(); !strings.Contains(got, "Corrected.") || strings.Contains(got, "[ask] execute") {
+		t.Fatalf("output = %q, want the answer and no call run", got)
+	}
+	messages := plugins.requests[1].Request.Messages
+	text, isError := toolResultText(t, *messages[len(messages)-1].Content)
+	if !isError || !strings.Contains(text, `argument "command" is not a string`) {
+		t.Fatalf("the model was told %q (error %t), want why the arguments were refused", text, isError)
+	}
+}
+
+// A balance the provider could not read, or gave malformed, is unknown in
+// the consent and never refuses it.
+func TestAskConsentShowsAnUnreadBalanceAsUnknown(t *testing.T) {
+	for _, balance := range []string{"", "-1", "\x1b[2J"} {
+		status := &jsonrpc.ProviderStatus{Model: "m", SettingsRevision: "1", Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Address: "PAYER",
+			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover", Balance: balance}}
+		text := askConsentText(apshellapp.AskScope{Provider: "zs", Network: "localnet"}, status)
+		if !strings.Contains(text, "           whose balance is unknown: the provider could not read it\n") || strings.Contains(text, "holds") {
+			t.Errorf("a balance of %q:\n%s", balance, text)
 		}
 	}
 }
@@ -577,7 +629,7 @@ func TestTypedLines(t *testing.T) {
 // terminal or the text's direction is still escaped.
 func TestAskAnswerPrintsUnicodeSpacesAsSpaces(t *testing.T) {
 	var out strings.Builder
-	result := &apshellapp.AskResult{End: apshellapp.AskAnswered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Calls: 2}
+	result := &modelask.Result{End: modelask.Answered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Calls: 2}
 	if err := renderAskResult(&out, "zs", result); err != nil {
 		t.Fatal(err)
 	}

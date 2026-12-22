@@ -31,7 +31,7 @@ func (c *stubClient) open(chain *stubChain) func(context.Context, *pluginState) 
 			return nil, err
 		}
 		c.opens++
-		return &provider{state: state, journal: &spendJournal{inner: journal, guard: state.spend}, now: time.Now,
+		return &provider{state: state, journal: &spendJournal{inner: journal, guard: state.spend},
 			close: func(context.Context) {
 				c.closes++
 				c.refundsAtClose = append(c.refundsAtClose, len(chain.refunds))
@@ -93,7 +93,7 @@ func TestRecoverRefundsByHandOnlyOnceNoClientWatches(t *testing.T) {
 	srv.state.spend.latch(errors.New("the ticket journal could not record ticket " + id))
 	client := &stubClient{}
 	srv.openProvider = client.open(chain)
-	if err := srv.startClient(context.Background()); err != nil {
+	if _, err := srv.startClient(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,7 +135,7 @@ func TestRecoverReadsAgainAfterTheHandOff(t *testing.T) {
 		chain.view.Pool.OpenTickets--
 	}}
 	srv.openProvider = client.open(chain)
-	if err := srv.startClient(context.Background()); err != nil {
+	if _, err := srv.startClient(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	result := srv.execute(mainnetCmd("recover"))
@@ -154,7 +154,7 @@ func TestRecoverSplitsTicketsByOwner(t *testing.T) {
 	putJournalRow(t, srv, journaled, 300_000)
 	client := &stubClient{}
 	srv.openProvider = client.open(chain)
-	if err := srv.startClient(context.Background()); err != nil {
+	if _, err := srv.startClient(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	first := srv.execute(mainnetCmd("recover"))
@@ -186,5 +186,27 @@ func TestRecoverTakesInTheJournalsTickets(t *testing.T) {
 	}
 	if err := srv.state.spend.refusal(); err != nil {
 		t.Fatalf("its slot is explained, but %v", err)
+	}
+}
+
+// startClient opens the one client: for the running turn, or for a command
+// while no turn runs. A command while a turn runs opens nothing, since
+// that turn opens its own, and once one is open every caller gets it.
+func TestStartClientOpensForTheRunningTurnOrNone(t *testing.T) {
+	srv, chain := recoverServer(t, readyPayer())
+	client := &stubClient{}
+	srv.openProvider = client.open(chain)
+	turn := &runningTurn{askID: "a", round: 1, done: make(chan struct{})}
+	srv.running = turn
+	if p, err := srv.startClient(context.Background(), nil); p != nil || err != nil || client.opens != 0 {
+		t.Fatalf("a command during a turn = %v, %v, %d opens", p, err, client.opens)
+	}
+	opened, err := srv.startClient(context.Background(), turn)
+	if opened == nil || err != nil || client.opens != 1 || srv.provider != opened {
+		t.Fatalf("the running turn = %v, %v, %d opens", opened, err, client.opens)
+	}
+	srv.running = nil
+	if p, err := srv.startClient(context.Background(), nil); p != opened || err != nil || client.opens != 1 {
+		t.Fatalf("a command after = %v, %v, %d opens", p, err, client.opens)
 	}
 }

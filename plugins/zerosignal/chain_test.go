@@ -93,9 +93,8 @@ func TestStatusSaysWhatIsUnknown(t *testing.T) {
 			"Ticket pool: 0.1153 ALGO, 0 tickets open",
 			"Funding:     ALGO enough for one ticket slot",
 		}},
-		"empty": {emptyPayer(), []string{
-			"ALGO:        0.0, 0.1 of it held as minimum balance",
-			"USDC:        not opted in",
+		"closed": {emptyPayer(), []string{
+			"Account:     closed, as zs withdraw all leaves it, or never funded: it holds nothing\n",
 			"Ticket pool: not set up",
 			"Funding:     0.6883 ALGO short of one ticket slot",
 		}},
@@ -120,7 +119,20 @@ func TestStatusSaysWhatIsUnknown(t *testing.T) {
 	}
 }
 
-// A refund's evidence is only the escrow's USDC transfers to the payer.
+// zs status on a payer zs withdraw all closed says it is closed, not what
+// minimum balance an account it no longer has would hold.
+func TestStatusSaysAClosedPayerIsClosed(t *testing.T) {
+	closed := emptyPayer()
+	if text := closed.text(); strings.Contains(text, "ALGO:") || strings.Contains(text, "USDC:") || !strings.HasPrefix(text, "Account:     closed") {
+		t.Fatalf("a closed payer:\n%s", text)
+	}
+	if text := readyPayer().text(); strings.Contains(text, "closed") {
+		t.Fatalf("an open payer:\n%s", text)
+	}
+}
+
+// A refund's or settle's evidence is only the escrow's USDC transfers: to
+// the payer, and to anyone.
 func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 	payer := mustAddress(testPayer)
 	app := crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID)
@@ -131,7 +143,7 @@ func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 		edit(&txn)
 		return models.PendingTransactionResponse{Transaction: types.SignedTxn{Txn: txn}}
 	}
-	got := usdcPaid([]models.PendingTransactionResponse{
+	toPayer, total := usdcPaid([]models.PendingTransactionResponse{
 		inner(func(*types.Transaction) {}),
 		inner(func(t *types.Transaction) { t.AssetAmount = 50 }),
 		inner(func(t *types.Transaction) { t.AssetReceiver = funder }),
@@ -140,8 +152,8 @@ func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 		inner(func(t *types.Transaction) { t.AssetSender = funder }),
 		inner(func(t *types.Transaction) { t.Type = types.PaymentTx }),
 	}, testPayer)
-	if got != 150 {
-		t.Fatalf("usdcPaid = %d, want 150", got)
+	if toPayer != 150 || total != 250 {
+		t.Fatalf("usdcPaid = %d to the payer, %d in all; want 150 and 250", toPayer, total)
 	}
 }
 

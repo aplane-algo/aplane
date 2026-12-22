@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/aplane-algo/aplane/internal/cmdspec"
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
@@ -51,12 +52,12 @@ type ProviderChange struct {
 // ask, keep the payer, and change something. The payer's limits may change,
 // but not which account pays, in what, or on which network.
 func (a *App) CheckProviderChange(ctx context.Context, execution *PluginCommandExecution) (*ProviderChange, error) {
-	current, err := pluginModelProvider{plugins: a.Plugins, name: execution.Plugin.Manifest.Name}.Status(ctx)
+	current, err := modelask.PluginProvider{Host: a.Plugins, Name: execution.Plugin.Manifest.Name}.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
 	proposed := *execution.Result.Confirm.Settings
-	if err := checkProviderStatus(&proposed); err != nil {
+	if err := modelask.CheckProviderStatus(&proposed); err != nil {
 		return nil, fmt.Errorf("the provider's proposed settings: %w", err)
 	}
 	if !samePayer(current.Payer, proposed.Payer) {
@@ -97,7 +98,7 @@ type ProviderTransfer struct {
 // that is not the payer and is one of the command's address operands,
 // which apshell resolved to accounts the signer signs for.
 func (a *App) CheckProviderTransfer(ctx context.Context, execution *PluginCommandExecution) (*ProviderTransfer, error) {
-	status, err := pluginModelProvider{plugins: a.Plugins, name: execution.Plugin.Manifest.Name}.Status(ctx)
+	status, err := modelask.PluginProvider{Host: a.Plugins, Name: execution.Plugin.Manifest.Name}.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -114,12 +115,12 @@ func (a *App) CheckProviderTransfer(ctx context.Context, execution *PluginComman
 func checkTransfer(t jsonrpc.PayerTransfer, payer string, operands []string) error {
 	for _, amount := range []struct{ what, value string }{{"ALGO amount", t.Algo}, {"asset amount", t.Asset}} {
 		if amount.value != "" {
-			if err := checkAmount(amount.what, amount.value); err != nil {
+			if err := modelask.CheckAmount(amount.what, amount.value); err != nil {
 				return err
 			}
 		}
 	}
-	if err := checkAmount("fees", t.Fees); err != nil {
+	if err := modelask.CheckAmount("fees", t.Fees); err != nil {
 		return err
 	}
 	switch t.Kind {

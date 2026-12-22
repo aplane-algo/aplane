@@ -149,7 +149,7 @@ func (s *server) readRecovery(ctx context.Context, chain payerChain) (*recovery,
 		}
 	}
 	if r.sdkRefunds() {
-		if err := s.startClient(ctx); err != nil {
+		if _, err := s.startClient(ctx, nil); err != nil {
 			r.notes = append(r.notes, "Could not start the ZeroSignal client, whose reconciler refunds the tickets its journal holds: "+err.Error())
 		}
 	}
@@ -434,7 +434,7 @@ func (c *ticketCheck) text(receives bool) string {
 	case c.resolved != "":
 		return "resolved: " + c.resolved
 	case c.box == nil:
-		return fmt.Sprintf("no box: it settled, or its open has not landed and may until round %d, so %s", c.entry.FundingLastValid, ceiling)
+		return fmt.Sprintf("no box: either its open has not landed, which it may until round %d, or the ticket has already closed, at a debit only an indexer could show; until that round passes, %s", c.entry.FundingLastValid, ceiling)
 	}
 	held := formatUSDC(c.box.MaxPrice) + " USDC"
 	switch c.verdict {
@@ -460,6 +460,9 @@ func (c *ticketCheck) text(receives bool) string {
 }
 
 func (r *recovery) poolText() string {
+	if r.view.closed() {
+		return "Ticket pool: none, as the payer's account is closed; zs fund sets the payer up again if you mean to use it."
+	}
 	need, err := r.view.poolNeed()
 	switch {
 	case err != nil:

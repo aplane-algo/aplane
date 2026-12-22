@@ -4,18 +4,16 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
-	"math"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/ticket"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
@@ -40,6 +38,8 @@ type scriptedStream struct {
 	// unseen is a settle the SDK has not finished: Wait returns only when
 	// its context ends.
 	unseen bool
+	// waited is set once the turn waits for the settle, after its events.
+	waited bool
 }
 
 func (s *scriptedStream) Events() iter.Seq2[zs.Event, error] {
@@ -85,6 +85,7 @@ func (s *scriptedStream) sdkSide(event zs.Event) error {
 }
 
 func (s *scriptedStream) Wait(ctx context.Context) (zs.Settlement, error) {
+	s.waited = true
 	if s.unseen {
 		<-ctx.Done()
 		return zs.Settlement{}, ctx.Err()
@@ -92,43 +93,27 @@ func (s *scriptedStream) Wait(ctx context.Context) (zs.Settlement, error) {
 	return s.settlement, s.waitErr
 }
 
-// fakeChain answers box reads from the live box and a script of what each
-// read finds: "open", "frozen", "gone" or "err". The last entry repeats,
-// and each read moves the clock on by step.
+// fakeChain answers a turn's settle with what its escrow inner transfers
+// paid the payer and paid in all, with err or its context's, as the
+// chain's wait for confirmation fails, and records each settle
+// asked about, whether the stream had ended by then, and how long the
+// read may wait.
 type fakeChain struct {
-	mu     sync.Mutex
-	clock  time.Time
-	step   time.Duration
-	record escrow.TicketRecord
-	script []string
-	readAt []time.Time
+	stream         *scriptedStream
+	toPayer, total uint64
+	err            error
+	asked          []string
+	duringStream   bool
+	wait           time.Duration
 }
 
-func (c *fakeChain) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.clock
-}
-
-func (c *fakeChain) ReadTicketBox(context.Context, []byte) (*escrow.TicketRecord, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.clock = c.clock.Add(c.step)
-	c.readAt = append(c.readAt, c.clock)
-	state := c.script[0]
-	if len(c.script) > 1 {
-		c.script = c.script[1:]
+func (c *fakeChain) settled(ctx context.Context, txID string) (uint64, uint64, error) {
+	c.asked = append(c.asked, txID)
+	c.duringStream = c.duringStream || !c.stream.waited
+	if deadline, ok := ctx.Deadline(); ok {
+		c.wait = time.Until(deadline)
 	}
-	record := c.record
-	switch state {
-	case "gone":
-		return nil, nil
-	case "err":
-		return nil, errors.New("algod down")
-	case "frozen":
-		record.Status = escrow.StatusFrozen
-	}
-	return &record, nil
+	return c.toPayer, c.total, cmp.Or(ctx.Err(), c.err)
 }
 
 // turnFixture is a provider over a scripted stream and a fake chain.
@@ -147,16 +132,11 @@ func newTurnFixture(t *testing.T) *turnFixture {
 		t.Fatal(err)
 	}
 	f := &turnFixture{state: state}
-	f.chain = &fakeChain{
-		clock: turnStart,
-		step:  time.Second,
-		record: escrow.TicketRecord{PayerAddr: state.settings.Payer, MaxPrice: 100_000, FeeBps: 1000,
-			Status: escrow.StatusOpen, ExpiresAt: uint64(turnStart.Add(10 * time.Minute).Unix())},
-		// The snapshot at the first content, then the settle's polls.
-		script: []string{"open", "open", "gone"},
-	}
-	state.spend.now = f.chain.now
+	state.spend.now = func() time.Time { return turnStart }
 	f.stream = &scriptedStream{guard: state.spend, settlement: zs.Settlement{TicketID: ticketB64, TxID: "SETTLE", NetworkFees: 2000}}
+	// The settle of paidTurn's charge, 0.04 USDC and its 10% fee: the
+	// operator's 0.04, the fee's 0.004 and the payer's refund of 0.056.
+	f.chain = &fakeChain{stream: f.stream, toPayer: 56_000, total: 100_000}
 	f.provider = &provider{
 		state: state,
 		stream: func(ctx context.Context, req zs.Request) modelStream {
@@ -164,8 +144,6 @@ func newTurnFixture(t *testing.T) *turnFixture {
 			return f.stream
 		},
 		chain: f.chain,
-		now:   f.chain.now,
-		poll:  time.Millisecond,
 		close: func(context.Context) {},
 	}
 	return f
@@ -224,14 +202,10 @@ func TestATurnSettlesToItsExactDebit(t *testing.T) {
 	if u := got.Response.Usage; u == nil || u.PromptTokens != 120 || u.CompletionTokens != 7 {
 		t.Fatalf("usage: %+v", u)
 	}
-	want := providerBilling{Asset: "USDC", Decimals: 6, Reserved: "100000", OperatorCharge: "40000", TotalDebit: "44000",
-		Receipt: receiptVerified, Settlement: settlementConfirmed, NetworkFee: &providerAmount{Asset: "ALGO", Decimals: 6, Amount: "5000"}}
-	gotJSON, _ := json.Marshal(got.Billing)
-	wantJSON, _ := json.Marshal(want)
-	if string(gotJSON) != string(wantJSON) {
-		t.Fatalf("billing: %s, want %s", gotJSON, wantJSON)
+	if billing, _ := json.Marshal(got.Billing); string(billing) != `{"asset":"USDC","decimals":6,"receipt":"verified","settlement":"confirmed"}` {
+		t.Fatalf("billing: %s", billing)
 	}
-	if r := f.entry(t).Resolution; r == nil || r.Debit != 44_000 || r.Evidence != "settle SETTLE" {
+	if r := f.entry(t).Resolution; r == nil || r.Debit != 44_000 || r.Evidence != "settle SETTLE returned 0.056 of its 0.10 USDC to the payer" {
 		t.Fatalf("resolution: %+v", r)
 	}
 	if f.state.spend.inTurn() {
@@ -373,23 +347,22 @@ func TestAnInvalidReplyIsNotUsed(t *testing.T) {
 			if got.Failure == nil || got.Failure.Code != "invalid_reply" || !strings.Contains(got.Failure.Message, c.want) {
 				t.Fatalf("failure = %+v, want an invalid reply: %s", got.Failure, c.want)
 			}
-			if got.Response != nil || got.Failure.Billing == nil || got.Failure.Billing.OperatorCharge != "40000" {
-				t.Fatalf("result = %+v, billing %+v, want no response and the billing kept", got, got.Failure.Billing)
+			if r := f.entry(t).Resolution; got.Response != nil || got.Billing != nil || r == nil || r.Debit != 44_000 {
+				t.Fatalf("result = %+v, resolution %+v, want no response and the ticket settled", got, r)
 			}
 		})
 	}
 }
 
 // A refusal alone ends the turn as the model's refusal, quoted, once the
-// receipt verifies, with its billing; before a verified receipt it is not
-// believed.
+// receipt verifies; before a verified receipt it is not believed.
 func TestARefusalAloneIsTheModelsRefusal(t *testing.T) {
 	refusal := chunk(`{"choices":[{"index":0,"delta":{"refusal":"I won't\u0007 help with that."}}]}`)
 	f := newTurnFixture(t)
 	f.stream.events = append(paidTurn(refusal...), settled, zs.Done{FinishReason: "stop"})
 	got := f.run(t)
 	if got.Failure == nil || got.Failure.Kind != failureRefused || got.Failure.Code != "model_refusal" ||
-		got.Failure.Message != `the model refused: "I won't\a help with that."` || got.Failure.Billing == nil {
+		got.Failure.Message != `the model refused: "I won't\a help with that."` {
 		t.Fatalf("failure = %+v", got.Failure)
 	}
 	long := chunk(`{"choices":[{"index":0,"delta":{"refusal":"` + strings.Repeat("no ", 100) + `"}}]}`)
@@ -405,27 +378,12 @@ func TestARefusalAloneIsTheModelsRefusal(t *testing.T) {
 	}
 }
 
-func TestASettleNotSeenToLandStaysAtItsCeiling(t *testing.T) {
+func TestASettleNotSeenToFinalizeStaysAtItsCeiling(t *testing.T) {
 	cases := map[string]func(f *turnFixture){
-		"the box stays": func(f *turnFixture) { f.chain.script = []string{"open"} },
-		"the box goes after expiry": func(f *turnFixture) {
-			f.chain.step, f.chain.script = 9*time.Minute, []string{"open", "gone"}
-		},
-		"no fee snapshot":               func(f *turnFixture) { f.chain.script = []string{"err", "err", "gone"} },
-		"box reads fail":                func(f *turnFixture) { f.chain.script = []string{"open", "err"} },
-		"the box was seen frozen":       func(f *turnFixture) { f.chain.script = []string{"open", "frozen", "gone"} },
-		"frozen at the snapshot":        func(f *turnFixture) { f.chain.script = []string{"frozen", "gone"} },
-		"a box for another payer":       func(f *turnFixture) { f.chain.record.PayerAddr = "SOMEONE" },
-		"a box with a fee out of range": func(f *turnFixture) { f.chain.record.FeeBps = maxFeeBps + 1 },
-		"a box with no usable expiry":   func(f *turnFixture) { f.chain.record.ExpiresAt = math.MaxInt64 + 1 },
-		"a standalone settle": func(f *turnFixture) {
-			standalone := settled
-			standalone.Atomic = false
-			f.stream.events = append(paidTurn(zs.TextDelta{Delta: "Hi"}), standalone, zs.Done{FinishReason: "stop"})
-		},
-		"no settle event": func(f *turnFixture) {
-			f.stream.events = append(paidTurn(zs.TextDelta{Delta: "Hi"}), zs.Done{FinishReason: "stop"})
-		},
+		"not seen confirmed":         func(f *turnFixture) { f.chain.err = errors.New("not seen confirmed") },
+		"only the payer's half":      func(f *turnFixture) { f.chain.toPayer, f.chain.total = 0, 0 },
+		"another ticket's settle":    func(f *turnFixture) { f.stream.settlement.TicketID = "b3RoZXJvdGhlcm90aGVyMQ==" },
+		"a refund above the ceiling": func(f *turnFixture) { f.chain.toPayer, f.chain.total = 100_001, 100_001 },
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -436,34 +394,63 @@ func TestASettleNotSeenToLandStaysAtItsCeiling(t *testing.T) {
 			if got.Failure != nil {
 				t.Fatalf("failure: %+v", got.Failure)
 			}
-			if b := got.Billing; b.Settlement != settlementPending || b.TotalDebit != "" || b.OperatorCharge != "40000" {
+			if b := got.Billing; b.Settlement != settlementPending || b.Receipt != receiptVerified {
 				t.Fatalf("billing: %+v", b)
 			}
 			if f.entry(t).Resolution != nil {
 				t.Fatal("the ticket was resolved without evidence")
 			}
+			if err := f.state.spend.health(); err != nil {
+				t.Fatalf("spending blocked: %v", err)
+			}
 		})
 	}
 }
 
-func TestTheSnapshotIsReadAgainAtTheReceipt(t *testing.T) {
-	f := newTurnFixture(t)
-	f.stream.events = textTurn()
-	f.chain.script = []string{"err", "open", "open", "gone"}
-	got := f.run(t)
-	if got.Failure != nil || got.Billing.Settlement != settlementConfirmed || got.Billing.TotalDebit != "44000" {
-		t.Fatalf("result: %+v %+v", got.Failure, got.Billing)
+// What a ticket came to is read from its settle alone, once the stream has
+// ended, so it does not matter when the chain saw the open or the settle:
+// content before the open landed, or the receipt after the settle landed.
+// A settle that refunds everything, a zero charge, debits nothing.
+func TestTheSettleAloneResolvesTheTicket(t *testing.T) {
+	events := textTurn()
+	receipt, settle := events[len(events)-3], events[len(events)-2]
+	cases := map[string]struct {
+		events  []zs.Event
+		toPayer uint64
+		debit   uint64
+	}{
+		"content before the open": {append(append([]zs.Event{events[0], zs.TextDelta{Delta: "Hello"}}, events[1:3]...),
+			receipt, settle, zs.Done{FinishReason: "stop"}), 56_000, 44_000},
+		"the receipt after the settle": {append(append([]zs.Event{}, events[:len(events)-3]...),
+			settle, receipt, zs.Done{FinishReason: "stop"}), 56_000, 44_000},
+		"a standalone settle, refunding all": {append(append([]zs.Event{}, events[:len(events)-2]...),
+			zs.SettleSubmitted{TicketID: ticketB64, TxID: "SETTLE"}, zs.Done{FinishReason: "stop"}), 100_000, 0},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newTurnFixture(t)
+			f.stream.events = c.events
+			f.chain.toPayer = c.toPayer
+			got := f.run(t)
+			if got.Failure != nil || got.Billing.Settlement != settlementConfirmed {
+				t.Fatalf("result: %+v %+v", got.Failure, got.Billing)
+			}
+			if r := f.entry(t).Resolution; r == nil || r.Debit != c.debit {
+				t.Fatalf("resolution %+v, want a debit of %d", r, c.debit)
+			}
+			if len(f.chain.asked) != 1 || f.chain.asked[0] != "SETTLE" || f.chain.duringStream {
+				t.Fatalf("asked about %v, during the stream %v", f.chain.asked, f.chain.duringStream)
+			}
+		})
 	}
 }
 
 func TestTheSettleWaitIsBounded(t *testing.T) {
 	f := newTurnFixture(t)
 	f.stream.events = textTurn()
-	f.chain.script = []string{"open"}
 	f.run(t)
-	reads := f.chain.readAt
-	if last := reads[len(reads)-1]; last.Sub(turnStart) > confirmWait+3*time.Second {
-		t.Fatalf("kept reading the box until %s", last.Sub(turnStart))
+	if f.chain.wait <= 0 || f.chain.wait > confirmWait {
+		t.Fatalf("the settle's read may wait %s", f.chain.wait)
 	}
 }
 
@@ -496,8 +483,8 @@ func TestATurnWithoutAVerifiedAnswerFails(t *testing.T) {
 			if got.Response != nil || got.Failure == nil || got.Failure.Kind != c.kind || got.Failure.Code != c.code {
 				t.Fatalf("result: %+v %+v", got.Response, got.Failure)
 			}
-			if b := got.Failure.Billing; b == nil || b.Reserved != "100000" || b.Settlement != "" || b.TotalDebit != "" {
-				t.Fatalf("billing: %+v", b)
+			if got.Billing != nil {
+				t.Fatalf("a failed turn reported billing: %+v", got.Billing)
 			}
 			if f.entry(t).Resolution != nil {
 				t.Fatal("a failed turn resolved its ticket")
@@ -529,8 +516,8 @@ func TestStreamErrorsMapToFailureKinds(t *testing.T) {
 			if got.Failure == nil || got.Failure.Kind != c.kind {
 				t.Fatalf("failure: %+v", got.Failure)
 			}
-			if got.Failure.Billing != nil {
-				t.Fatalf("an unpaid turn reported billing: %+v", got.Failure.Billing)
+			if got.Billing != nil {
+				t.Fatalf("an unpaid turn reported billing: %+v", got.Billing)
 			}
 		})
 	}
@@ -551,7 +538,7 @@ func TestACapRefusalStopsTheTurnUnpaid(t *testing.T) {
 	f.state.settings.PerAskLimit = 99_999
 	f.stream.events = textTurn()
 	got := f.run(t)
-	if got.Failure == nil || got.Failure.Kind != failureRefused || got.Failure.Billing != nil {
+	if got.Failure == nil || got.Failure.Kind != failureRefused || got.Billing != nil {
 		t.Fatalf("failure: %+v", got.Failure)
 	}
 }
@@ -574,9 +561,6 @@ func TestASettleThatIsNotSubmittedOrIsFrozenFails(t *testing.T) {
 			if got.Response != nil || got.Failure == nil || got.Failure.Kind != failureRecoveryRequired || got.Failure.Code != c.code {
 				t.Fatalf("result: %+v %+v", got.Response, got.Failure)
 			}
-			if b := got.Failure.Billing; b == nil || b.OperatorCharge != "40000" || b.TotalDebit != "" || b.Settlement != "" {
-				t.Fatalf("billing: %+v", b)
-			}
 			if f.entry(t).Resolution != nil {
 				t.Fatal("the ticket was resolved")
 			}
@@ -598,33 +582,11 @@ func TestACancelledTurnAdmitsNothingMore(t *testing.T) {
 	}
 }
 
-func TestSettledDebit(t *testing.T) {
-	for _, c := range []struct{ charged, feeBps, discountBps, want uint64 }{
-		{102_803, 1000, 0, 113_083},
-		{40_000, 1000, 0, 44_000},
-		{40_000, 1000, 5000, 42_000},
-		{9, 1000, 0, 9},
-		{100, 0, 0, 100},
-		{100, 2000, 0, 120},
-	} {
-		if got, err := settledDebit(c.charged, c.feeBps, c.discountBps); err != nil || got != c.want {
-			t.Errorf("settledDebit(%d, %d, %d) = %d, %v; want %d", c.charged, c.feeBps, c.discountBps, got, err, c.want)
-		}
-	}
-	if _, err := settledDebit(100, maxFeeBps+1, 0); err == nil {
-		t.Error("a fee above the contract's maximum was accepted")
-	}
-	if _, err := settledDebit(^uint64(0)/1000, maxFeeBps, 0); err == nil {
-		t.Error("an overflowing fee was accepted")
-	}
-}
-
 func TestADebitAboveItsCeilingBlocksSpending(t *testing.T) {
 	f := newTurnFixture(t)
 	f.state.spend.beginTurn(turn("ask-1", 1))
 	mustReserve(t, f.state.spend, ticketB64, 100_000)
-	f.state.spend.Settle(ticketB64, 100_000)
-	if _, err := f.state.spend.resolveSettled(ticketB64, 1000, 0, "settle X"); err == nil {
+	if err := f.state.spend.resolve(ticketB64, 100_001, "refund X"); err == nil {
 		t.Fatal("a debit above the ceiling was recorded")
 	}
 	if f.state.spend.health() == nil {
@@ -645,8 +607,7 @@ func TestACancelledTurnReservesNothing(t *testing.T) {
 }
 
 // A verified receipt is paid for whatever the reply says: a refusal still
-// has its settle confirmed, reports the open's and the settle's fees and
-// the exact debit, and lowers the ticket to that debit.
+// has its settle confirmed, which lowers the ticket to its exact debit.
 func TestARejectedReplyIsStillSettled(t *testing.T) {
 	refusal := chunk(`{"choices":[{"index":0,"delta":{"refusal":"No."}}]}`)
 	f := newTurnFixture(t)
@@ -654,13 +615,6 @@ func TestARejectedReplyIsStillSettled(t *testing.T) {
 	got := f.run(t)
 	if got.Response != nil || got.Failure == nil || got.Failure.Code != "model_refusal" {
 		t.Fatalf("result = %+v %+v", got.Response, got.Failure)
-	}
-	want := providerBilling{Asset: "USDC", Decimals: 6, Reserved: "100000", OperatorCharge: "40000", TotalDebit: "44000",
-		Receipt: receiptVerified, Settlement: settlementConfirmed, NetworkFee: &providerAmount{Asset: "ALGO", Decimals: 6, Amount: "5000"}}
-	gotJSON, _ := json.Marshal(got.Failure.Billing)
-	wantJSON, _ := json.Marshal(want)
-	if string(gotJSON) != string(wantJSON) {
-		t.Fatalf("billing: %s, want %s", gotJSON, wantJSON)
 	}
 	if r := f.entry(t).Resolution; r == nil || r.Debit != 44_000 {
 		t.Fatalf("resolution: %+v", r)
@@ -681,9 +635,6 @@ func TestASettleFailureOutranksAnInvalidReply(t *testing.T) {
 	if got.Response != nil || got.Failure == nil || got.Failure.Kind != failureRecoveryRequired || got.Failure.Code != "settle_failed" {
 		t.Fatalf("result = %+v %+v", got.Response, got.Failure)
 	}
-	if b := got.Failure.Billing; b == nil || b.OperatorCharge != "40000" || b.TotalDebit != "" {
-		t.Fatalf("billing: %+v", b)
-	}
 	if f.entry(t).Resolution != nil {
 		t.Fatal("the ticket was resolved")
 	}
@@ -696,29 +647,24 @@ func TestASettleFailureOutranksAnInvalidReply(t *testing.T) {
 // already submitted is reported, and one not yet seen is left unknown.
 func TestAVerifiedReceiptIsSettledHoweverTheStreamEnds(t *testing.T) {
 	interrupted := &zs.Error{Kind: zs.KindInterrupted, Code: "stream_interrupted", Err: errors.New("a chunk without a finish reason")}
-	full := `{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","total_debit":"44000","receipt":"verified","settlement":"confirmed","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`
 	cases := map[string]struct {
 		edit       func(*turnFixture, context.CancelFunc)
 		kind, code string
-		billing    string
 		resolved   bool
 	}{
 		"interrupted": {func(f *turnFixture, _ context.CancelFunc) { f.stream.err = interrupted },
-			failureFailed, string(zs.KindInterrupted), full, true},
+			failureFailed, string(zs.KindInterrupted), true},
 		"unfinished": {func(*turnFixture, context.CancelFunc) {},
-			failureFailed, "unfinished", full, true},
+			failureFailed, "unfinished", true},
 		"interrupted, the settle failed": {func(f *turnFixture, _ context.CancelFunc) {
 			f.stream.err, f.stream.waitErr = interrupted, errors.New("algod refused")
-		}, failureRecoveryRequired, "settle_failed",
-			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`, false},
+		}, failureRecoveryRequired, "settle_failed", false},
 		"cancelled, the settle submitted": {func(f *turnFixture, cancel context.CancelFunc) {
 			f.stream.err, f.stream.cancelLast = interrupted, cancel
-		}, failureCancelled, string(zs.KindInterrupted),
-			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","settlement":"pending","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`, false},
+		}, failureCancelled, string(zs.KindInterrupted), false},
 		"cancelled, the settle unseen": {func(f *turnFixture, cancel context.CancelFunc) {
 			f.stream.err, f.stream.cancelLast, f.stream.unseen = interrupted, cancel, true
-		}, failureCancelled, "settle_unseen",
-			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","network_fee":{"asset":"ALGO","decimals":6,"amount":"3000"}}`, false},
+		}, failureCancelled, "settle_unseen", false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -735,8 +681,8 @@ func TestAVerifiedReceiptIsSettledHoweverTheStreamEnds(t *testing.T) {
 			if got.Response != nil || got.Failure == nil || got.Failure.Kind != c.kind || got.Failure.Code != c.code {
 				t.Fatalf("result: %+v %+v", got.Response, got.Failure)
 			}
-			if b, _ := json.Marshal(got.Failure.Billing); string(b) != c.billing {
-				t.Fatalf("billing: %s, want %s", b, c.billing)
+			if got.Billing != nil {
+				t.Fatalf("a failed turn reported billing: %+v", got.Billing)
 			}
 			if r := f.entry(t).Resolution; (r != nil) != c.resolved || r != nil && r.Debit != 44_000 {
 				t.Fatalf("resolution: %+v", r)

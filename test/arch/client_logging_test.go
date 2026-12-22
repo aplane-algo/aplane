@@ -39,6 +39,7 @@ var scopedOutputPaths = []string{
 	"internal/clientsign/",
 	"internal/deployment/",
 	"internal/engine/",
+	"internal/modelask/",
 	"internal/plugin/",
 	"internal/signerclient/",
 	"internal/signing/",

@@ -2181,8 +2181,9 @@ script setup.txt
 
 Ask a model a question and let it work through apshell's tools: the same
 `execute`, `js`, `jssave`, `jslist` and reference tools an MCP client has.
-The model runs in the one enabled model provider plugin (a plugin whose
-manifest sets `model_provider`).
+The model runs in the first model provider plugin (a plugin whose manifest
+sets `model_provider`) that `plugins.yaml` enables. With several enabled,
+the first ask of a session says which it uses and which it passes over.
 
 ```
 ask <question>
@@ -2206,7 +2207,9 @@ The first ask in a session shows the provider and its model, network, signer
 and plugins, what is sent to the provider, and what the model can do, then
 asks you to allow it. A provider that charges for inference also shows the
 account it pays from, the network it pays on (whatever network apshell is
-on), and its per-ask and daily limits. A change of network, signer
+on), its per-ask and daily limits, which bound what asks spend, and what
+the account holds as the provider last read it, or unknown, which stops
+nothing. A change of network, signer
 connection, plugins or the provider's settings asks again, and a tool call
 that changes the network, signer connection or plugins ends the ask. A
 provider that charges is used only when it reports a verified receipt for
@@ -2227,7 +2230,11 @@ transactions in its output, and after a script the ask lists the
 transactions it submitted with their state; check any not `confirmed` on
 the network before trying again.
 
-Limits: 20 model turns, 32 tool calls, and 4 calls per turn. Each `js` call
+Limits: 20 model turns and 32 tool calls; a turn may make any number of
+calls up to what is left of the 32. A reply that asks for more runs none of
+them, and the model is asked to make fewer; a reply cut off at the
+provider's output limit runs nothing, and the model is asked to write less
+at a time. Two such replies in a row end the ask. Each `js` call
 has 30 seconds of script time; waiting for the signer, the network, a plugin
 or you does not count, and a script that runs out is stopped. `jssave` from an
 ask takes only a single filename in `scripts/` and never writes through a

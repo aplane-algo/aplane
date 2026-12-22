@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
@@ -65,8 +66,8 @@ func providerTransferText(provider string, checked *apshellapp.ProviderTransfer)
 	t, payer := checked.Transfer, checked.Payer
 	asset := termsafe.Line(payer.Asset)
 	from := fmt.Sprintf("the payer %s of the model provider %s", payer.Address, termsafe.Line(provider))
-	algo := func(amount string) string { return askAmountText(orZero(amount), 6) + " ALGO" }
-	units := func(amount string) string { return askAmountText(orZero(amount), payer.Decimals) + " " + asset }
+	algo := func(amount string) string { return modelask.AmountText(orZero(amount), 6) + " ALGO" }
+	units := func(amount string) string { return modelask.AmountText(orZero(amount), payer.Decimals) + " " + asset }
 	var lines []string
 	row := func(name, value string) { lines = append(lines, fmt.Sprintf("  %-16s %s", name, value)) }
 	switch t.Kind {
@@ -122,8 +123,8 @@ func providerChangeText(provider string, change *apshellapp.ProviderChange) stri
 	row("TEE attestation", askRequired(before.TEERequired), askRequired(after.TEERequired))
 	if p, q := before.Payer, after.Payer; p != nil {
 		unit := " " + termsafe.Line(p.Asset)
-		row("per-ask limit", askAmountText(p.PerAskLimit, p.Decimals)+unit, askAmountText(q.PerAskLimit, q.Decimals)+unit)
-		row("daily limit", askAmountText(p.DailyLimit, p.Decimals)+unit, askAmountText(q.DailyLimit, q.Decimals)+unit)
+		row("per-ask limit", modelask.AmountText(p.PerAskLimit, p.Decimals)+unit, modelask.AmountText(q.PerAskLimit, q.Decimals)+unit)
+		row("daily limit", modelask.AmountText(p.DailyLimit, p.Decimals)+unit, modelask.AmountText(q.DailyLimit, q.Decimals)+unit)
 	}
 	lines = append(lines, "The next ask asks for your consent again.", "")
 	return strings.Join(lines, "\n")

@@ -773,7 +773,88 @@ again. A copy, in a chat, a message, an assistant's answer or an old
 terminal, is only as good as whoever passed it on. Some rekeys cannot be
 undone.
 
-## 7. Where to look next
+## 7. Talking to a model
+
+`apdeploy chat` lets you build a deployment by talking with a model. The
+model has the tools `apdeploy --mcp` serves, over a workspace, and acts with
+the agent's authority: it reads the nodes, writes the workspace's files,
+plans and applies. It never signs, and it cannot run any plugin's commands.
+The operators still approve what it files, in `apadmin`, as in the
+walkthroughs.
+
+The model runs in a model provider plugin from apshell's client data
+directory, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
+fund it from apshell if it has a payer. Then:
+
+```bash
+apdeploy -client-data ~/.apclient chat --workspace ~/finance
+```
+
+`-client-data` defaults to `$APCLIENT_DATA`. Without `-d` or
+`APDEPLOY_DATA`, the agent's credential directory is the `apdeploy`
+directory in it. When several model provider plugins are enabled, the chat
+uses the first in `plugins.yaml` and says which it passes over.
+
+Before your first message leaves the machine, the chat shows what you agree
+to: the provider, its model and whether it requires TEE attestation, the
+payer and its limits, what the payer holds as the provider last read it
+(or unknown, which stops nothing), the workspace, and each node with its
+role.
+Everything the model reads goes to the provider. That is what you type, the
+deployment files, the policies, and each node's inventory and status. The
+chat asks again when the provider's settings or the nodes change.
+
+The chat is a window: the nodes and the provider at the top, the
+conversation, a status line, and the box you type in. Enter sends,
+Alt+Enter or Ctrl+J starts a new line, and Up recalls what you sent. Each
+tool call is one line. Tab moves to the conversation, where Up and Down
+pick a call and Enter shows its arguments and result. What a call leaves to
+an operator or to you is shown beside it. Ctrl-C cancels the turn that is
+running. Ctrl-D, `exit` or `/exit` leaves.
+
+With a payer, each of your messages is paid as one ask. What the turns
+spend is bounded by the provider's own caps: its per-ask and daily limits,
+shown at consent (for ZeroSignal, `zs cap` sets them). The chat counts no
+spend of its own, and the status line shows only how much of a request the
+conversation takes. `/balance` shows what the payer holds. These commands
+ask no model and cost nothing:
+
+| Command | Does |
+|---|---|
+| `/status [FILE]` | Shows where the deployment of `FILE` (`deployment.yaml`) stands, as `deployment status` prints it |
+| `/balance` | Asks the provider for the payer's balance, and shows it as the provider last read it, with the payer's limits; a balance it could not read is unknown |
+| `/save` | Writes the conversation to a new `chat-TIME.md` in the workspace, mode 0600: every turn, one the model was never given again included. Your messages, the model's and each call are in fenced blocks or code spans, and the chat's own notes under `## Host` |
+| `/help` | Lists the commands |
+
+`/balance` and `/save` still work once the session has ended: the window
+stays open until you leave, and `--plain` offers them once before it does.
+
+When the model calls a tool with arguments that do not fit it, the call
+does not run, and the model is told why and may call it again; the line
+says "arguments refused". A reply may make any number of calls, up to
+what is left of the turn's 48; one that asks for more runs none of them,
+the chat says so, the model is told to make fewer, and the turn goes on. A
+reply cut off at the provider's output limit runs none of its calls: the
+chat says so, the model is told to write less at a time, for example by
+splitting a file across calls, and the turn goes on. Two such replies in a
+row end the turn. When the model never answers a message, or every reply
+it gave was one of these, the turn ends and the conversation sent to the model keeps
+nothing of that message, though `/save` does: send it again to ask again.
+A message too large to send is not sent, and the chat goes on.
+
+The conversation is kept in memory only. When it grows too large to send,
+the session ends; start a new chat to go on. What was done is in the
+workspace and on the nodes, and the model reads it again from there.
+
+`--plain`, or a stdin or stdout that is not a terminal, talks line by line
+instead of in the window. This is for scripts.
+
+A provider runs for one program at a time. Close the apshell or the other
+chat that uses it before you start a chat. Before anyone funds or rekeys,
+run the status in your own terminal, as section 6 says: the model's account
+of it is a copy.
+
+## 8. Where to look next
 
 - [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md): every field of a deployment
   file, every status and code, boundary files, and `apdeploy --mcp`

@@ -106,73 +106,114 @@ func (c *Client) Shutdown(timeout time.Duration) error {
 	return c.call(context.Background(), MethodShutdown, ShutdownParams{}, nil, timeout, frameWait)
 }
 
+// CallCancelling is CallContext for a call the plugin can be asked to
+// stop. When ctx ends or timeout passes first, it runs cancel, given why,
+// on the same connection, and returns cancel's error; an answer to the
+// call after that is dropped.
+func (c *Client) CallCancelling(ctx context.Context, method string, params, result interface{}, timeout time.Duration, cancel func(cause error) error) error {
+	call, err := c.send(ctx, method, params, timeout, 0)
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return cancel(ctx.Err())
+	case errors.Is(err, ErrRequestTimeout):
+		return cancel(err)
+	default:
+		return err
+	}
+	defer call.close()
+	select {
+	case resp, ok := <-call.replies:
+		return c.parseReply(resp, ok, result)
+	case <-call.ctx.Done():
+	}
+	cause := ctx.Err()
+	if cause == nil {
+		cause = context.Cause(call.ctx)
+	}
+	return cancel(cause)
+}
+
 // call makes one call. maxWriterWait, when positive, bounds the wait for
 // another frame's write to finish; zero waits for as long as the call lasts.
 func (c *Client) call(ctx context.Context, method string, params interface{}, result interface{}, timeout, maxWriterWait time.Duration) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("request not sent: %w", err)
+	call, err := c.send(ctx, method, params, timeout, maxWriterWait)
+	if err != nil {
+		return err
 	}
-	// Generate request ID
+	defer call.close()
+	select {
+	case resp, ok := <-call.replies:
+		return c.parseReply(resp, ok, result)
+	case <-call.ctx.Done():
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("request abandoned: %w", err)
+		}
+		return context.Cause(call.ctx)
+	}
+}
+
+// pendingCall is a request sent and not yet answered.
+type pendingCall struct {
+	// replies gets the answer, and is closed if the client fails first.
+	replies chan *Response
+	// ctx ends with the call's ctx or its timeout.
+	ctx   context.Context
+	close func()
+}
+
+// send registers and writes one request, bounded by ctx and timeout.
+func (c *Client) send(ctx context.Context, method string, params interface{}, timeout, maxWriterWait time.Duration) (*pendingCall, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("request not sent: %w", err)
+	}
 	id := atomic.AddUint64(&c.requestID, 1)
-
-	// Create request
 	request := NewRequest(method, params, id)
+	replies := make(chan *Response, 1)
 
-	// Create response channel
-	respChan := make(chan *Response, 1)
-
-	// Register pending request
 	c.mu.Lock()
 	if c.terminalErr != nil {
 		err := c.terminalErr
 		c.mu.Unlock()
-		return err
+		return nil, err
 	}
-	c.pending[id] = respChan
+	c.pending[id] = replies
 	c.mu.Unlock()
 
-	// Clean up on exit
-	defer func() {
+	callCtx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("%w after %v", ErrRequestTimeout, timeout))
+	call := &pendingCall{replies: replies, ctx: callCtx, close: func() {
+		cancel()
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-	}()
-
-	callCtx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("%w after %v", ErrRequestTimeout, timeout))
-	defer cancel()
-
-	// Send request
+	}}
 	if err := c.writeFrame(callCtx, request, maxWriterWait); err != nil {
+		call.close()
 		if ctx.Err() != nil {
-			return fmt.Errorf("request abandoned: %w", ctx.Err())
+			return nil, fmt.Errorf("request abandoned: %w", ctx.Err())
 		}
-		return fmt.Errorf("failed to send request: %w", err)
+		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
+	return call, nil
+}
 
-	// Wait for response with timeout
-	select {
-	case resp, ok := <-respChan:
-		if !ok {
-			// The client failed; report its first failure, as later calls do.
-			if err := c.terminalError(); err != nil {
-				return err
-			}
-			return ErrConnectionClosed
+// parseReply is the answer resp, as a call returns it: ok is false when
+// the client failed before one came.
+func (c *Client) parseReply(resp *Response, ok bool, result interface{}) error {
+	if !ok {
+		// The client failed; report its first failure, as later calls do.
+		if err := c.terminalError(); err != nil {
+			return err
 		}
-		if resp.Error != nil {
-			return resp.Error
-		}
-		if result != nil {
-			return resp.ParseResult(result)
-		}
-		return nil
-
-	case <-callCtx.Done():
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("request abandoned: %w", err)
-		}
-		return context.Cause(callCtx)
+		return ErrConnectionClosed
 	}
+	if resp.Error != nil {
+		return resp.Error
+	}
+	if result != nil {
+		return resp.ParseResult(result)
+	}
+	return nil
 }
 
 // Start begins reading from the plugin and answering its requests.

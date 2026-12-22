@@ -74,7 +74,7 @@ func TestCompleteRoundTrip(t *testing.T) {
 		return jsonrpc.CompleteResult{Response: &jsonrpc.ChatResponse{Choices: []jsonrpc.ChatChoice{{
 			FinishReason: "stop",
 			Message:      jsonrpc.ChatMessage{Role: "assistant", Content: &text},
-		}}}, Billing: &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, OperatorCharge: "2310"}}
+		}}}, Billing: &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified}}
 	})
 	question := "How much ALGO does alice have?"
 	result, err := m.Complete(context.Background(), "zs", jsonrpc.CompleteParams{
@@ -98,7 +98,7 @@ func TestCompleteRoundTrip(t *testing.T) {
 	if result.Response == nil || len(result.Response.Choices) != 1 || *result.Response.Choices[0].Message.Content != "Alice has 5 ALGO." {
 		t.Fatalf("Complete() = %+v, want the provider's answer", result)
 	}
-	if result.Billing == nil || result.Billing.OperatorCharge != "2310" {
+	if result.Billing == nil || result.Billing.Receipt != jsonrpc.ReceiptVerified {
 		t.Fatalf("Complete() billing = %+v, want the provider's", result.Billing)
 	}
 }

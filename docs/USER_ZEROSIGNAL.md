@@ -1,7 +1,8 @@
-# ZeroSignal for `ask`
+# ZeroSignal for `ask` and `apdeploy chat`
 
 [`ask`](USER_COMMANDS.md#ask) lets a model answer a question by working
-through apshell's tools. The model runs in a model provider plugin, and the
+through apshell's tools, and [`apdeploy chat`](USER_APDEPLOY.md#7-talking-to-a-model)
+lets one build a deployment through apdeploy's. The model runs in a model provider plugin, and the
 one APlane bundles is `zerosignal`: inference on
 [ZeroSignal](https://zerosignal.ai)'s network of independent nodes, paid
 for each model turn in USDC on Algorand mainnet from a payer account the
@@ -24,7 +25,12 @@ Each model turn reserves a ticket at a ceiling, locked in ZeroSignal's
 escrow, and pays the node operator's charge plus a 10% protocol fee out of
 it; the rest comes back. The payer counts every ticket at its ceiling until
 it is settled, against two limits: per ask (0.50 USDC to start) and per UTC
-day (5 USDC). `zs status` shows what today's asks count against the daily cap.
+day (5 USDC). These limits are what bound your spend: neither apshell nor
+apdeploy counts it. `zs status` shows what today's asks count against the
+daily cap. `ask`, when it asks you to allow asks, and `apdeploy chat`, at
+consent and in `/balance`, show the payer's USDC as the plugin last read it
+from mainnet, at most once a minute and again after each turn; frozen USDC
+counts as 0, and a balance that could not be read is shown as unknown.
 
 What the model sees goes to a ZeroSignal node: your question, the tool
 descriptions, and every tool result the model asks for, such as balances
@@ -102,16 +108,60 @@ payer and its limits, and asks you to allow it. apshell can be on any
 network for an ask: the tools act on that network, and the payer always
 pays on mainnet.
 
-Change the limits or the TEE requirement with:
+Change the limits, the TEE requirement or the model with:
 
 ```
 zs cap 0.25 2
 zs tee on
+zs model qwen3-coder
 ```
 
 Each asks you to confirm the change, and asks need your consent again
 after it. With the TEE requirement on, only nodes that prove they run in a
 TEE serve you; `zs tee off` turns it off again.
+
+`zs model` alone lists the models ZeroSignal's nodes serve now that answer
+in text: for each, how many nodes serve it and, when they say, its context
+window and the most output it gives, with the model in use marked. Models
+that answer only in other forms, such as images, cannot serve an ask; the
+list says how many there are, and marks a model whose nodes do not say
+what it answers in. It shows at most 30; `zs model --find <text>` lists
+those whose names contain the text. To find them it reads the operators
+from the escrow through the mainnet algod endpoint, and asks each node for
+its details through another node, a relay, so the node asked doesn't see
+your address, though each relay does, and learns which node was asked;
+this takes up to 30 seconds and spends nothing, and it is refused while
+an ask's turn runs. `zs model <name>` takes only a model a
+node serves now that answers in text; add `--any` to choose one that is
+offline for the moment, and asks fail until a node serves it. Each turn asks the
+model for at most 8192 tokens of output; a reply cut off there is not used,
+and the model is asked to write less at a time.
+
+## Chat with apdeploy
+
+`apdeploy chat` uses the same plugin, from the same client data directory:
+the same `plugins.yaml`, payer and limits, so there is one payer to fund.
+Funding, recovering and withdrawing stay in apshell, and so do `zs cap`,
+`zs tee` and `zs model`: apdeploy runs no `zs` command, and its model can
+run none.
+
+```bash
+apdeploy -client-data "$APCLIENT_DATA" chat --workspace ~/finance
+```
+
+Each message you send there is one ask, against the same per-ask and
+daily limits, which alone bound what the chat spends; `/balance` there
+shows what the payer holds. What the model sees goes to a ZeroSignal node as with
+`ask`: your words, the deployment files, the policies, and each node's
+inventory and status. The model there acts as apdeploy's agent: it files
+changes for the operators to approve and never signs.
+
+The plugin runs for one program at a time, since its payer's records are
+kept in one place. While apshell has used it, `apdeploy chat` says it is in
+use; close that apshell, or the other chat, first.
+
+When several model provider plugins are enabled, apshell and apdeploy both
+use the first in `plugins.yaml`, and say which they pass over.
 
 ## When something goes wrong
 
@@ -158,4 +208,6 @@ before sending anything more if ALGO was paid in or out meanwhile. If a step
 fails or the ALGO changed, it stops with the transaction IDs of the steps
 done, and running it again shows what is left to confirm. The last step
 closes the account, which also sends any ALGO that reaches it after the
-final check. The payer's key stays, so `zs fund` can fund it again.
+final check. The payer's key stays, so `zs fund` can fund it again. On a
+closed payer `zs status` says the account is closed, and that tickets the
+ledger still holds are kept there until their rounds pass.

@@ -443,7 +443,7 @@ func pluginEnv(host []string, stateDir string) []string {
 	if stateDir == "" {
 		return host
 	}
-	return append(host, "APSHELL_PLUGIN_STATE_DIR="+stateDir)
+	return append(host, "APLANE_PLUGIN_STATE_DIR="+stateDir)
 }
 
 // initializePlugin sends the initialize request to the plugin
@@ -696,18 +696,23 @@ func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrp
 		return nil, err
 	}
 	var raw json.RawMessage
-	err = instance.Client.CallContext(ctx, jsonrpc.MethodComplete, params, &raw, completeTimeout)
+	var cancelled *CompleteCancelledError
+	err = instance.Client.CallCancelling(ctx, jsonrpc.MethodComplete, params, &raw, completeTimeout, func(cause error) error {
+		cancelled = m.cancelComplete(pluginName, instance, params, cause)
+		return cancelled
+	})
 	switch {
-	case err == nil:
-	case ctx.Err() != nil:
-		return nil, m.cancelComplete(pluginName, instance, params, ctx.Err())
-	case errors.Is(err, jsonrpc.ErrRequestTimeout):
-		return nil, m.cancelComplete(pluginName, instance, params, err)
-	default:
+	case cancelled != nil:
+		return nil, cancelled
+	case err != nil:
 		m.discardInstance(pluginName, instance)
 		instance.reportHeldStderr()
 		return nil, fmt.Errorf("plugin complete failed: %w", err)
 	}
+	return decodeComplete(raw)
+}
+
+func decodeComplete(raw json.RawMessage) (*jsonrpc.CompleteResult, error) {
 	if len(raw) > jsonrpc.MaxCompleteBytes {
 		return nil, ErrCompleteTooLarge
 	}
@@ -720,7 +725,7 @@ func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrp
 
 // cancelComplete cancels the turn params asked for, for cause, within
 // cancelGrace, and stops the plugin if it does not confirm.
-func (m *Manager) cancelComplete(pluginName string, instance *Instance, params jsonrpc.CompleteParams, cause error) error {
+func (m *Manager) cancelComplete(pluginName string, instance *Instance, params jsonrpc.CompleteParams, cause error) *CompleteCancelledError {
 	// The ask is over, so the cancel gets a context of its own.
 	ctx, cancel := context.WithTimeout(context.Background(), cancelGrace)
 	defer cancel()

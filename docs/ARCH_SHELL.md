@@ -2057,18 +2057,26 @@ interactive shell. The model runs in a [model provider
 plugin](ARCH_PLUGINS.md#model-providers); apshell runs the loop and the tools.
 
 ```
-REPL line "ask ..."  -->  apshellapp.RunAsk  <-- complete -->  provider plugin
+REPL line "ask ..."  -->  apshellapp.RunAsk  -->  modelask.Ask.Run  <-- complete -->  provider plugin
                                 |
                      askTools (mcpTools, askHost)
                                 |
              command registry / Goja / plugins / signer
 ```
 
-`internal/apshellapp/ask.go` owns the loop, behind two interfaces:
-`ModelProvider` (one `complete` call) and `ToolExecutor` (the offered tools
-and one call). `internal/apshellcli/ask.go` owns the command, consent, the
-executor over the shared table and rendering. No MCP library type crosses
-into `apshellapp`.
+`internal/modelask` owns the loop, behind two interfaces: `Provider` (one
+`complete` call) and `ToolExecutor` (the offered tools and one call). It
+holds what any client-side host needs to run a model over its tools: the
+loop, reply and call checks, the paid-turn and size checks, the provider's
+status check and adapter (`PluginProvider`, over a plugin host's
+`providerStatus` and `complete`), provider selection and consent
+(`Consent`, over the host's scope). The host supplies the system prompt,
+the limits (`Limits`) and the conversation so far, and gets the
+conversation back with the ask's messages after it.
+`internal/apshellapp/ask.go` is apshell's use of it: its prompt, its limits,
+a fresh conversation for each ask, and its scope. `internal/apshellcli/ask.go`
+owns the command, consent, the executor over the shared table and
+rendering. No MCP library type crosses into `apshellapp` or `modelask`.
 
 **Who may ask.** Only a line a person typed at the top level of the
 readline REPL or the apconsole shell pane starts an ask. The REPL's prompt
@@ -2089,8 +2097,10 @@ text or a plugin's review; the ask also flushes before its first model turn
 and before and after each tool call, so its progress shows as it goes. The
 REPL's output is live, and flushing there does nothing.
 
-**Provider and consent.** An ask needs exactly one enabled model provider;
-with none or several it names the problem and sends nothing. Each ask first
+**Provider and consent.** An ask uses the first model provider
+`plugins.yaml` enables (`modelask.SelectProvider`): with none it says so and
+sends nothing, and with several it warns once a session, naming the one it
+uses and the others. Each ask first
 asks the provider for its settings (`providerStatus`, checked before they
 are shown), then prints the provider, the model, the network and the signer,
 and for a metered provider the network it pays on, so both networks show on
@@ -2101,11 +2111,11 @@ requirements, and a metered provider's payer and spending limits, and asks
 to allow it. The answer holds for the session, for that scope
 (`apshellapp.AskScope`: provider, network, signer endpoint and connection,
 and the plugins an agent can reach) and for those settings
-(`apshellapp.AskConsent`); an ask under any others asks again. Every turn
+(`modelask.Consent`); an ask under any others asks again. Every turn
 carries the settings revision agreed to, and the provider refuses a turn
 under any other. Declining sends nothing.
 
-**The loop** (`RunAsk`):
+**The loop** (`RunAsk`, through `modelask.Ask.Run`):
 
 1. Each ask has a 128-bit random ID and a fresh conversation: the host's
    system prompt, then the question. Nothing is kept between asks, so the
@@ -2122,15 +2132,27 @@ under any other. Declining sends nothing.
    (`ToolExecutor.Unsent`).
 3. A metered provider's reply is used only with billing in the payer's
    asset, a verified receipt and a settlement pending or confirmed
-   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)). The reply must be one
-   assistant choice. Text with `finish_reason` `stop`
+   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)): otherwise the ask ends.
+   The reply must be one assistant choice. Text with `finish_reason` `stop`
    is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
-   checked whole before any call runs: at most four, within what is left of
-   the ask's 32, unique IDs, and arguments that are a JSON object matching
-   the tool's schema, with no unknown or missing argument. A call to a tool
-   the ask does not offer runs nothing and counts against the 32: it is
-   answered with an error result naming the tools there are, so the model
-   can try again. Anything else ends the ask; nothing is retried.
+   checked whole before any call runs: unique IDs, and arguments that are
+   one JSON object. A reply may make any number of calls, up to what is
+   left of the ask's 32.
+   A call whose arguments do not match the tool's schema (an unknown,
+   missing or mistyped argument) runs nothing and counts against the 32: it
+   is answered with an error result giving the reason, so the model can
+   call it again. So is a call to a tool the ask does not offer, whose
+   error names the tools there are. Two kinds of reply are not kept, and
+   none of their calls runs: one with `finish_reason` `length`, cut off at
+   the provider's output limit, calls or not (`modelask.CutOff`), and one
+   that asks for more calls than the ask has left (`modelask.TooManyCalls`).
+   The conversation keeps a placeholder in the model's place and a note in
+   the person's role telling the model why (cut off, so write less in one
+   reply; or asked for N calls with M left, so make fewer), so the roles
+   still alternate, and the ask goes on within its rounds; `Result.Notes`
+   holds the positions of the host's messages. Two such replies in a row,
+   of either kind, end the ask (`RepliesRefused`); a kept reply starts the
+   count again. Anything else ends the ask; nothing is retried.
 4. Calls run one at a time. The person sees each call that acts
    (`execute`, `js`, `jssave`, `jslist`) before it runs, with its outcome
    after; document reads and calls to unknown tools are not shown. Before
@@ -2141,6 +2163,11 @@ under any other. Declining sends nothing.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
+   The host counts no spend: what turns cost is bounded by the provider's
+   own per-ask and daily limits, which consent shows.
+   A turn the model never replied to, or whose replies the host kept none
+   of, leaves nothing in the conversation, the message that started it
+   included.
 5. A call whose outcome ends the ask is its last: one the watch halts the
    ask on (below), or one that changes the ask's scope.
 6. Round 20, or any round after the 32nd call, offers no tools, so the
@@ -2152,8 +2179,10 @@ IDs and state are in the output of the call that made it: a command prints
 its own, and after a `js` call the ask lists the submissions algod accepted
 for it (`AskWatch.CallSubmissions`), which a script prints only if it
 chooses. A failure's output names the IDs to check before retrying. The
-payer's `status_command` and `recover_command`, shown at consent, show what
-the provider spent and recover unfinished payments. The answer and every error that can carry
+payer's `status_command` and `recover_command`, shown at consent, show the
+payer's state and recover unfinished payments; consent also shows the
+payer's limits and its balance as the provider last read it, or unknown,
+which never holds up the ask. The answer and every error that can carry
 model or plugin text are escaped (`termsafe`).
 
 **Waiting and stopping.** An ask goes on only while every submission it
@@ -2219,8 +2248,9 @@ and saves no prompt answers.
 `apdeploy` is the client an assistant, or a person, uses to build signer and
 cosigner networks from empty nodes. It has its credential directory, the
 nodes it knows, its enrollment at a node, each node's status, the withdrawal
-of its own changes, the deployment file with its plan, apply and status, and
-the [tools](#apdeploy-tools) that give an assistant the same over MCP.
+of its own changes, the deployment file with its plan, apply and status, the
+[tools](#apdeploy-tools) that give an assistant the same over MCP, and a
+[chat](#apdeploy-chat) that gives them to a model provider plugin's model.
 
 ### Boundary
 
@@ -2229,12 +2259,16 @@ agent role (`auth.RoleAgent`, principal `agent:SHA256:<fingerprint>`). It is
 never an admin: it speaks neither IPC nor the admin protocol, and links no
 store package. Of `internal/signerapp` it links only the offline policy
 checks, as `appolicy` does. It shares nothing with `apshell`: not its data
-directory, its `endpoints.yaml`, `internal/engine/connect` or
-`internal/clientenroll`.
+directory's SSH identity, its `endpoints.yaml`, `internal/engine/connect` or
+`internal/clientenroll`. It shares apshell's client data root only for its
+chat's model provider plugin: `plugins.yaml`, `plugins.available/` and
+`plugin-state/`.
 
 ```
-cmd/apdeploy             flags, prompts, rendering, the MCP transport, clientlog host
-internal/apdeployapp     credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools (typed requests and results)
+cmd/apdeploy             flags, prompts, rendering, the MCP transport, the chat's adapter, clientlog host
+internal/apdeployapp     credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools, the chat (typed requests and results)
+internal/chatui          the chat window and plain mode, over a host's session (no host's code)
+internal/modelask        the ask loop, its checks, and the model provider adapter
 internal/deployment      the deployment file: parse, validate, references, order, resolved form (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
@@ -2248,7 +2282,9 @@ else, so nothing listens on the agent's machine.
 
 ### Credential Directory
 
-`-d DIR`, or `APDEPLOY_DATA` when `-d` is not given; there is no default.
+`-d DIR`, or `APDEPLOY_DATA` when `-d` is not given, or else the `apdeploy`
+directory in the client data root (`-client-data DIR`, or `APCLIENT_DATA`).
+With none of them a command refuses to run.
 
 | Path | Mode | Content |
 |---|---|---|
@@ -2326,6 +2362,7 @@ apdeploy [-d DIR] policy context NODE [--json]
 apdeploy [-d DIR] policy template NODE [--json]
 apdeploy policy template --role signer|cosigner [--json]
 apdeploy [-d DIR] --mcp --workspace WORKSPACE
+apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
 apdeploy --version
 ```
 
@@ -2346,6 +2383,7 @@ apdeploy --version
 | `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apdeployapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
 | `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
+| `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then, or when the session ends at its size. See [apdeploy chat](#apdeploy-chat) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
@@ -2957,8 +2995,86 @@ message at the end of stdin is dropped.
 assistant writes, and nothing else as one:
 `test/arch/apdeploy_manual_test.go` compares it with the code.
 
+### apdeploy chat
+
+```
+apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+```
+
+The chat gives the [tools](#apdeploy-tools) over `WORKSPACE` to the model of
+the first model provider plugin `CLIENT`'s `plugins.yaml` enables, the
+plugins apshell runs. It warns once when it passes others over.
+
+**Hosting.** `apdeployapp.OpenModelHost` opens a plugin manager on the
+client data root and runs the provider alone, for `providerStatus`,
+`complete` and `cancelComplete` (through `modelask.PluginProvider`). It
+starts no other plugin, and never runs a plugin's commands or asks one to
+sign; the model is offered apdeploy's tools and no plugin's. The manager's
+state lock lets one host run a provider at a time: while apshell, or another
+chat, holds it, the chat says the provider is in use.
+
+**The session** (`apdeployapp.Chat`) is a conversation of the person's
+turns. Each turn is one `modelask.Ask.Run` under its own ask ID, with the
+host's system prompt (the manual, and how a chat differs from an MCP
+client) and limits: 30 rounds and 48 calls. The history a run
+returns is kept for the next, always sendable: a call that did not run is
+answered as not run, an oversize result is replaced by an error, and a turn
+that ended without an answer closes with the host's note of why. A call ID
+the conversation used before is refused. The session's log, which `/save`
+writes, keeps more than the history: every turn, one the history keeps
+nothing of included, with the person's message and the host's note of why
+it stopped. Beside the history the session keeps which of its messages are
+the host's, from each turn's `Result.Notes`, for
+compaction to tell them from the model's and the person's.
+
+**Consent.** The person agrees before the first turn to `ChatScope` (the
+provider's name, the workspace, the nodes in `nodes.yaml`) and the
+provider's settings (`modelask.Consent`), shown with each node's status
+and, for a metered provider, the payer, its limits and its balance. A
+turn under anything else is refused before it is sent
+(`ErrConsentNeeded`), and a tool call after which the scope changed ends
+its turn. Everything shown of the provider comes from its status.
+
+**Spend.** The session counts no spend and has no cap of its own: what its
+turns cost is bounded by the provider's per-ask and daily limits. Each
+paid turn's billing is still checked (asset, verified receipt, settlement)
+as every ask's is. `/balance` asks the provider's status again
+(`Chat.Payer`) and shows the payer's balance as the provider last read
+it, with its limits; a balance the provider could not read, or gave
+malformed, is unknown, which never holds up consent, a turn or the
+session. The status line shows no money.
+
+**The size end.** Before a turn, the request the history makes
+(`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Over it,
+the session ends and nothing is sent. This is where compaction will go.
+A message that alone would take the request over is refused and the session
+goes on (`ErrMessageTooLarge`); the window's composer and plain mode's line
+reader take no more than that much.
+
+**The window** (`internal/chatui`) renders the engine's events
+(`modelask.Event`: a round started, the model's text, a reply cut off or
+asking for too many calls, a call started or finished) and what the host's `chatui.Session` gives it: the
+header, the consent text, each call's line, detail and the steps it leaves
+to people, the status line and the slash commands. It knows no host and no
+plugin (`test/arch/chat_boundary_test.go`). It lays out at 80x24 and
+larger, says when a window is too small, and escapes the whole screen
+last (`termsafe.Screen`), after the host escaped its text and chatui the
+model's. Plain mode (`chatui.RunPlain`) runs the same session line by line,
+when asked for or when stdin or stdout is no terminal. The conversation is
+kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
+through the workspace's confined create. Every text in it is fenced, so no
+model or tool text can forge a heading, and the host's notes go under
+`## Host`. A command whose `chatui.Command.AfterEnd` is set (`/save` and
+`/balance`) still runs once the session has ended: the window stays open, and
+plain mode offers them once before it leaves.
+
 ### Boundary Tests
 
+- `test/arch/chat_boundary_test.go` keeps `cmd/apdeploy`,
+  `internal/apdeployapp` and `internal/chatui` from naming a plugin's
+  commands, its signing, a plugin start of their own or apshell's list of
+  the plugins a model may run, called or taken as a method value, and `internal/chatui` from importing any
+  host or plugin package but the JSON-RPC types.
 - `test/arch/binary_dependencies_test.go` keeps `apdeploy` off every
   signer store package, and off every `internal/signerapp` package but
   `externalcheck`, `policyauthor`, `policyeval` and `policytext`.
@@ -3111,7 +3227,8 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/mcp_tools.go` | MCP tool table (each tool's definition and handler, for both hosts) and the session lock |
 | `internal/apshellcli/ask.go` | The `ask` command: origin check, consent, the executor over the tool table, rendering |
 | `internal/apshellcli/ask_scripts.go` | The ask host's confined `jssave` |
-| `internal/apshellapp/ask.go` | The ask loop, its limits and checks, provider selection and scope |
+| `internal/apshellapp/ask.go` | apshell's ask: its prompt, limits and scope |
+| `internal/modelask/` | The ask loop and its checks, tool schemas, events, the paid-turn receipt check, the provider adapter, provider selection and consent |
 | `internal/apshellapp/ask_watch.go` | The ask's watch: its submission record and halts |
 | `internal/scripting/budget.go` | A run's script-time budget and its clock |
 | `internal/submitwatch/` | The watch on a context, and the forced wait |
@@ -3143,6 +3260,9 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apdeployapp/apply.go` | `Agent.Apply`, its rounds and writes |
 | `internal/apdeployapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
 | `cmd/apdeploy/apply.go` | An apply's result as text and JSON |
+| `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent, balance and size end; its tools; the model provider host; `/save` |
+| `internal/chatui/` | The chat window and plain mode, over a host's `Session` |
+| `cmd/apdeploy/chat.go` | The chat command, and the session as the window shows it |
 
 ## Related Documentation
 

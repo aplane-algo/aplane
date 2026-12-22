@@ -541,3 +541,10 @@ func TestTheLedgerRefusesAFundedTicketWithoutItsLastValidRound(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// health is why the guard admits nothing, or nil.
+func (g *spendGuard) health() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.blocked
+}

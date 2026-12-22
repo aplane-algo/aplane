@@ -26,7 +26,10 @@ on` a plugin older than the nodes' release finds no attested node. Check it with
   then, read from mainnet through the SDK's default algod endpoint after
   checking its genesis hash, the payer's ALGO and USDC, its ticket pool,
   and how much ALGO it lacks for one ticket slot. A part that could not be
-  read shows as unknown, never as zero.
+  read shows as unknown, never as zero. Frozen USDC is shown as frozen:
+  none of it can be spent on asks. A payer `zs withdraw all` closed, or
+  never funded, shows its account as closed, and its tickets as kept in
+  the ledger until their rounds pass.
 
 One ticket slot needs, in the payer's account, the minimum balance with
 the USDC and escrow opt-ins (0.471 ALGO), and a fee reserve of 0.1 ALGO;
@@ -70,6 +73,27 @@ fees can spend no more.
   six decimals; the per-ask cap may not exceed the daily one.
 - `zs tee on|off`: require TEE attestation for each turn, or not. A new
   payer starts with it off.
+- `zs model [--find <text>]`: the models the nodes serve now that answer
+  in text, from one run of the SDK's node discovery, each with how many
+  non-staging nodes serve it and the context window and largest output the
+  nodes declare, if they do, the one set marked. The discovery reads the
+  escrow's operator boxes from the mainnet algod endpoint, then asks each
+  node for its details through a relay, another node, so the node asked
+  doesn't see this machine's address, though the relay does, and learns which
+  node was asked; it dials only public addresses; it is bounded to 30
+  seconds, opens no client, so nothing refunds or refreshes, and runs only
+  while no turn does. A model answers in text when its declared
+  outputs include text or it declares none, the SDK's own rule; one whose
+  outputs are undeclared is marked so, and those that answer only in other
+  forms, such as images, are counted, not listed. At most 30 are listed,
+  with how many more there are; `--find` lists those whose names contain
+  the text, in any case. Operators name the models, so a name no setting
+  takes is shown quoted, its unprintable characters escaped.
+- `zs model <name> [--any]`: use another model, a settings change like
+  `zs cap`. A name no setting takes is refused first. It takes only a
+  model a node serves now that answers in text, by the same discovery, unless `--any` is given
+  for one that is offline for the moment; the confirmation says how many
+  nodes serve it, or that none does.
 
 The host runs a provider's commands only for a person at the prompt. A
 settings command answers with a `confirm`: the status the change would
@@ -160,12 +184,33 @@ blocks spending, and slots that no verified box explains set the
 unexplained hold. A check that passes is not run again in that process. A
 hold or a block refuses a turn before anything is read.
 
+## Provider status
+
+The host asks for `providerStatus` before each ask or chat turn, and for
+`apdeploy chat`'s `/balance`. Besides the settings, it reports `balance`,
+the payer's USDC (0 when frozen or not opted in), which the host only
+shows. The balance is read from mainnet through the SDK's default algod
+endpoint, bounded to 5 seconds, once a minute at most and again after any
+turn; a read that fails leaves it out, and the host shows it as unknown. So
+a status costs no network read when the last one is recent. The status
+reports nothing of what asks spent: the spend caps bound it, and
+`zs status` shows the ledger.
+
+A turn's billing says only that it was paid in USDC, its receipt verified,
+and whether its settle was seen to land (`confirmed`) or not yet
+(`pending`); a failure carries none. Until the settle is seen to land the
+ledger keeps the ticket at its ceiling: on chain only the ceiling bounds
+the debit until then, as the operator's own claim can lapse into payment
+and a frozen ticket goes to arbitration. Once it lands, the ledger lowers
+the ticket to what the settle kept of the ceiling: see
+[Settlement](#settlement).
+
 ## Model turns
 
 Each `complete` call is one turn of the SDK's stream on
 `/v1/chat/completions`, under relay-required routing and the TEE setting.
 The body is re-encoded from the host's typed messages and tools, with the
-selected model, `stream: true`, `store: false` and `max_tokens` 2048, so
+selected model, `stream: true`, `store: false` and `max_tokens` 8192, so
 nothing else the host sent is forwarded. The answer goes back only after
 the stream ends with a verified receipt for the ticket the turn paid and a
 settle the SDK submitted; the host checks the reply's shape. A violated or
@@ -237,20 +282,19 @@ counts USDC only: ALGO fees are bounded per transaction, not per day.
 
 ## Settlement
 
-The plugin reads the paid ticket's box at the turn's first content, when
-the open has landed and the settle not yet, and again at the receipt if
-that read failed: it holds the protocol fee rates fixed at the open and the
-ticket's expiry. After an atomic settle, the operator's half and the
-payer's at the receipt's amount in one group, it watches the box for up to
-20 seconds. Before the ticket expires nothing deletes the box but that
-group landing, or the escrow's admin resolving a frozen ticket. So a box
-seen gone by a read that ends two minutes before expiry, and never seen
-frozen, proves the debit: the verified charge plus the protocol fee at the
-open's rates. The ledger drops the ticket to that debit and the turn
-reports it as confirmed. Anything less certain, a standalone settle
-included, leaves the ticket at its ceiling and reports the settlement as
-pending; so do tickets reserved but never funded, until `zs recover`
-resolves them. The box reads trust the algod endpoint.
+Once the stream ends, the plugin waits up to 20 seconds for the turn's
+settle to be confirmed and reads its inner transactions. A settle that
+finalizes the ticket pays out of the escrow in that transaction: the
+operator's charge, the protocol fee and the payer's refund, those that are
+not zero. What the payer was debited is the ticket's ceiling, which its
+open locked, less the USDC refunded to the payer. The ledger drops the
+ticket to that debit and the turn reports it as confirmed. The debit comes
+from the chain, not from the fee rates, so it does not matter when the
+open or the settle landed during the turn. A settle that pays no one only
+recorded its half, and that, a settle not seen confirmed, or a refund
+above the ceiling leaves the ticket at its ceiling and reports the
+settlement as pending; so do tickets reserved but never funded, until
+`zs recover` resolves them. The reads trust the algod endpoint.
 
 ## Recovery
 

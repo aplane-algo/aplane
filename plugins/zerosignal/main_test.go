@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/TxnLab/zerosignal/go/zs"
 )
@@ -218,20 +217,26 @@ func TestZsStatusShowsTheLedger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := state.ledgerText(); got != "Today:       0.00 USDC counted against the daily cap" {
+	if got := state.ledgerText(false); got != "Today:       0.00 USDC counted against the daily cap" {
 		t.Fatalf("an empty ledger: %q", got)
 	}
 	state.spend.beginTurn(turn("ask-1", 1))
 	mustReserve(t, state.spend, "t1", 100_000)
-	if got := state.ledgerText(); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket at its ceiling until settled" {
+	if got := state.ledgerText(false); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket at its ceiling until settled" {
 		t.Fatalf("one open ticket: %q", got)
+	}
+	if got := state.ledgerText(true); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket kept in the ledger until its rounds pass" {
+		t.Fatalf("one open ticket of a closed payer: %q", got)
 	}
 	mustReserve(t, state.spend, "t2", 20_000)
 	state.spend.latch(errors.New("disk full"))
 	want := "Today:       0.12 USDC counted against the daily cap, 2 tickets at their ceiling until settled\n" +
 		"Accounting:  ZeroSignal spending is blocked: disk full"
-	if got := state.ledgerText(); got != want {
+	if got := state.ledgerText(false); got != want {
 		t.Fatalf("a blocked ledger:\n got %q\nwant %q", got, want)
+	}
+	if got := state.ledgerText(true); !strings.HasPrefix(got, "Today:       0.12 USDC counted against the daily cap, 2 tickets kept in the ledger until their rounds pass\n") {
+		t.Fatalf("a closed payer's ledger: %q", got)
 	}
 }
 
@@ -245,7 +250,6 @@ func blockingSession(t *testing.T, lines ...string) map[string]response {
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
 				return &scriptedStream{ctx: ctx, guard: state.spend, block: true}
 			},
-			now:   time.Now,
 			close: func(context.Context) {},
 		}, nil
 	}, lines...)
@@ -295,7 +299,6 @@ func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
 				return &scriptedStream{ctx: ctx, guard: state.spend, err: &zs.Error{Kind: zs.KindBusy}}
 			},
-			now:   time.Now,
 			close: func(context.Context) {},
 		}, nil
 	}}
