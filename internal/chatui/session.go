@@ -35,8 +35,11 @@ type Session interface {
 	StatusLine() string
 	// Call is a tool call as it is shown; finished is nil while it runs.
 	Call(started modelask.CallStarted, finished *modelask.CallFinished) CallView
-	// Commands are the host's commands, beside /help and /exit.
+	// Commands are the host's commands, beside /clear, /help and /exit.
 	Commands() []Command
+	// Clear forgets the conversation, so the next message starts a new
+	// one. It is called while neither a turn nor a command runs.
+	Clear()
 }
 
 // ErrConsentNeeded is a turn that was not sent, since the person must
@@ -87,9 +90,6 @@ type Consent struct {
 type Turn struct {
 	// Notices are shown after the turn: why it ended without an answer.
 	Notices []string
-	// Ended is why the session ended with the turn, or empty when it goes
-	// on.
-	Ended string
 }
 
 // CallView is a tool call as it is shown. Its text is the host's, escaped.
@@ -130,8 +130,12 @@ func afterEnd(commands []Command) string {
 }
 
 // builtinUsage is /help's lines for the commands chatui runs itself.
-const builtinUsage = `/help  these commands
+const builtinUsage = `/clear  empty the chat and start a new conversation; /save first to keep this one
+/help  these commands
 /exit  leave (or exit, or ctrl+d)`
+
+// clearedText is what the person is told once /clear has run.
+const clearedText = "The chat was cleared. Your next message starts a new conversation."
 
 // helpText is what /help shows.
 func helpText(commands []Command) string {

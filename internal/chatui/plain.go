@@ -60,8 +60,7 @@ func RunPlain(ctx context.Context, session Session, in io.Reader, out io.Writer)
 			}
 			continue
 		}
-		ended, err := p.send(ctx, line)
-		if err != nil || ended {
+		if err := p.send(ctx, line); err != nil {
 			p.afterEnd(ctx)
 			return err
 		}
@@ -140,6 +139,10 @@ func (p *plain) command(ctx context.Context, name, arg string) bool {
 	switch name {
 	case "/exit", "/quit":
 		return false
+	case "/clear":
+		p.session.Clear()
+		p.writeln(clearedText)
+		return true
 	case "/help":
 		p.writeln(helpText(p.session.Commands()))
 		return true
@@ -160,8 +163,8 @@ func (p *plain) run(ctx context.Context, command *Command, arg string) {
 	p.writeln(command.Run(ctx, arg))
 }
 
-// send runs one turn, and reports whether the session ended with it.
-func (p *plain) send(ctx context.Context, line string) (bool, error) {
+// send runs one turn, and returns the failure that ends the session.
+func (p *plain) send(ctx context.Context, line string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 	p.calls, p.sent = map[string]modelask.CallStarted{}, true
@@ -169,10 +172,10 @@ func (p *plain) send(ctx context.Context, line string) (bool, error) {
 		Ask: func(context.Context, Question) (bool, error) { return false, ErrNoQuestions }})
 	if errors.Is(err, ErrConsentNeeded) {
 		p.writeln("The chat's settings changed before the message was sent. Agree to them, then type it again.")
-		return false, nil
+		return nil
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, notice := range turn.Notices {
 		p.writeln(notice)
@@ -180,11 +183,7 @@ func (p *plain) send(ctx context.Context, line string) (bool, error) {
 	if status := p.session.StatusLine(); status != "" {
 		p.writeln(status)
 	}
-	if turn.Ended != "" {
-		p.writeln(turn.Ended)
-		return true, nil
-	}
-	return false, nil
+	return nil
 }
 
 func (p *plain) observe(event modelask.Event) {

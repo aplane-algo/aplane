@@ -34,7 +34,9 @@ type fakeSession struct {
 	sent   []string
 	ran    []string
 	status string
-	header [2]string
+	// cleared counts the calls of Clear.
+	cleared int
+	header  [2]string
 	// io is the running turn's, for a turn that asks the person.
 	io TurnIO
 	// unescaped makes Call break its contract, showing a tool's name as the
@@ -69,6 +71,8 @@ func (f *fakeSession) Send(ctx context.Context, text string, io TurnIO) (*Turn, 
 }
 
 func (f *fakeSession) Header() (string, string) { return f.header[0], f.header[1] }
+
+func (f *fakeSession) Clear() { f.cleared++ }
 
 func (f *fakeSession) StatusLine() string {
 	return f.status
@@ -453,26 +457,36 @@ func TestWindowEscapesWhatTheModelWrote(t *testing.T) {
 	}
 }
 
-// A turn that ends the session shows why, and the window takes no more
-// messages.
-func TestWindowEndsWithTheSession(t *testing.T) {
+// /clear empties the transcript and has the session forget the
+// conversation, and the chat goes on with the next message. Once the
+// session has failed it does not run.
+func TestWindowClears(t *testing.T) {
 	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		answers("FIRST ANSWER", "lookup"), answers("SECOND ANSWER"),
 		func(context.Context, func(modelask.Event)) (*Turn, error) {
-			return &Turn{Ended: "The chat has spent its cap."}, nil
+			return nil, errors.New("the provider failed")
 		},
 	}}
 	p := agreed(t, session, 80, 24)
-	p.typed("Go.")
+	p.typed("First.")
+	p.keys(enter)
+	p.until("the first answer", func() bool { return p.idle() && strings.Contains(p.w.body(), "FIRST ANSWER") })
+	p.typed("/clear")
+	p.keys(enter)
+	if screen := p.w.View(); session.cleared != 1 || strings.Contains(screen, "First.") || strings.Contains(screen, "FIRST ANSWER") ||
+		!strings.Contains(screen, "The chat was cleared") {
+		t.Fatalf("after /clear the session was cleared %d times and the window shows:\n%s", session.cleared, screen)
+	}
+	p.typed("Second.")
+	p.keys(enter)
+	p.until("the second answer", func() bool { return p.idle() && strings.Contains(p.w.body(), "SECOND ANSWER") })
+	p.typed("Third.")
 	p.keys(enter)
 	p.until("the end", func() bool { return p.w.state == windowEnded })
-	p.typed("more")
+	p.typed("/clear")
 	p.keys(enter)
-	if len(session.sent) != 1 || p.w.ended != "The chat has spent its cap." {
-		t.Fatalf("sent %q, ended %q", session.sent, p.w.ended)
-	}
-	var out strings.Builder
-	if err := p.w.finish(&out); err != nil || out.String() != "The chat has spent its cap.\n" {
-		t.Fatalf("finish() = %v, printed %q", err, out.String())
+	if session.cleared != 1 || !strings.Contains(p.w.body(), "SECOND ANSWER") {
+		t.Fatal("/clear ran after the session failed")
 	}
 }
 
@@ -482,7 +496,6 @@ func TestWindowEndsWithTheSession(t *testing.T) {
 func TestWindowSavesAfterTheSessionEnds(t *testing.T) {
 	failure := errors.New("the provider failed")
 	for name, turn := range map[string]func(context.Context, func(modelask.Event)) (*Turn, error){
-		"an end":    func(context.Context, func(modelask.Event)) (*Turn, error) { return &Turn{Ended: "ENDED"}, nil },
 		"a failure": func(context.Context, func(modelask.Event)) (*Turn, error) { return nil, failure },
 	} {
 		t.Run(name, func(t *testing.T) {

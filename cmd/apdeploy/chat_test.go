@@ -28,6 +28,7 @@ type fakeChat struct {
 	// payer and payerErr are what the provider's status gives.
 	payer    *jsonrpc.ProviderPayer
 	payerErr error
+	cleared  bool
 }
 
 func (f *fakeChat) Consent(context.Context) (*apdeployapp.ChatConsent, error) { return f.consent, nil }
@@ -37,6 +38,7 @@ func (f *fakeChat) Send(context.Context, string, func(modelask.Event)) (*apdeplo
 }
 func (f *fakeChat) Payer(context.Context) (*jsonrpc.ProviderPayer, error) { return f.payer, f.payerErr }
 func (f *fakeChat) ContextUsed() int                                      { return 12 }
+func (f *fakeChat) Clear()                                                { f.cleared = true }
 func (f *fakeChat) DeploymentStatus(context.Context, string) (apdeployapp.DeploymentStatus, error) {
 	return apdeployapp.DeploymentStatus{}, errors.New("no deployment.yaml")
 }
@@ -155,8 +157,8 @@ func TestChatShowsTheBalanceOnDemand(t *testing.T) {
 	}
 }
 
-// A turn's ends become notices, a session's end its reason, and a turn
-// refused for consent the window's ErrConsentNeeded.
+// A turn's ends become notices, a turn that filled the chat what to do
+// about it, and a turn refused for consent the window's ErrConsentNeeded.
 func TestChatTurnsAsTheyAreShown(t *testing.T) {
 	chat := &fakeChat{err: modelask.ErrConsentNeeded}
 	session := newChatSession(chat, "model-a", nil)
@@ -166,11 +168,11 @@ func TestChatTurnsAsTheyAreShown(t *testing.T) {
 	chat.err = nil
 	chat.turn = &apdeployapp.ChatTurn{
 		Turn: modelask.Turn{Result: &modelask.Result{End: modelask.ProviderFailed, Failure: &jsonrpc.ProviderFailure{Kind: "busy", Message: hostileText}},
-			Ended: modelask.ErrChatTooLarge},
+			Full: true},
 		ScopeChanged: &apdeployapp.ChatScopeChangedError{},
 	}
 	turn, err := session.Send(t.Context(), "Hi", chatui.TurnIO{})
-	if err != nil || len(turn.Notices) != 2 || !strings.HasPrefix(turn.Notices[0], "model-a failed (busy)") || !strings.Contains(turn.Ended, "too large to send") {
+	if err != nil || len(turn.Notices) != 3 || !strings.HasPrefix(turn.Notices[0], "model-a failed (busy)") || !strings.HasPrefix(turn.Notices[2], modelask.FullText) {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
 	requireNoControl(t, "the notices", strings.Join(turn.Notices, "\n"))
@@ -180,15 +182,30 @@ func TestChatTurnsAsTheyAreShown(t *testing.T) {
 		Failure: &jsonrpc.ProviderFailure{Kind: "recovery_required", Message: "settle failed"}}}}
 	turn, err = session.Send(t.Context(), "Hi", chatui.TurnIO{})
 	if err != nil || len(turn.Notices) != 2 || turn.Notices[0] != "model-a failed (recovery_required): settle failed" ||
-		!strings.Contains(turn.Notices[1], "keeps nothing of it") || turn.Ended != "" {
+		!strings.Contains(turn.Notices[1], "keeps nothing of it") {
 		t.Fatalf("Send() = %+v, %v", turn, err)
 	}
 
 	// A message too large to send is refused, and the session goes on.
 	chat.err = fmt.Errorf("%w: with it the conversation is 600 KiB", modelask.ErrMessageTooLarge)
 	turn, err = session.Send(t.Context(), "Hi", chatui.TurnIO{})
-	if err != nil || len(turn.Notices) != 1 || !strings.Contains(turn.Notices[0], "Not sent: the message is too large") || turn.Ended != "" {
+	if err != nil || len(turn.Notices) != 1 || !strings.Contains(turn.Notices[0], "Not sent: the message is too large") {
 		t.Fatalf("Send() of a message too large = %+v, %v", turn, err)
+	}
+
+	// So is any message to a full chat, until /clear.
+	chat.err = modelask.ErrChatFull
+	turn, err = session.Send(t.Context(), "Hi", chatui.TurnIO{})
+	if err != nil || len(turn.Notices) != 1 || turn.Notices[0] != "Not sent. "+modelask.FullText {
+		t.Fatalf("Send() to a full chat = %+v, %v", turn, err)
+	}
+	session.contextUsed = 100
+	if got := session.StatusLine(); got != "chat full: /clear to go on" {
+		t.Fatalf("a full chat's status line = %q", got)
+	}
+	session.Clear()
+	if got := session.StatusLine(); !chat.cleared || got != "context 0%" {
+		t.Fatalf("after Clear() the chat was cleared %t, status line %q", chat.cleared, got)
 	}
 }
 

@@ -340,18 +340,12 @@ func (w *window) consented(msg consentMsg) tea.Cmd {
 	return nil
 }
 
-// fail ends the session on its failure, which RunWindow returns.
+// fail ends the session on its failure, which RunWindow returns. The
+// window stays until the person leaves, so they can still save it.
 func (w *window) fail(err error) {
 	w.err = err
-	w.end(termsafe.Line(err.Error()))
-}
-
-// end shows why the session ended; the window stays until the person
-// leaves, so they can still save it, and RunWindow prints the reason
-// after it.
-func (w *window) end(text string) {
-	w.ended = text
-	w.notice(text)
+	w.ended = termsafe.Line(err.Error())
+	w.notice(w.ended)
 	w.idle()
 }
 
@@ -517,9 +511,6 @@ func (w *window) turnDone(msg turnDoneMsg) tea.Cmd {
 	default:
 		for _, notice := range msg.turn.Notices {
 			w.notice(notice)
-		}
-		if msg.turn.Ended != "" {
-			w.end(msg.turn.Ended)
 		}
 	}
 	if w.leaveAfter {
@@ -823,6 +814,12 @@ func (w *window) command(name, arg string) tea.Cmd {
 	switch name {
 	case "/exit", "/quit":
 		return tea.Quit
+	case "/clear":
+		w.session.Clear()
+		w.entries, w.selected = nil, -1
+		w.notice(clearedText)
+		w.refresh()
+		return nil
 	case "/help":
 		w.add(&entry{kind: entryBlock, text: helpText(w.session.Commands())})
 		w.refresh()

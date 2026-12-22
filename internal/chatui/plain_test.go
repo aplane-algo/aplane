@@ -36,7 +36,7 @@ func TestPlainTalksLineByLine(t *testing.T) {
 		"model  Hello.\n       Two lines.\n",
 		"NOTICE after the turn\ncontext 3%\n",
 		"STANDS deployment.yaml\n",
-		"/where  where it stands\n/keep  keep the conversation\n/help",
+		"/where  where it stands\n/keep  keep the conversation\n/clear  empty the chat and start a new conversation; /save first to keep this one\n/help",
 		"No command /nothing: /help lists them.",
 	} {
 		if !strings.Contains(out, want) {
@@ -69,8 +69,8 @@ func TestPlainSendsNothingWithoutConsent(t *testing.T) {
 	}
 }
 
-// A turn refused for consent asks again before the next line; a turn that
-// ends the session ends plain mode; a failure is returned.
+// A turn refused for consent asks again before the next line, /clear has
+// the session forget the conversation, and a failure is returned.
 func TestPlainFollowsTheSession(t *testing.T) {
 	session := &fakeSession{t: t}
 	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
@@ -78,11 +78,10 @@ func TestPlainFollowsTheSession(t *testing.T) {
 			session.agreed = false
 			return nil, ErrConsentNeeded
 		},
-		func(context.Context, func(modelask.Event)) (*Turn, error) { return &Turn{Ended: "ENDED: the cap"}, nil },
+		answers("TWO"), answers("THREE"),
 	}
-	out, err := runPlain(t, session, "y\nOne.\ny\nTwo.\nThree.\n/keep\n")
-	if err != nil || session.asked != 2 || len(session.sent) != 2 || len(session.ran) != 0 ||
-		!strings.HasSuffix(out, "ENDED: the cap\nThe chat has ended; the commands that still work are /keep, /exit, and anything else leaves: ") {
+	out, err := runPlain(t, session, "y\nOne.\ny\nTwo.\n/clear\nThree.\n")
+	if err != nil || session.asked != 2 || len(session.sent) != 3 || session.cleared != 1 || !strings.Contains(out, "> The chat was cleared.") {
 		t.Fatalf("RunPlain() = %v after %d consents, sent %q, output %q", err, session.asked, session.sent, out)
 	}
 
@@ -98,22 +97,19 @@ func TestPlainFollowsTheSession(t *testing.T) {
 // Once the session ends, plain mode offers once the commands that still
 // run, so the person can save it; no other command runs.
 func TestPlainOffersToSaveOnceTheSessionEnds(t *testing.T) {
-	ends := func(context.Context, func(modelask.Event)) (*Turn, error) { return &Turn{Ended: "ENDED: the cap"}, nil }
 	fails := func(context.Context, func(modelask.Event)) (*Turn, error) {
 		return nil, errors.New("the provider failed")
 	}
 	for _, tc := range []struct {
 		name, input string
-		turn        func(context.Context, func(modelask.Event)) (*Turn, error)
 		ran         []string
 	}{
-		{"saved", "y\nOne.\n/keep\n/keep\n", ends, []string{"/keep"}},
-		{"saved after a failure", "y\nOne.\n/keep\n", fails, []string{"/keep"}},
-		{"another command", "y\nOne.\n/where x\n", ends, nil},
-		{"the end of the input", "y\nOne.\n", ends, nil},
+		{"saved", "y\nOne.\n/keep\n/keep\n", []string{"/keep"}},
+		{"another command", "y\nOne.\n/where x\n", nil},
+		{"the end of the input", "y\nOne.\n", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){tc.turn}}
+			session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){fails}}
 			out, _ := runPlain(t, session, tc.input)
 			if !slices.Equal(session.ran, tc.ran) || !strings.Contains(out, "the commands that still work are /keep, /exit") {
 				t.Fatalf("ran %q, output %q, want %q run", session.ran, out, tc.ran)

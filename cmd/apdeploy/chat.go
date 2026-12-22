@@ -32,6 +32,7 @@ type chatEngine interface {
 	Send(ctx context.Context, text string, observe func(modelask.Event)) (*apdeployapp.ChatTurn, error)
 	Payer(ctx context.Context) (*jsonrpc.ProviderPayer, error)
 	ContextUsed() int
+	Clear()
 	DeploymentStatus(ctx context.Context, file string) (apdeployapp.DeploymentStatus, error)
 	SaveTranscript(now time.Time) (string, error)
 }
@@ -125,8 +126,10 @@ func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (
 	switch {
 	case errors.Is(err, modelask.ErrConsentNeeded):
 		return nil, fmt.Errorf("%w: %w", chatui.ErrConsentNeeded, err)
+	case errors.Is(err, modelask.ErrChatFull):
+		return &chatui.Turn{Notices: []string{"Not sent. " + modelask.FullText}}, nil
 	case errors.Is(err, modelask.ErrMessageTooLarge):
-		return &chatui.Turn{Notices: []string{"Not sent: " + termsafe.Line(err.Error()) + ". Send less at a time; the chat goes on."}}, nil
+		return &chatui.Turn{Notices: []string{"Not sent: " + termsafe.Line(err.Error()) + ". Send less at a time, or /clear the chat."}}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -146,8 +149,8 @@ func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (
 	if turn.ScopeChanged != nil {
 		shown.Notices = append(shown.Notices, termsafe.Line(turn.ScopeChanged.Error()))
 	}
-	if turn.Ended != nil {
-		shown.Ended = endText(turn.Ended)
+	if turn.Full {
+		shown.Notices = append(shown.Notices, modelask.FullText+" What was done is in the workspace and on the nodes, where the model can read it again.")
 	}
 	return shown, nil
 }
@@ -180,7 +183,7 @@ func (s *chatSession) Header() (string, string) {
 func (s *chatSession) StatusLine() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return fmt.Sprintf("context %d%%", s.contextUsed)
+	return modelask.ContextText(s.contextUsed)
 }
 
 func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.CallFinished) chatui.CallView {
@@ -204,6 +207,14 @@ func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.Call
 		view.Detail = "arguments " + argsText(started.Args) + "\n" + termsafe.Lines(text)
 	}
 	return view
+}
+
+// Clear forgets the conversation, for the next message to start anew.
+func (s *chatSession) Clear() {
+	s.chat.Clear()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.contextUsed = 0
 }
 
 // Commands are what the person may type instead of a message. None asks
@@ -310,15 +321,6 @@ func nodeText(node apdeployapp.NodeStatus) string {
 		return fmt.Sprintf("%s  %s, holds this key as %s, not an agent's", node.Node, termsafe.Line(node.NodeRole), termsafe.Line(node.Role))
 	}
 	return fmt.Sprintf("%s  %s", node.Node, node.Code)
-}
-
-// endText is why the session ended, for the person.
-func endText(err error) string {
-	switch {
-	case errors.Is(err, modelask.ErrChatTooLarge):
-		return "The conversation is too large to send, so the chat ends here. Start a new one to go on: what was done is in the workspace and on the nodes, where deployment_status reads it again."
-	}
-	return termsafe.Line(err.Error())
 }
 
 // turnEndText is why a turn ended without an answer, or nothing.

@@ -145,7 +145,7 @@ func TestChatKeepsTheConversationAcrossTurns(t *testing.T) {
 	chat, net := agreedChat(t, model)
 
 	first := send(t, chat, "Which nodes do I have?")
-	if first.Result.End != modelask.Answered || first.Ended != nil {
+	if first.Result.End != modelask.Answered || first.Full {
 		t.Fatalf("first turn = %+v", first.Result)
 	}
 	second := send(t, chat, "Which is the signer?")
@@ -269,7 +269,7 @@ func TestChatEndsATurnWhoseScopeChanged(t *testing.T) {
 		return calls(`nodes {}`, `node_status {}`)(params)
 	})
 	turn := send(t, chat, "Which nodes?")
-	if turn.Result.End != modelask.Stopped || turn.ScopeChanged == nil || len(turn.ScopeChanged.To.Nodes) != 1 || turn.Ended != nil {
+	if turn.Result.End != modelask.Stopped || turn.ScopeChanged == nil || len(turn.ScopeChanged.To.Nodes) != 1 || turn.Full {
 		t.Fatalf("turn = %+v, want it stopped on the scope change", turn)
 	}
 	if !strings.Contains(turn.ScopeChanged.Error(), "finance-cosigner") {
@@ -294,7 +294,7 @@ func TestChatEndsATurnAtItsLimits(t *testing.T) {
 		model.then(calls(`nodes {}`))
 	}
 	turn := send(t, chat, "Loop.")
-	if turn.Result.End != modelask.InvalidReply || turn.Result.Calls != chatLimits.Rounds-1 || turn.Ended != nil {
+	if turn.Result.End != modelask.InvalidReply || turn.Result.Calls != chatLimits.Rounds-1 || turn.Full {
 		t.Fatalf("turn = %+v, want the model's call in the answer round refused", turn.Result)
 	}
 	if last := model.requests[len(model.requests)-1]; last.Round != chatLimits.Rounds || len(last.Request.Tools) != 0 {
@@ -304,7 +304,7 @@ func TestChatEndsATurnAtItsLimits(t *testing.T) {
 		return &jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureRefused, Code: "ask_cap", Message: "the ask's cap is spent"}}, nil
 	})
 	turn = send(t, chat, "Again.")
-	if turn.Result.End != modelask.ProviderFailed || turn.Ended != nil {
+	if turn.Result.End != modelask.ProviderFailed || turn.Full {
 		t.Fatalf("turn = %+v, want the provider's refusal to end the turn only", turn)
 	}
 	requireChatSendable(t, turn.Result.History)

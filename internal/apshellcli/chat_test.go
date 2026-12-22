@@ -281,6 +281,38 @@ func TestChatAsksBelowAllTheCallWrote(t *testing.T) {
 	}
 }
 
+// Clear forgets, with the conversation, what its calls and scripts left:
+// their output, what was written outside them and the variables a later
+// script could read back to the model.
+func TestChatClearForgetsWhatTheCallsLeft(t *testing.T) {
+	state, _, _ := newAskTestState(t)
+	session := openChat(t, state)
+	session.output.observe(modelask.CallStarted{ID: "c1", Name: "execute"})
+	state.println("FIRST")
+	session.output.observe(modelask.CallFinished{ID: "c1", Name: "execute"})
+	state.println("LOOSE")
+	if err := state.runJS([]string{"js"}, "const kept = 'OLD'; kept"); err != nil {
+		t.Fatal(err)
+	}
+	session.contextUsed = 100
+	if got, status := session.output.of("c1"), session.StatusLine(); got != "FIRST" || status != "chat full: /clear to go on" {
+		t.Fatalf("before Clear() the call wrote %q, status line %q", got, status)
+	}
+	session.Clear()
+	if got, status := session.output.of("c1"), session.StatusLine(); got != "" || status != "context 0%" {
+		t.Fatalf("after Clear() the call wrote %q, status line %q", got, status)
+	}
+	if loose := session.output.takeLoose(); loose != "" {
+		t.Fatalf("after Clear() the output outside calls is %q", loose)
+	}
+	if state.Scripts.LastCode != "" {
+		t.Fatalf("after Clear() the last script is %q", state.Scripts.LastCode)
+	}
+	if err := state.runJS([]string{"js"}, "const kept = 'NEW'; kept"); err != nil {
+		t.Fatalf("a script after Clear() sees the old one's variables: %v", err)
+	}
+}
+
 // A second question in the same call shows only what the call wrote since
 // the first.
 func TestChatAsksBelowWhatIsNew(t *testing.T) {

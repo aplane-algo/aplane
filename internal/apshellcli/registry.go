@@ -456,11 +456,12 @@ only from a line typed at the prompt, and is not saved in the history.`,
 		Description: "Talk with the first enabled model provider plugin's model in a chat window; it can use the MCP tools",
 		LongHelp: `chat opens a window in which you talk with the first enabled model provider plugin's
 model. Each message you send is a turn: the model may call the tools an ask has, under
-the same limits, until it answers, and the conversation is kept until you leave with
-/exit or Ctrl-D. Ctrl-C cancels the running turn, and a sign request waiting for the
+the same limits, until it answers, and the conversation is kept until you /clear it or
+leave with /exit or Ctrl-D. Ctrl-C cancels the running turn, and a sign request waiting for the
 signer's approval with it. A command's confirmation is asked in the window, and
 declining ends the turn. /balance shows the provider's payer, and /save writes the
-conversation to chats/ in the data directory.
+conversation to chats/ in the data directory. /clear empties the chat, which a full one
+needs before it takes another message.
 
 The chat shows what leaves the machine and asks to allow it before its first message,
 and again when the network, signer, plugins or the provider's settings change. It runs
