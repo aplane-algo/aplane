@@ -28,6 +28,12 @@ before it was renamed `enroll`.
   `internal/modelask`, where both share it. See
   [USER_COMMANDS.md](USER_COMMANDS.md#chat).
 
+- **A plugin's text is marked above a transaction review.** Every line of
+  what a plugin says about its group, or about a change a provider asks to
+  confirm, now starts with `| `, at the prompt, in `ask` and in `chat`. Only
+  a label separated it from APlane's own review, so a plugin could print a review of
+  its own followed by a copy of that label.
+
 - **`apdeploy chat` builds deployments by talking with a model.** It gives
   the model of a model provider plugin, such as ZeroSignal, the tools
   `apdeploy --mcp` serves, over a workspace, in a chat window or with

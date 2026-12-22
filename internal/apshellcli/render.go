@@ -4,6 +4,8 @@
 package apshellcli
 
 import (
+	"fmt"
+	"io"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/appresult"
@@ -115,7 +117,7 @@ func renderPluginResult(r *REPLState, pr *PluginResult, simulated bool) {
 	}
 	if pr.Presentation != nil {
 		if !pr.presentationShown {
-			renderPluginPresentation(r, pr.Presentation)
+			renderPluginPresentation(r.Out, pr.Presentation)
 		}
 	} else if pr.Message != "" {
 		r.println(pr.Message)
@@ -161,7 +163,7 @@ func projectKeys(keys appresult.Keys) interface{} {
 	return result
 }
 
-func renderPluginPresentation(r *REPLState, plugin *jsonrpc.Presentation) {
+func renderPluginPresentation(w io.Writer, plugin *jsonrpc.Presentation) {
 	if plugin == nil {
 		return
 	}
@@ -169,37 +171,37 @@ func renderPluginPresentation(r *REPLState, plugin *jsonrpc.Presentation) {
 
 	needsLeadingBlank := false
 	if presentation.Title != "" {
-		r.println(presentation.Title)
+		_, _ = fmt.Fprintln(w, presentation.Title)
 		needsLeadingBlank = true
 	}
 	if presentation.Summary != "" {
 		if needsLeadingBlank {
-			r.println()
+			_, _ = fmt.Fprintln(w)
 		}
-		r.println(presentation.Summary)
+		_, _ = fmt.Fprintln(w, presentation.Summary)
 		needsLeadingBlank = true
 	}
 
 	for i, section := range presentation.Sections {
 		if needsLeadingBlank || i > 0 {
-			r.println()
+			_, _ = fmt.Fprintln(w)
 		}
 		if section.Title != "" {
-			r.println(section.Title)
+			_, _ = fmt.Fprintln(w, section.Title)
 		}
 
 		switch section.Kind {
 		case "text":
 			if section.Text != "" {
-				r.println(section.Text)
+				_, _ = fmt.Fprintln(w, section.Text)
 			}
 		case "key_value":
-			renderPluginKeyValueSection(r, section.Items)
+			renderPluginKeyValueSection(w, section.Items)
 		case "table":
-			renderPluginTableSection(r, section.Columns, section.Rows)
+			renderPluginTableSection(w, section.Columns, section.Rows)
 		default:
 			if section.Text != "" {
-				r.println(section.Text)
+				_, _ = fmt.Fprintln(w, section.Text)
 			}
 		}
 		needsLeadingBlank = true
@@ -242,7 +244,7 @@ func escapedPresentation(p *jsonrpc.Presentation) *jsonrpc.Presentation {
 	return out
 }
 
-func renderPluginKeyValueSection(r *REPLState, items []jsonrpc.PresentationItem) {
+func renderPluginKeyValueSection(w io.Writer, items []jsonrpc.PresentationItem) {
 	if len(items) == 0 {
 		return
 	}
@@ -257,14 +259,14 @@ func renderPluginKeyValueSection(r *REPLState, items []jsonrpc.PresentationItem)
 	for _, item := range items {
 		label := item.Label
 		if label == "" {
-			r.println(item.Value)
+			_, _ = fmt.Fprintln(w, item.Value)
 			continue
 		}
-		r.printf("%-*s  %s\n", maxLabel+1, label+":", item.Value)
+		_, _ = fmt.Fprintf(w, "%-*s  %s\n", maxLabel+1, label+":", item.Value)
 	}
 }
 
-func renderPluginTableSection(r *REPLState, columns []string, rows []jsonrpc.PresentationTableRow) {
+func renderPluginTableSection(w io.Writer, columns []string, rows []jsonrpc.PresentationTableRow) {
 	if len(columns) == 0 {
 		return
 	}
@@ -286,31 +288,31 @@ func renderPluginTableSection(r *REPLState, columns []string, rows []jsonrpc.Pre
 
 	for i, column := range columns {
 		if i > 0 {
-			r.print("  ")
+			_, _ = fmt.Fprint(w, "  ")
 		}
-		r.printf("%-*s", widths[i], column)
+		_, _ = fmt.Fprintf(w, "%-*s", widths[i], column)
 	}
-	r.println()
+	_, _ = fmt.Fprintln(w)
 
 	for i := range columns {
 		if i > 0 {
-			r.print("  ")
+			_, _ = fmt.Fprint(w, "  ")
 		}
-		r.print(strings.Repeat("-", widths[i]))
+		_, _ = fmt.Fprint(w, strings.Repeat("-", widths[i]))
 	}
-	r.println()
+	_, _ = fmt.Fprintln(w)
 
 	for _, row := range rows {
 		for i := range columns {
 			if i > 0 {
-				r.print("  ")
+				_, _ = fmt.Fprint(w, "  ")
 			}
 			cell := ""
 			if i < len(row.Cells) {
 				cell = row.Cells[i]
 			}
-			r.printf("%-*s", widths[i], cell)
+			_, _ = fmt.Fprintf(w, "%-*s", widths[i], cell)
 		}
-		r.println()
+		_, _ = fmt.Fprintln(w)
 	}
 }

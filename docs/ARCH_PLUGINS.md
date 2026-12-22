@@ -477,6 +477,9 @@ why the plugin failed.
   description and not checked by APlane. The reviewer then sees what the plugin
   says the group does, such as a swap's minimum output, beside the group itself.
   A presentation drawn there is not drawn again when the command ends.
+  Every line of it starts with `| `, and apshell breaks long lines at 76
+  columns itself, so on a terminal at least that wide no line of a plugin's
+  text can pass for APlane's review.
 - apshell escapes every presentation string for the terminal, so a plugin cannot
   move the cursor, clear the screen, or set the title.
 - Raw `data` is not part of the default human CLI rendering contract.
