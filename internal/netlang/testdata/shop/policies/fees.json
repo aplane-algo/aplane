@@ -1,0 +1,53 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "@signer.fees",
+  "rekeys": "reject_foreign_rekey",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "always_review_warnings": true,
+  "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "1000000",
+  "transaction_types": {
+    "*": "reject",
+    "pay": "allow"
+  },
+  "transfer_policy": {
+    "on_no_route": "reject",
+    "close_on_no_route": "reject",
+    "clawback_on_no_route": "reject",
+    "routes": [
+      {
+        "id": "send-1",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@signer.fees"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "*"
+        ]
+      },
+      {
+        "id": "rekey",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@signer.fees"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "self"
+        ]
+      }
+    ]
+  }
+}

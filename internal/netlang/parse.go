@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+// Package netlang is the network language: a file of one-line statements that
+// describe a network's accounts and what each may do, and its compiler to an
+// aplane.deployment.v1 file and the policy files it names. The same file and
+// the same names give the same bytes. The package is pure: text and a Names
+// come in, and values go out.
+package netlang
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/keylabel"
+)
+
+const (
+	// Extension ends a network file's name.
+	Extension = ".net"
+	// MaxFileBytes bounds a network file.
+	MaxFileBytes = 64 << 10
+	// header is the first statement, the language's version.
+	header = "aplane network v1"
+	// guardSuffix makes an anchor's name its guard's.
+	guardSuffix = "-guard"
+	// maxRekeyTargets is the most addresses a program's rekey-to list holds.
+	maxRekeyTargets = 16
+	microAlgos      = 1_000_000
+)
+
+// ErrInvalid refuses a network file: an *Error, which lists every problem.
+var ErrInvalid = errors.New("invalid network file")
+
+// Problem is one thing a network file's compilation refuses. Line is the
+// statement's, or 0 for what the file lacks.
+type Problem struct {
+	Line   int
+	Detail string
+}
+
+// Error is every problem found in a network file, by line.
+type Error struct{ Problems []Problem }
+
+func (e *Error) Error() string {
+	lines := make([]string, len(e.Problems))
+	for i, p := range e.Problems {
+		lines[i] = p.Detail
+		if p.Line > 0 {
+			lines[i] = fmt.Sprintf("line %d: %s", p.Line, p.Detail)
+		}
+	}
+	return fmt.Sprintf("%v: %s", ErrInvalid, strings.Join(lines, "; "))
+}
+
+func (e *Error) Is(target error) bool { return target == ErrInvalid }
+
+type problems []Problem
+
+func (ps *problems) add(line int, format string, args ...any) {
+	*ps = append(*ps, Problem{Line: line, Detail: fmt.Sprintf(format, args...)})
+}
+
+func (ps problems) err() error {
+	if len(ps) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(ps, func(x, y Problem) int { return cmp.Compare(x.Line, y.Line) })
+	return &Error{Problems: ps}
+}
+
+// Kind is what an account is made of.
+type Kind string
+
+const (
+	KindEd25519Unrestricted Kind = "ed25519, unrestricted"
+	KindFalconUnrestricted  Kind = "falcon, unrestricted"
+	KindFalconBounded       Kind = "falcon, bounded"
+	KindAnchor              Kind = "ed25519 anchor, guarded by falcon"
+)
+
+var kinds = []Kind{KindEd25519Unrestricted, KindFalconUnrestricted, KindFalconBounded, KindAnchor}
+
+// ruled reports that the file's own rules limit the account.
+func (k Kind) ruled() bool { return k == KindFalconBounded || k == KindAnchor }
+
+// file is a parsed network file: its statements, checked one by one and not
+// yet together.
+type file struct {
+	network, signer named
+	accounts        []*account
+	byName          map[string]*account
+	sends           []sendStatement
+	rekeys          []rekeyStatement
+	fees            []feeStatement
+}
+
+// named is a name and the line that gives it.
+type named struct {
+	name string
+	line int
+}
+
+type account struct {
+	named
+	kind Kind
+}
+
+type sendStatement struct {
+	line     int
+	from     []string
+	assets   []string
+	to       []string
+	eachOne  bool // to each other
+	toAnyone bool
+}
+
+type rekeyStatement struct {
+	line     int
+	accounts []string
+	// to is empty for accounts that may never be rekeyed.
+	to []string
+}
+
+type feeStatement struct {
+	line     int
+	accounts []string
+	max      uint64
+}
+
+// reserved are the words an account can't be named, so that no line reads two
+// ways.
+var reserved = []string{"account", "algo", "anyone", "aplane", "cosigner", "each", "network", "signer"}
+
+const statementForms = `a statement is one of:
+  network NAME
+  signer NODE
+  account NAMES : ed25519, unrestricted | falcon, unrestricted | falcon, bounded | ed25519 anchor, guarded by falcon
+  NAMES may send ASSETS to NAMES | each other | anyone
+  NAMES may be rekeyed only to NAMES
+  NAMES may never be rekeyed
+  NAMES fee at most N algo`
+
+// parse reads a network file's statements.
+func parse(data []byte) (*file, problems) {
+	var ps problems
+	if len(data) > MaxFileBytes {
+		ps.add(0, "the file is %d bytes, more than %d", len(data), MaxFileBytes)
+		return nil, ps
+	}
+	f := &file{byName: map[string]*account{}}
+	started, unknown := false, false
+	for i, text := range strings.Split(string(data), "\n") {
+		line := i + 1
+		words, err := split(text)
+		if err != nil {
+			ps.add(line, "%v", err)
+			continue
+		}
+		if len(words) == 0 {
+			continue
+		}
+		if !started {
+			if strings.Join(words, " ") != header {
+				ps.add(line, "the first statement is %q", header)
+				return nil, ps
+			}
+			started = true
+			continue
+		}
+		s := &statement{file: f, line: line, words: words, problems: &ps}
+		if !s.read() {
+			if unknown {
+				ps.add(line, "not a statement of the language")
+				continue
+			}
+			ps.add(line, "not a statement of the language: %s", statementForms)
+			unknown = true
+		}
+	}
+	if !started {
+		ps.add(0, "the file is empty: its first statement is %q", header)
+	}
+	return f, ps
+}
+
+// split returns a line's words, a comma and a colon each one of its own, and
+// drops its comment.
+func split(line string) ([]string, error) {
+	line, _, _ = strings.Cut(line, "#")
+	for _, r := range line {
+		if (r < ' ' || r > '~') && r != '\t' && r != '\r' {
+			return nil, fmt.Errorf("%+q is not a plain ASCII character", r)
+		}
+	}
+	return strings.Fields(strings.NewReplacer(",", " , ", ":", " : ").Replace(line)), nil
+}
+
+// statement reads one line into its file.
+type statement struct {
+	file     *file
+	line     int
+	words    []string
+	problems *problems
+}
+
+func (s *statement) fail(format string, args ...any) { s.problems.add(s.line, format, args...) }
+
+// read reports false for a line that is no statement at all. One that is, but
+// says something the language refuses, is reported by itself.
+func (s *statement) read() bool {
+	switch s.words[0] {
+	case "network":
+		return s.only(&s.file.network, apconfig.ValidateNetworkID)
+	case "signer":
+		return s.only(&s.file.signer, apconfig.ValidateClientEndpointAlias)
+	case "account":
+		return s.account()
+	}
+	names, rest, ok := list(s.words)
+	if !ok {
+		return false
+	}
+	switch {
+	case starts(rest, "may", "send"):
+		return s.send(names, rest[2:])
+	case starts(rest, "may", "be", "rekeyed", "only", "to"):
+		to, rest, ok := list(rest[5:])
+		if !ok || len(rest) > 0 {
+			return false
+		}
+		s.file.rekeys = append(s.file.rekeys, rekeyStatement{line: s.line, accounts: names, to: to})
+	case starts(rest, "may", "never", "be", "rekeyed") && len(rest) == 4:
+		s.file.rekeys = append(s.file.rekeys, rekeyStatement{line: s.line, accounts: names})
+	case starts(rest, "fee", "at", "most") && len(rest) == 5 && rest[4] == "algo":
+		fee, err := parseAlgo(rest[3])
+		if err != nil {
+			s.fail("%v", err)
+			return true
+		}
+		if fee == 0 {
+			// A policy reads 0 as no limit, and a program as no fee at all.
+			s.fail("a fee limit is more than 0")
+			return true
+		}
+		s.file.fees = append(s.file.fees, feeStatement{line: s.line, accounts: names, max: fee})
+	default:
+		return false
+	}
+	return true
+}
+
+// only reads a statement the file has one of.
+func (s *statement) only(into *named, check func(string) error) bool {
+	if len(s.words) != 2 {
+		return false
+	}
+	if err := check(s.words[1]); err != nil {
+		s.fail("%v", err)
+		return true
+	}
+	if into.line != 0 {
+		s.fail("line %d already says %s %s", into.line, s.words[0], into.name)
+		return true
+	}
+	*into = named{name: s.words[1], line: s.line}
+	return true
+}
+
+func (s *statement) account() bool {
+	names, rest, ok := list(s.words[1:])
+	if !ok || !starts(rest, ":") {
+		return false
+	}
+	kind := Kind(strings.ReplaceAll(strings.Join(rest[1:], " "), " ,", ","))
+	if !slices.Contains(kinds, kind) {
+		return false
+	}
+	for _, name := range names {
+		switch declared := s.file.byName[name]; {
+		case !keylabel.Valid(name):
+			s.fail("account name %q: %v", name, keylabel.ErrInvalid)
+		case slices.Contains(reserved, name):
+			s.fail("an account can't be named %q, a word of the language", name)
+		case declared != nil:
+			s.fail("line %d already declares the account %s", declared.line, name)
+		default:
+			a := &account{named: named{name: name, line: s.line}, kind: kind}
+			s.file.byName[name], s.file.accounts = a, append(s.file.accounts, a)
+		}
+	}
+	return true
+}
+
+func (s *statement) send(from, rest []string) bool {
+	assets, rest, ok := list(rest)
+	if !ok || !starts(rest, "to") {
+		return false
+	}
+	statement := sendStatement{line: s.line, from: from, assets: assets}
+	switch rest = rest[1:]; {
+	case slices.Equal(rest, []string{"each", "other"}):
+		statement.eachOne = true
+	case slices.Equal(rest, []string{"anyone"}):
+		statement.toAnyone = true
+	default:
+		if statement.to, rest, ok = list(rest); !ok || len(rest) > 0 {
+			return false
+		}
+	}
+	s.file.sends = append(s.file.sends, statement)
+	return true
+}
+
+// list reads the comma-separated names words starts with, and returns the rest.
+func list(words []string) (names, rest []string, ok bool) {
+	for {
+		if len(words) == 0 || words[0] == "," || words[0] == ":" {
+			return nil, nil, false
+		}
+		names, words = append(names, words[0]), words[1:]
+		if len(words) == 0 || words[0] != "," {
+			return names, words, true
+		}
+		words = words[1:]
+	}
+}
+
+func starts(words []string, prefix ...string) bool {
+	return len(words) >= len(prefix) && slices.Equal(words[:len(prefix)], prefix)
+}
+
+// parseAlgo reads an amount of ALGO as microAlgos.
+func parseAlgo(text string) (uint64, error) {
+	whole, fraction, dotted := strings.Cut(text, ".")
+	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
+	if !digits(whole) || (dotted && (!digits(fraction) || len(fraction) > 6)) || (len(whole) > 1 && whole[0] == '0') {
+		return 0, fmt.Errorf("%q is not an amount of ALGO, such as 0.01, with at most 6 decimals", text)
+	}
+	amount, err := strconv.ParseUint(whole+fraction+strings.Repeat("0", 6-len(fraction)), 10, 64)
+	if err != nil || amount > maxSupply {
+		return 0, fmt.Errorf("%s is more ALGO than there is", text)
+	}
+	return amount, nil
+}
+
+// maxSupply is every microAlgo there is.
+const maxSupply = 10_000_000_000 * microAlgos

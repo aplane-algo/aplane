@@ -476,7 +476,7 @@ deployment_apply (writes)
   }
 
 deployment_status (writes)
-  Say where a deployment stands: converged, pending, blocked or conflict, with who acts next, what each node holds for its operator to compare, and once everything but the rekeys is in place, the steps left to people. Give a person each step's text and the notes word for word, with every caution in them, and have them run apdeploy deployment status on the file in a terminal of their own, and go by what it prints there, before they fund or rekey anything. It writes nothing on a node. With write_resolved, once the deployment is converged, it writes the file with every key pinned as a new file.
+  Say where a deployment stands: converged, pending, blocked or conflict, with who acts next, what each node holds for its operator to compare, and once everything but the rekeys is in place, the steps left to people. Give a person each step's text and the notes word for word, with every caution in them, and have them run apdeploy status on the file in a terminal of their own, and go by what it prints there, before they fund or rekey anything. It writes nothing on a node. With write_resolved, once the deployment is converged, it writes the file with every key pinned as a new file.
   {
     "additionalProperties": false,
     "properties": {

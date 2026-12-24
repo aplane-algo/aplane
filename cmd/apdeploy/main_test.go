@@ -104,14 +104,15 @@ func TestUsageErrors(t *testing.T) {
 		"enroll without node":  {"-d", dir, "enroll"},
 		"enroll two nodes":     {"-d", dir, "enroll", "vault", "control"},
 		"enroll unknown flag":  {"-d", dir, "enroll", "vault", "--role", "client"},
-		"status two nodes":     {"-d", dir, "status", "vault", "control"},
-		"deployment, no verb":  {"-d", dir, "deployment"},
-		"deployment, no file":  {"-d", dir, "deployment", "plan"},
-		"apply, no file":       {"-d", dir, "deployment", "apply"},
-		"deployment resume":    {"-d", dir, "deployment", "resume", "x.yaml"},
-		"status, no file":      {"-d", dir, "deployment", "status"},
-		"plan, resolved":       {"-d", dir, "deployment", "plan", "a.yaml", "--write-resolved", "a.resolved.yaml"},
-		"apply, resolved":      {"-d", dir, "deployment", "apply", "a.yaml", "--write-resolved", "a.resolved.yaml"},
+		"nodes, two names":     {"-d", dir, "nodes", "vault", "control"},
+		"show, no file":        {"-d", dir, "show"},
+		"show, no network":     {"-d", dir, "show", "a.yaml"},
+		"export, no directory": {"-d", dir, "export", "a.net"},
+		"plan, no file":        {"-d", dir, "plan"},
+		"apply, no file":       {"-d", dir, "apply"},
+		"status, no file":      {"-d", dir, "status"},
+		"plan, resolved":       {"-d", dir, "plan", "a.yaml", "--write-resolved", "a.resolved.yaml"},
+		"apply, resolved":      {"-d", dir, "apply", "a.yaml", "--write-resolved", "a.resolved.yaml"},
 		"change, no verb":      {"-d", dir, "change"},
 		"withdraw, no id":      {"-d", dir, "change", "withdraw", "vault"},
 		"invalid change id":    {"-d", dir, "change", "withdraw", "vault", "../keys"},
@@ -127,12 +128,12 @@ func TestUsageErrors(t *testing.T) {
 		"template, nothing":    {"-d", dir, "policy", "template"},
 		"check with a role":    {"policy", "check", "a.yaml", "b.json", "--role", "signer"},
 		"mcp, no workspace":    {"-d", dir, "--mcp"},
-		"workspace, no mcp":    {"-d", dir, "--workspace", dir, "status"},
+		"workspace, no mcp":    {"-d", dir, "--workspace", dir, "nodes"},
 		"mcp and a command":    {"-d", dir, "--mcp", "--workspace", t.TempDir(), "status"},
-		"plan two files":       {"-d", dir, "deployment", "plan", "a.yaml", "b.yaml"},
+		"plan two files":       {"-d", dir, "plan", "a.yaml", "b.yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if strings.HasPrefix(name, "invalid") {
+			if strings.HasPrefix(name, "invalid") || name == "show, no network" {
 				if got := runApdeploy(t, "", "-d", dir, "init"); got.code != exitOK {
 					t.Fatalf("init: %+v", got)
 				}
@@ -150,7 +151,7 @@ func TestHelp(t *testing.T) {
 	t.Setenv("APCLIENT_DATA", "")
 	for _, args := range [][]string{
 		{"-h"}, {"--help"}, {"init", "-h"}, {"enroll", "-h"}, {"enroll", "vault", "--help"},
-		{"status", "-h"}, {"status", "vault", "-h"}, {"policy", "-h"}, {"policy", "try", "a.yaml", "b.json", "-h"},
+		{"nodes", "-h"}, {"nodes", "vault", "-h"}, {"policy", "-h"}, {"policy", "try", "a.yaml", "b.json", "-h"},
 	} {
 		if got := runApdeploy(t, "", args...); got.code != exitOK || !strings.Contains(got.stderr, "apdeploy [-d DIR] enroll NAME") {
 			t.Errorf("apdeploy %v = %+v, want the usage and exit 0", args, got)
@@ -176,11 +177,11 @@ func TestTheClientDataDirectoryComesFromTheEnvironment(t *testing.T) {
 	}
 	// -d is used over the environment.
 	other := filepath.Join(t.TempDir(), "other")
-	if got := runApdeploy(t, "", "-d", other, "status"); got.code != exitFailed || !strings.Contains(got.stderr, other) {
+	if got := runApdeploy(t, "", "-d", other, "nodes"); got.code != exitFailed || !strings.Contains(got.stderr, other) {
 		t.Fatalf("status with -d = %+v, want %s, which does not exist, used", got, other)
 	}
 	t.Setenv("APCLIENT_DATA", other)
-	if got := runApdeploy(t, "", "-d", dir, "status"); got.code != exitOK {
+	if got := runApdeploy(t, "", "-d", dir, "nodes"); got.code != exitOK {
 		t.Fatalf("status with -d = %+v, want %s used", got, dir)
 	}
 }
@@ -214,7 +215,7 @@ func TestAnOpenCredentialDirectoryIsRefused(t *testing.T) {
 	if err := os.Chmod(apdeployapp.CredentialDir(dir), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if got := runApdeploy(t, "", "-d", dir, "status"); got.code != exitFailed || !strings.Contains(got.stderr, "unsafe agent credentials") {
+	if got := runApdeploy(t, "", "-d", dir, "nodes"); got.code != exitFailed || !strings.Contains(got.stderr, "unsafe agent credentials") {
 		t.Fatalf("status = %+v, want the directory refused", got)
 	}
 	got := runApdeploy(t, "", "-d", dir, "init")
@@ -225,7 +226,7 @@ func TestAnOpenCredentialDirectoryIsRefused(t *testing.T) {
 	if strings.Contains(got.stderr, "Another user could have changed") {
 		t.Fatalf("init warned of changes no one else could make: %q", got.stderr)
 	}
-	if got := runApdeploy(t, "", "-d", dir, "status"); got.code != exitOK {
+	if got := runApdeploy(t, "", "-d", dir, "nodes"); got.code != exitOK {
 		t.Fatalf("status after init = %+v", got)
 	}
 }
@@ -313,7 +314,7 @@ func TestHostileTextIsEscaped(t *testing.T) {
 		if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
 			t.Fatalf("enroll = %+v", got)
 		}
-		got := runApdeploy(t, "", "-d", dir, "status")
+		got := runApdeploy(t, "", "-d", dir, "nodes")
 		if hostile(got.stdout) || strings.Count(got.stdout, "\n") != 2 {
 			t.Fatalf("status printed %q", got.stdout)
 		}
@@ -324,7 +325,7 @@ func TestHostileTextIsEscaped(t *testing.T) {
 		if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
 			t.Fatalf("enroll = %+v", got)
 		}
-		if got := runApdeploy(t, "", "-d", dir, "status"); got.code != exitFailed || hostile(got.stdout) || !strings.Contains(got.stdout, "vault: the node holds") {
+		if got := runApdeploy(t, "", "-d", dir, "nodes"); got.code != exitFailed || hostile(got.stdout) || !strings.Contains(got.stdout, "vault: the node holds") {
 			t.Fatalf("status = %+v", got)
 		}
 	})
@@ -336,14 +337,14 @@ func TestHostileTextIsEscaped(t *testing.T) {
 		if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
 			t.Fatalf("enroll = %+v", got)
 		}
-		got := runApdeploy(t, "", "-d", dir, "status")
+		got := runApdeploy(t, "", "-d", dir, "nodes")
 		if got.code != exitFailed || hostile(got.stdout) || !strings.Contains(got.stdout, "vault: ") || !strings.Contains(got.stdout, "broken") {
 			t.Fatalf("status = %+v, want the reason escaped", got)
 		}
 	})
 	t.Run("an error", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "age\x1b[2Jnt\r")
-		if got := runApdeploy(t, "", "-d", dir, "status"); got.code != exitFailed || hostile(got.stderr) || !strings.Contains(got.stderr, "run apdeploy init") {
+		if got := runApdeploy(t, "", "-d", dir, "nodes"); got.code != exitFailed || hostile(got.stderr) || !strings.Contains(got.stderr, "run apdeploy init") {
 			t.Fatalf("status = %+v, want the path escaped", got)
 		}
 	})
@@ -357,7 +358,7 @@ func TestStatusOfANodeHoldingTheKeyInAnotherRole(t *testing.T) {
 	if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
 		t.Fatalf("enroll = %+v", got)
 	}
-	got := runApdeploy(t, "", "-d", dir, "status")
+	got := runApdeploy(t, "", "-d", dir, "nodes")
 	if got.code != exitFailed || !strings.Contains(got.stdout, "not_agent") ||
 		!strings.Contains(got.stdout, "vault: the node holds this agent's key in the client role, not as an agent's") {
 		t.Fatalf("status = %+v, want not_agent and exit 1", got)
@@ -366,7 +367,7 @@ func TestStatusOfANodeHoldingTheKeyInAnotherRole(t *testing.T) {
 
 func TestNoNodes(t *testing.T) {
 	dir, _ := initDir(t)
-	got := runApdeploy(t, "", "-d", dir, "status")
+	got := runApdeploy(t, "", "-d", dir, "nodes")
 	if got.code != exitOK || !strings.HasPrefix(got.stdout, "No nodes: add it in apshell: endpoints create --alias NAME ") {
 		t.Fatalf("status = %+v", got)
 	}
@@ -379,7 +380,7 @@ func TestInvalidEndpointsAreAFailure(t *testing.T) {
 	if err := os.WriteFile(config.GetClientEndpointsPath(dir), []byte("schema_version: 2\nendpoints:\n  vault: {role: signer, url: \"http://a:1\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"status"}, {"enroll", "vault"}} {
+	for _, args := range [][]string{{"nodes"}, {"enroll", "vault"}} {
 		got := runApdeploy(t, "", append([]string{"-d", dir}, args...)...)
 		if got.code != exitFailed || !strings.Contains(got.stderr, "unsupported url scheme") {
 			t.Fatalf("apdeploy %v = %+v, want exit 1", args, got)
@@ -420,11 +421,11 @@ func TestCommandsAgainstNodes(t *testing.T) {
 		t.Fatalf("enroll control = %+v", pending)
 	}
 
-	if got := runApdeploy(t, "", "-d", dir, "status", "vault"); got.code != exitOK ||
+	if got := runApdeploy(t, "", "-d", dir, "nodes", "vault"); got.code != exitOK ||
 		!strings.Contains(got.stdout, "vault  ok      signer     unlocked  agent       review") {
 		t.Fatalf("status vault = %+v", got)
 	}
-	all := runApdeploy(t, "", "-d", dir, "status")
+	all := runApdeploy(t, "", "-d", dir, "nodes")
 	if all.code != exitFailed || !strings.Contains(all.stdout, "control: the node refuses this agent's key") {
 		t.Fatalf("status = %+v, want control not enrolled", all)
 	}

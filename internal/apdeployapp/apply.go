@@ -4,6 +4,7 @@
 package apdeployapp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,6 +127,10 @@ func (a *Agent) apply(ctx context.Context, ws *workspace, name string) (ApplyRes
 	if errors.Is(err, ErrApplyRunning) {
 		// A file that could not be applied at any time is refused as that. It
 		// is read alone: the files it names may be half way through a bundle.
+		if isNetworkFile(name) {
+			_, err := a.compileNetwork(ws, name)
+			return ApplyResult{}, cmp.Or(err, ErrApplyRunning)
+		}
 		if _, fileErr := parseDeployment(ws, name); fileErr != nil {
 			return ApplyResult{}, fileErr
 		}

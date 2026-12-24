@@ -1,0 +1,19 @@
+mainnet Main.1
+till: falcon, bounded
+  may pay only @suppliers and fees [program]
+  sends usdc (31566704) and gold (246516580) to @suppliers [policy]
+  sends algo to fees [policy]
+  sends nothing else [policy]
+  may opt in to usdc (31566704) and gold (246516580) only [policy]
+  may never be rekeyed [program]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+fees: falcon, bounded
+  may pay anyone [program]
+  sends algo to anyone, and nothing else [policy]
+  may be rekeyed only to cold and BEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOZFNMZM [program]
+  pays at most 1 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+staff: ed25519, unrestricted
+  follows Main.1's default policy: each transaction is as its operator decides []
+No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.

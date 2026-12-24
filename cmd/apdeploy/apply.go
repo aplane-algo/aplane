@@ -61,7 +61,7 @@ func renderApply(w io.Writer, result apdeployapp.ApplyResult) {
 			writeln(w, "\nInterrupted before the first write.")
 			return
 		}
-		writeln(w, "\nInterrupted. The nodes were not read after these writes: apdeploy deployment plan shows where they stand, and apply goes on from there.")
+		writeln(w, "\nInterrupted. The nodes were not read after these writes: apdeploy plan shows where they stand, and apply goes on from there.")
 		return
 	}
 	renderNodes(w, *result.Plan)
@@ -120,7 +120,7 @@ func nextText(step apdeployapp.NextStep) string {
 	case apdeployapp.NextApplyAgain:
 		return fmt.Sprintf("Run apply again later, for %s.", ops)
 	case apdeployapp.NextStatus:
-		return fmt.Sprintf("Run apdeploy deployment status, or run it again after a minute, for %s: it reads who authorizes each account now, and says what is left to people.", ops)
+		return fmt.Sprintf("Run apdeploy status, or run it again after a minute, for %s: it reads who authorizes each account now, and says what is left to people.", ops)
 	case apdeployapp.NextDecideRekey:
 		return fmt.Sprintf("Each account's holder decides whether to rekey it: %s. It was probably recovered, which the rekey would undo.", ops)
 	case apdeployapp.NextRekey:

@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
@@ -397,11 +398,14 @@ type Warning struct {
 
 // Plan is what apply would do, from a read of every node: no writes.
 type Plan struct {
-	Nodes      []NodeSummary    `json:"nodes"`
-	Networks   []NetworkSummary `json:"networks,omitempty"`
-	Ops        []Op             `json:"ops"`
-	Unresolved []Unresolved     `json:"unresolved,omitempty"`
-	Warnings   []Warning        `json:"warnings,omitempty"`
+	// Names are the apshell aliases and sets a network file uses, and the
+	// addresses they stood for.
+	Names      []netlang.ResolvedName `json:"names,omitempty"`
+	Nodes      []NodeSummary          `json:"nodes"`
+	Networks   []NetworkSummary       `json:"networks,omitempty"`
+	Ops        []Op                   `json:"ops"`
+	Unresolved []Unresolved           `json:"unresolved,omitempty"`
+	Warnings   []Warning              `json:"warnings,omitempty"`
 }
 
 // Settled reports that nothing in the plan is blocked or in conflict, and
@@ -441,7 +445,9 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 	}
 	targets, closeConnections := job.connect(ctx, nil)
 	defer closeConnections()
-	return planDeployment(ctx, job.bundle, job.principal, targets, nil, true).plan, ctx.Err()
+	plan := planDeployment(ctx, job.bundle, job.principal, targets, nil, true).plan
+	plan.Names = job.names
+	return plan, ctx.Err()
 }
 
 // deploymentJob is a deployment read from its workspace, the files it was
@@ -451,14 +457,26 @@ type deploymentJob struct {
 	files     []FileDigest
 	agent     *Agent
 	bundle    *deployment.Bundle
+	names     []netlang.ResolvedName
 	nodes     map[string]Node
 	principal string
 }
 
 // openDeployment reads the deployment file name in ws and every file it
-// names, and finds its nodes.
+// names, or compiles the network file name, and finds its nodes.
 func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, error) {
-	bundle, err := loadDeployment(ws, name)
+	var bundle *deployment.Bundle
+	var names []netlang.ResolvedName
+	var err error
+	if isNetworkFile(name) {
+		var network *netlang.Network
+		if network, err = a.compileNetwork(ws, name); err == nil {
+			names = network.Names
+			bundle, err = bindNetwork(network)
+		}
+	} else {
+		bundle, err = loadDeployment(ws, name)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +488,7 @@ func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, erro
 	if err != nil {
 		return nil, err
 	}
-	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, nodes: nodes, principal: principal}, nil
+	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, names: names, nodes: nodes, principal: principal}, nil
 }
 
 // principal is the agent as a node records it on the keys it generated.

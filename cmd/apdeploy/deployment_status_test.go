@@ -94,7 +94,7 @@ func TestDeploymentStatus(t *testing.T) {
 		t.Helper()
 		vault.PassMinute()
 		before := writes()
-		got := runApdeploy(t, "", append([]string{"-d", dir, "deployment", "status", file}, args...)...)
+		got := runApdeploy(t, "", append([]string{"-d", dir, "status", file}, args...)...)
 		if writes() != before {
 			t.Fatalf("a status wrote to a node: %q %q", vault.Writes(), control.Writes())
 		}
@@ -113,7 +113,7 @@ func TestDeploymentStatus(t *testing.T) {
 		t.Fatalf("status of empty nodes = %+v", first)
 	}
 
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", file); got.code != exitOK {
+	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitOK {
 		t.Fatalf("apply = %+v", got)
 	}
 	pending := status("--write-resolved", resolved)
@@ -182,11 +182,11 @@ func TestDeploymentStatusRefusesAResolvedPath(t *testing.T) {
 	control.SetDirect(true)
 	file := planWorkspace(t, planDeployment)
 	workspace := filepath.Dir(file)
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", file); got.code != exitOK {
+	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitOK {
 		t.Fatalf("apply = %+v", got)
 	}
 	for _, path := range []string{"elsewhere/deployment.resolved.yaml", "../deployment.resolved.yaml", "deployment.yaml", ".resolved.yaml", "deployment.resolved.yml"} {
-		got := runApdeploy(t, "", "-d", dir, "deployment", "status", file, "--write-resolved", filepath.Join(workspace, path))
+		got := runApdeploy(t, "", "-d", dir, "status", file, "--write-resolved", filepath.Join(workspace, path))
 		if got.code != exitUsage || got.stdout != "" || !strings.Contains(got.stderr, "workspace refused") {
 			t.Errorf("--write-resolved %s = %+v", path, got)
 		}
@@ -198,7 +198,7 @@ func TestDeploymentStatusRefusesAResolvedPath(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	got := runApdeploy(t, "", "-d", dir, "deployment", "status", file, "--write-resolved", resolved)
+	got := runApdeploy(t, "", "-d", dir, "status", file, "--write-resolved", resolved)
 	if got.code != exitFailed || !strings.HasPrefix(got.stdout, "CONVERGED") || got.stderr != "apdeploy: "+apdeployapp.ErrFilesChanged.Error()+"\n" {
 		t.Fatalf("status with a file changed under it = %+v", got)
 	}
@@ -213,15 +213,15 @@ func TestDeploymentStatusExitCodes(t *testing.T) {
 	vault, _, _ := fakeNodes(t, dir)
 	file := planWorkspace(t, planDeployment)
 	vault.SetLocked(true)
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "status", file); got.code != exitFailed || !strings.HasPrefix(got.stdout, "BLOCKED") || !strings.Contains(got.stdout, "vault's operator acts on") {
+	if got := runApdeploy(t, "", "-d", dir, "status", file); got.code != exitFailed || !strings.HasPrefix(got.stdout, "BLOCKED") || !strings.Contains(got.stdout, "vault's operator acts on") {
 		t.Fatalf("a locked node = %+v", got)
 	}
 	vault.SetLocked(false)
 	vault.AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "status", file); got.code != exitFailed || !strings.HasPrefix(got.stdout, "CONFLICT") || strings.Contains(got.stdout, "Run apply, for") {
+	if got := runApdeploy(t, "", "-d", dir, "status", file); got.code != exitFailed || !strings.HasPrefix(got.stdout, "CONFLICT") || strings.Contains(got.stdout, "Run apply, for") {
 		t.Fatalf("a conflict = %+v", got)
 	}
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "status", planWorkspace(t, "schema: aplane.deployment.v0\n")); got.code != exitUsage || got.stdout != "" {
+	if got := runApdeploy(t, "", "-d", dir, "status", planWorkspace(t, "schema: aplane.deployment.v0\n")); got.code != exitUsage || got.stdout != "" {
 		t.Fatalf("an invalid file = %+v", got)
 	}
 }
@@ -261,10 +261,10 @@ func TestRenderDeploymentStatus(t *testing.T) {
 func TestChangeWithdraw(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, _, _ := fakeNodes(t, dir)
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", planWorkspace(t, planDeployment)); got.code != exitOK {
+	if got := runApdeploy(t, "", "-d", dir, "apply", planWorkspace(t, planDeployment)); got.code != exitOK {
 		t.Fatalf("apply = %+v", got)
 	}
-	plan := runApdeploy(t, "", "-d", dir, "deployment", "plan", planWorkspace(t, strings.Replace(planDeployment, "asset_id: 1234567", "asset_id: 5", 1)))
+	plan := runApdeploy(t, "", "-d", dir, "plan", planWorkspace(t, strings.Replace(planDeployment, "asset_id: 1234567", "asset_id: 5", 1)))
 	_, command, _ := strings.Cut(plan.stdout, "withdraw it with apdeploy ")
 	command, _, _ = strings.Cut(command, ",")
 	if !strings.HasPrefix(command, "change withdraw vault chg") {

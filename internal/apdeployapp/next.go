@@ -41,7 +41,7 @@ const (
 	// answers to an address on the target's rekey-to list, so it was probably
 	// recovered, and the rekey would undo that.
 	NextDecideRekey NextCode = "decide_rekey"
-	// NextRekey: each account's holder rekeys it, as deployment status says.
+	// NextRekey: each account's holder rekeys it, as apdeploy status says.
 	// Everything the rekeys rely on is in place. apdeploy never rekeys.
 	NextRekey NextCode = "rekey"
 )

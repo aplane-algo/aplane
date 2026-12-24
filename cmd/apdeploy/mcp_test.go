@@ -191,7 +191,7 @@ func TestCommandLineAndToolsGiveOneResult(t *testing.T) {
 			worlds := map[string]world{
 				"cli": start(func(dir, workspace string) front {
 					return func(command, file string) string {
-						got := runApdeploy(t, "", "-d", dir, "deployment", command, filepath.Join(workspace, file), "--json")
+						got := runApdeploy(t, "", "-d", dir, command, filepath.Join(workspace, file), "--json")
 						if got.code != exitOK || got.stderr != "" {
 							t.Fatalf("deployment %s = %+v", command, got)
 						}

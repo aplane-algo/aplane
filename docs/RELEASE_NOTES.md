@@ -42,6 +42,20 @@ before it was renamed `enroll`.
   `$APCLIENT_DATA/apdeploy`, and give each endpoint the name your deployment
   files use.
 
+- **Describe a network in a few lines.** `apdeploy` reads a file ending in
+  `.net` that says in one-line statements which accounts to make on a signer
+  and what each may send, to whom, whom it may be rekeyed to and what fee it may
+  pay. It writes the deployment and the policies itself, the same way each
+  time, with no model. `apdeploy show` says what the file means and whether an
+  account's program or the signer's policy holds each rule, and `apdeploy
+  export` writes the files, to go on from by hand. Recipients and assets may be
+  apshell's aliases, sets and asset names. See
+  [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
+
+- **Shorter `apdeploy` commands.** `apdeploy plan`, `apply` and `status` take
+  the file, and replace `deployment plan`, `deployment apply` and `deployment
+  status`. What `apdeploy status` printed is now `apdeploy nodes`.
+
 - **Endpoints.** An endpoint URL's host must be a DNS name or an IP address:
   a percent-encoded one could hold any text, and people paste commands with the
   URL in them. An alias no longer changes between a cosigner and another role.
@@ -82,7 +96,7 @@ before it was renamed `enroll`.
   failure ends the session.
   apdeploy finds the provider in the data directory it shares with apshell,
   so both use one payer, one at a time. See
-  [USER_APDEPLOY.md](USER_APDEPLOY.md#7-talking-to-a-model).
+  [USER_APDEPLOY.md](USER_APDEPLOY.md#8-talking-to-a-model).
 
 - **With several model provider plugins enabled, `ask` uses the first.**
   It used to refuse. apshell and apdeploy both take the first in

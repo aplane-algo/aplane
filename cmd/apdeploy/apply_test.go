@@ -22,7 +22,7 @@ func TestDeploymentApply(t *testing.T) {
 	vault, control, urls := fakeNodes(t, dir)
 	file := planWorkspace(t, planDeployment)
 	for run := 1; run <= 3; run++ {
-		got := runApdeploy(t, "", "-d", dir, "deployment", "apply", file)
+		got := runApdeploy(t, "", "-d", dir, "apply", file)
 		if got.code != exitOK || got.stderr != "" {
 			t.Fatalf("run %d = %+v", run, got)
 		}
@@ -35,7 +35,7 @@ func TestDeploymentApply(t *testing.T) {
 		control.Approve()
 	}
 
-	asJSON := runApdeploy(t, "", "-d", dir, "deployment", "apply", file, "--json")
+	asJSON := runApdeploy(t, "", "-d", dir, "apply", file, "--json")
 	var result apdeployapp.ApplyResult
 	if asJSON.code != exitOK || json.Unmarshal([]byte(asJSON.stdout), &result) != nil || result.Plan == nil || len(result.Plan.Ops) != 7 ||
 		!strings.Contains(asJSON.stdout, `"writes": []`) {
@@ -51,19 +51,19 @@ func TestDeploymentApplyExitCodes(t *testing.T) {
 	vault.SetDirect(true)
 	file := planWorkspace(t, planDeployment)
 	vault.Inject("POST /changes", fakenode.Fault{Times: 1, Status: 429, Code: signerapi.ErrCodeRateLimited})
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", file); got.code != exitOK || !strings.Contains(got.stdout, "Run apply again later") {
+	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitOK || !strings.Contains(got.stdout, "Run apply again later") {
 		t.Fatalf("out of requests = %+v", got)
 	}
 	vault.Inject("POST /changes", fakenode.Fault{Times: 1, Status: 401, Code: signerapi.ErrCodeUnauthorized})
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", file); got.code != exitFailed || !strings.Contains(got.stdout, "agent_revoked") || !strings.Contains(got.stdout, "vault's operator acts on") {
+	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitFailed || !strings.Contains(got.stdout, "agent_revoked") || !strings.Contains(got.stdout, "vault's operator acts on") {
 		t.Fatalf("revoked = %+v", got)
 	}
 	vault.AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", file, "--json"); got.code != exitFailed || !strings.Contains(got.stdout, `"code": "resolve_conflict"`) || !strings.Contains(got.stdout, `"writes": []`) {
+	if got := runApdeploy(t, "", "-d", dir, "apply", file, "--json"); got.code != exitFailed || !strings.Contains(got.stdout, `"code": "resolve_conflict"`) || !strings.Contains(got.stdout, `"writes": []`) {
 		t.Fatalf("conflict = %+v", got)
 	}
 	invalid := planWorkspace(t, "schema: aplane.deployment.v0\n")
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "apply", invalid); got.code != exitUsage || got.stdout != "" {
+	if got := runApdeploy(t, "", "-d", dir, "apply", invalid); got.code != exitUsage || got.stdout != "" {
 		t.Fatalf("an invalid file = %+v", got)
 	}
 }

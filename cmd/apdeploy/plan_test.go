@@ -130,7 +130,7 @@ func TestDeploymentPlan(t *testing.T) {
 	vault, control, urls := fakeNodes(t, dir)
 	file := planWorkspace(t, planDeployment)
 
-	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", file)
+	got := runApdeploy(t, "", "-d", dir, "plan", file)
 	if got.code != exitOK || got.stderr != "" {
 		t.Fatalf("deployment plan = %+v", got)
 	}
@@ -143,7 +143,7 @@ func TestDeploymentPlan(t *testing.T) {
 		t.Fatalf("the plan asked for %q", unanswered)
 	}
 
-	asJSON := runApdeploy(t, "", "-d", dir, "deployment", "plan", file, "--json")
+	asJSON := runApdeploy(t, "", "-d", dir, "plan", file, "--json")
 	var plan apdeployapp.Plan
 	if asJSON.code != exitOK || json.Unmarshal([]byte(asJSON.stdout), &plan) != nil || len(plan.Ops) != 7 || plan.Ops[0].ID != "gen:control.ops" {
 		t.Fatalf("deployment plan --json = %+v", asJSON)
@@ -156,13 +156,13 @@ func TestDeploymentPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	vault.AddKey(auth.RoleAgent.PrincipalID(key.Fingerprint), signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "plan", file); got.code != exitOK || !strings.Contains(got.stdout, "\nMatched\n  gen:vault.hot ") {
+	if got := runApdeploy(t, "", "-d", dir, "plan", file); got.code != exitOK || !strings.Contains(got.stdout, "\nMatched\n  gen:vault.hot ") {
 		t.Fatalf("deployment plan with a held key = %+v", got)
 	}
 
 	// A conflict exits 1.
 	vault.AddKey("agent:SHA256:someone-else", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "plan", file); got.code != exitFailed || !strings.Contains(got.stdout, "label_held_by_other") {
+	if got := runApdeploy(t, "", "-d", dir, "plan", file); got.code != exitFailed || !strings.Contains(got.stdout, "label_held_by_other") {
 		t.Fatalf("deployment plan with a conflict = %+v", got)
 	}
 }
@@ -174,7 +174,7 @@ func TestDeploymentPlanJSONIsSafeToPrint(t *testing.T) {
 	vault, _, _ := fakeNodes(t, dir)
 	hostile := "\x1b[2J\u009b2J\u202e\x7f\U000e0001\""
 	vault.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1234567, Name: hostile, UnitName: "EX"})
-	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", planWorkspace(t, planDeployment), "--json")
+	got := runApdeploy(t, "", "-d", dir, "plan", planWorkspace(t, planDeployment), "--json")
 	if strings.ContainsFunc(got.stdout, func(r rune) bool { return r != '\n' && !unicode.IsPrint(r) }) {
 		t.Fatalf("output = %q", got.stdout)
 	}
@@ -195,7 +195,7 @@ func TestDeploymentPlanExitsOneWhenNotSettled(t *testing.T) {
 	requireExit := func(file string, want int, text string) {
 		t.Helper()
 		for _, flags := range [][]string{nil, {"--json"}} {
-			got := runApdeploy(t, "", append([]string{"-d", dir, "deployment", "plan", file}, flags...)...)
+			got := runApdeploy(t, "", append([]string{"-d", dir, "plan", file}, flags...)...)
 			if got.code != want || got.stderr != "" || !strings.Contains(got.stdout, text) {
 				t.Fatalf("deployment plan %v = %+v", flags, got)
 			}
@@ -214,7 +214,7 @@ func TestDeploymentPlanWithANodeOutOfReach(t *testing.T) {
 	dir, _ := initDir(t)
 	fakeNodes(t, dir)
 	addEndpoint(t, dir, "vault", "ssh://127.0.0.1:1")
-	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", planWorkspace(t, planDeployment))
+	got := runApdeploy(t, "", "-d", dir, "plan", planWorkspace(t, planDeployment))
 	if got.code != exitFailed || !strings.Contains(got.stdout, "node_unreadable") || !strings.Contains(got.stdout, "Create now\n  gen:control.ops") {
 		t.Fatalf("deployment plan = %+v", got)
 	}
@@ -240,7 +240,7 @@ keys:
   - {network: mainnet, account: "@vault.a", to: "@vault.a-guard"}
   - {network: mainnet, account: "@vault.b", to: "@vault.b-guard"}
 `)
-	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", file)
+	got := runApdeploy(t, "", "-d", dir, "plan", file)
 	if got.code != exitOK || got.stderr != "" {
 		t.Fatalf("deployment plan = %+v", got)
 	}
@@ -253,7 +253,7 @@ func TestDeploymentPlanRefusals(t *testing.T) {
 	dir, _ := initDir(t)
 	fakeNodes(t, dir)
 	invalid := planWorkspace(t, strings.Replace(planDeployment, "asset_id: 1234567", "asset_id: 0", 1)+"rekeys: [{account: \"@vault.hot\", to: \"@vault.treasury\"}]\n")
-	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", invalid)
+	got := runApdeploy(t, "", "-d", dir, "plan", invalid)
 	if got.code != exitUsage || got.stdout != "" ||
 		got.stderr != "apdeploy: invalid deployment:\n"+
 			"  assets[0].asset_id: asset_id must be above 0 (asset_id)\n"+
@@ -262,12 +262,12 @@ func TestDeploymentPlanRefusals(t *testing.T) {
 	}
 
 	escaping := planWorkspace(t, strings.Replace(planDeployment, "policies/treasury.json", "../treasury.json", 1))
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "plan", escaping); got.code != exitUsage || !strings.Contains(got.stderr, "workspace refused") {
+	if got := runApdeploy(t, "", "-d", dir, "plan", escaping); got.code != exitUsage || !strings.Contains(got.stderr, "workspace refused") {
 		t.Fatalf("a path out of the workspace = %+v", got)
 	}
 
 	unknown := planWorkspace(t, strings.Replace(planDeployment, "endpoint: control", "endpoint: elsewhere", 1))
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "plan", unknown); got.code != exitUsage || !strings.Contains(got.stderr, "nodes.control.endpoint") {
+	if got := runApdeploy(t, "", "-d", dir, "plan", unknown); got.code != exitUsage || !strings.Contains(got.stderr, "nodes.control.endpoint") {
 		t.Fatalf("an unknown endpoint = %+v", got)
 	}
 
@@ -276,7 +276,7 @@ func TestDeploymentPlanRefusals(t *testing.T) {
 	if err := os.WriteFile(inside, []byte(planDeployment), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := runApdeploy(t, "", "-d", dir, "deployment", "plan", inside); got.code != exitUsage || !strings.Contains(got.stderr, "workspace refused") {
+	if got := runApdeploy(t, "", "-d", dir, "plan", inside); got.code != exitUsage || !strings.Contains(got.stderr, "workspace refused") {
 		t.Fatalf("a workspace in the credential directory = %+v", got)
 	}
 }

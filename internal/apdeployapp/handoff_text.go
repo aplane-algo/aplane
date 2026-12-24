@@ -96,7 +96,7 @@ func stepLines(step HumanStep) []string {
 		return []string{"Test        Fund each account with a small amount, and spend from it, before anything larger.",
 			"A key that other accounts are rekeyed to is their authorizer, not an account to fund."}
 	}
-	return []string{"Check       Run apdeploy deployment status again."}
+	return []string{"Check       Run apdeploy status again."}
 }
 
 // spenderLines say how an apshell is enrolled as a client of the step's
@@ -257,7 +257,7 @@ func recognisedList(entries []string, known func(string) bool) string {
 	}
 	unknown := len(entries) - len(shown)
 	if more := len(shown) - maxTextEntries; more > 0 {
-		shown = append(shown[:maxTextEntries], fmt.Sprintf("%d more that deployment status --json lists", more))
+		shown = append(shown[:maxTextEntries], fmt.Sprintf("%d more that apdeploy status --json lists", more))
 	}
 	if unknown > 0 {
 		shown = append(shown, fmt.Sprintf("%d left out as not recognised", unknown))
