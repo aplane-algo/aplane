@@ -52,44 +52,23 @@ deploy apps from TEAL source or compiled AVM bytecode, execute grouped flows suc
 | **apapprover** | Optional approval-only admin client over local IPC |
 | **apstore** | Stopped-daemon keystore bootstrap, verification, pruning, permission maintenance, and rescue |
 | **appass** | Passphrase auto-unlock setup TUI |
-| **apdeploy** | Deployment client that builds signer and cosigner networks from empty nodes over SSH, from the command line or as MCP tools for an assistant; never an admin, and it signs nothing |
 | **aplocalnet** | LocalNet algod/KMD and APlane client/signer configuration |
 
-### Building a network with `apdeploy`
+### Building a network of accounts
 
-`apdeploy` sets up signer and cosigner nodes from a file that says in one-line
-statements what each account may do (`mesh.net`), or from a deployment file:
-which keys, references, assets and policies each node should hold. A node's operator enrolls
-its key, lets it deploy, and reviews each change it files. It is experimental.
+`apshell` can build a set of accounts, their policies and a cosigner's rules from
+a file that says in one-line statements what each account may do (`mesh.net`):
 
-```bash
-apdeploy init                                                    # in APCLIENT_DATA, as apshell's
-apdeploy enroll finance-signer                                   # an apshell endpoint; compare its host key
-apdeploy edit finance/mesh.net                                   # write it, with Tab for what may come next
-apdeploy show finance/mesh.net                                   # what it means; reads no node
-apdeploy plan finance/mesh.net
-apdeploy apply finance/mesh.net
-apdeploy status finance/mesh.net
+```text
+deploy edit mesh.net      # write it at a prompt, with Tab for what may come next
+deploy show mesh.net      # what it means, account by account
+deploy apply mesh.net     # show the plan, ask, and carry it out
+deploy status mesh.net    # where it stands, and what is left for you to do
 ```
 
-`apdeploy chat` has a model write the file from your own words, and shows you the
-file, what it means and the plan before anything is applied.
-[USER_APDEPLOY.md](docs/USER_APDEPLOY.md) walks through all of it,
-with the operators' and the client's steps, for a cosigned treasury and for
-accounts that pay only each other.
-
-An assistant gets the same as MCP tools, with the files in a directory of its
-own. It is refused if it is, holds or is inside a signer's or a client's data
-directory. In an MCP client's configuration:
-
-```json
-{"mcpServers": {"apdeploy": {"command": "apdeploy", "args": ["-d", "/home/me/aplane/apclient", "--mcp", "--workspace", "/home/me/finance"]}}}
-```
-
-Before you fund or rekey an account, run `apdeploy status` on the file in
-your own terminal and follow what it prints, not the assistant's copy: that copy
-is only as trustworthy as the assistant and everything it has read. Some rekeys
-cannot be undone.
+Each node's operator lets your key deploy there and approves every change.
+[USER_DEPLOY.md](docs/USER_DEPLOY.md) walks through a mesh, whose accounts pay
+only each other, and a treasury with a cosigner. It is experimental.
 
 ### SDKs
 
@@ -294,8 +273,7 @@ All documentation is in the [`docs/`](docs/) directory.
 - [USER_LOGICSIG_GUIDELINES.md](docs/USER_LOGICSIG_GUIDELINES.md) - LogicSig security and design guide, review checklist, and bundled-template inventory
 - [USER_LOGGING.md](docs/USER_LOGGING.md) - Logging configuration
 - [USER_MCP_MANUAL.md](docs/USER_MCP_MANUAL.md) - MCP operating model and workflows
-- [USER_APDEPLOY.md](docs/USER_APDEPLOY.md) - Building signer and cosigner networks with apdeploy by hand, two walkthroughs
-- [USER_APDEPLOY_MCP_MANUAL.md](docs/USER_APDEPLOY_MCP_MANUAL.md) - apdeploy's MCP tools, deployment files and codes, as an assistant reads them
+- [USER_DEPLOY.md](docs/USER_DEPLOY.md) - Building a network of accounts with `deploy`: a mesh and a cosigned treasury
 - [RELEASE_NOTES.md](docs/RELEASE_NOTES.md) - Per-release changes and compatibility contracts
 
 ### Developer Guides

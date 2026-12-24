@@ -104,7 +104,7 @@ signer Main.1
 `
 
 // Every way a cosigner signs: for payments, for rekeys, and for both. The first
-// two are the walkthroughs of docs/USER_APDEPLOY.md.
+// two are the walkthroughs of docs/USER_DEPLOY.md.
 const cosigned = `aplane network v1
 network mainnet
 signer vault

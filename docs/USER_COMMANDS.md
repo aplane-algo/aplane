@@ -15,6 +15,7 @@ Complete command reference for the APlane shell (`apshell`).
 | **Rekeying** | `rekey list`, `rekey`, `unrekey` |
 | **ASA Management** | `asa list`, `asa add`, `asa remove`, `asa clear` |
 | **Configuration** | `network`, `connect`, `disconnect`, `enroll`, `endpoints`, `cosigner status`, `write`, `verbose`, `loglevel`, `simulate`, `config` |
+| **Deployments** | `deploy edit`, `deploy show`, `deploy plan`, `deploy apply`, `deploy status` |
 | **Automation** | `js`, `jssave`, `jslist`, `script`, `ask`, `chat` |
 | **Plugins** | `plugins` |
 | **Session** | `help`, `clear`, `quit` |
@@ -1124,7 +1125,7 @@ endpoints delete <alias>
 `endpoints.yaml`. Use `role: signer` for the one primary client signer endpoint,
 which `connect` and `enroll` use when no alias is given, `role: other-signer`
 for any further signer, reached by its alias, and `role: cosigner`
-for cosigner endpoints. `apdeploy` uses the same endpoints as its nodes. Import does not enroll the
+for cosigner endpoints. [`deploy`](#deploy) uses the same endpoints as its nodes. Import does not enroll the
 client's key or copy SSH host trust. On the signer side, `apadmin endpoint export` can derive the URL
 from `--host`, use explicit `--url`, or use the running daemon's configured
 `endpoint.advertise_url`; it reads endpoint defaults through authenticated
@@ -1173,6 +1174,43 @@ client's enrollment at that node is not revoked; do that from the node's
 apadmin if it is no longer wanted.
 
 ---
+
+### deploy
+
+Build accounts, their policies and their cosigners' policies from a network
+file, a text file whose name ends in `.net`. [USER_DEPLOY.md](USER_DEPLOY.md)
+is the guide, with the statements a file takes.
+
+```
+deploy edit <file.net>
+deploy show <file.net>
+deploy plan <file.net>
+deploy apply <file.net>
+deploy status <file.net>
+```
+
+| Command | Does |
+|---|---|
+| `edit` | Opens a prompt that adds a line at a time to the file, new or not, and says what each means. Its own commands are `list`, `remove N`, `show`, `plan`, `apply`, `help` and `exit` |
+| `show` | Says what the file means, account by account, and what holds each rule. It reads no node |
+| `plan` | Reads the file's signer and cosigners, and says what `apply` would do. It writes nothing |
+| `apply` | Shows the file and the plan, and asks. On `y` it creates the accounts and files the policies, assets and cosigner keys for the operators to approve. Run it again after they do. With nothing to write it asks nothing |
+| `status` | Says where the deployment stands, what each node holds, and what is left for people to do, with the commands for each rekey |
+
+`deploy` uses the endpoints of `endpoints list`, each over a connection of its
+own, so it needs no `connect` first. Each node must have your key enrolled
+(`enroll`) and "may deploy" turned on for it by its operator, with
+[`apadmin clients deploy on`](#apadmin-clients). `plan` and `status` name each
+node that lacks either.
+
+`apply` asks twice at most: for the plan, and then whether to save aliases for
+the accounts it made. If the file, a name it uses or an endpoint changed after
+you were shown it, nothing is written. `deploy` never rekeys an account and
+never sends a payment. `Ctrl-C` ends a plan or an apply; what an apply had
+written stays, and the next one goes on from there.
+
+It runs only from a line you type at the prompt: not from `ask`, `chat`, MCP,
+`js`, `script` or a plugin, nor where apshell has no terminal.
 
 ### apadmin clients
 
@@ -1626,8 +1664,8 @@ endpoint              ssh://10.0.0.5:1127
 ssh_host_key          SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
 ```
 
-`ssh_host_key` is the fingerprint apdeploy and apshell show a client when they
-ask whether to trust the node: give it to the client's operator to compare. It
+`ssh_host_key` is the fingerprint apshell shows a client when it
+asks whether to trust the node: give it to the client's operator to compare. It
 needs the passphrase but never unlocks the signer. A setting in effect but not
 saved is named on stderr.
 

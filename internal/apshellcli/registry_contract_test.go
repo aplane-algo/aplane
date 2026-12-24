@@ -31,7 +31,7 @@ func TestBuiltInCommandAndAliasInventory(t *testing.T) {
 
 	wantNames := []string{
 		"accounts", "alias", "app", "asa", "ask", "balance", "chat", "clear", "close",
-		"config", "connect", "cosigner", "delete", "disconnect", "endpoints", "enroll",
+		"config", "connect", "cosigner", "delete", "deploy", "disconnect", "endpoints", "enroll",
 		"generate", "help", "holders", "info", "js", "jslist", "jssave", "keyreg", "keys",
 		"keytypes", "loglevel", "network", "optin", "optout", "participation", "plugins",
 		"quit", "rekey", "rotate", "script", "send", "sets", "sign",
@@ -58,7 +58,7 @@ func TestBuiltInAutomationDispositionInventory(t *testing.T) {
 	registry := state.initCommandRegistry()
 	blocked := map[string]bool{
 		"help": true, "config": true, "script": true, "js": true,
-		"jssave": true, "jslist": true, "ask": true, "chat": true, "enroll": true, "cosigner": true,
+		"jssave": true, "jslist": true, "ask": true, "chat": true, "enroll": true, "cosigner": true, "deploy": true,
 		"clear": true, "quit": true,
 	}
 	for _, cmd := range registry.All() {

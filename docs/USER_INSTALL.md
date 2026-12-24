@@ -9,7 +9,7 @@ APlane supports three install modes:
 | Mode | Command | Use Case |
 |------|---------|----------|
 | **Local** (default) | `./install.sh [--role signer\|cosigner] [path]` | Development, demos, multi-instance. Rootless by default, no systemd. |
-| **Client-only** | `./install.sh --client` | apshell and apdeploy on Linux/macOS, connecting to a remote signer. |
+| **Client-only** | `./install.sh --client` | apshell on Linux/macOS, connecting to a remote signer. |
 | **Systemd** | `sudo ./install.sh --systemd [--role signer\|cosigner] [operator-root] [--bindir <path>] [--no-enable] [--no-start]` | systemd service for production servers. |
 
 **Requirements:** Linux with systemd for `--systemd` mode. Auto-unlock requires systemd 250+ (Ubuntu 24.04+, Debian 12+, RHEL/Rocky 9+, Fedora 36+). Local and bootstrap `--client` modes work on both Linux and macOS. Windows is client-only via the `aplane-client_<version>_windows_amd64.zip` release archive.
@@ -111,7 +111,7 @@ APLANE_INSTALL_ROOT=/path/to/my/aplane ./install.sh
 │       ├── .keystore
 │       └── .ssh/          # authorized_keys: enrolled SSH keys
 ├── apclient/              # Client data directory ($APCLIENT_DATA)
-│   ├── bin/               # apshell, aplocalnet, apdeploy
+│   ├── bin/               # apshell, aplocalnet
 │   ├── config.yaml        # Client config (network and UI defaults)
 │   ├── endpoints.yaml     # Client endpoint registry
 │   ├── .mcp.json          # MCP client config for apshell --mcp
@@ -472,13 +472,12 @@ is missing, unreadable, or below the installer's supported upgrade floor.
 ## Client-Only Install (apshell)
 
 If you only need client tools and will connect to a remote signer, use
-`--client`. On Linux and macOS this installs `apshell`, `aplocalnet` and `apdeploy`
+`--client`. On Linux and macOS this installs `apshell` and `aplocalnet`
 under `~/aplane/apclient/` by default, with no root, systemd, or signer binaries.
-An upgrade from a release without `apdeploy` adds it.
 
-**Works on both Linux and macOS.** The bootstrap script auto-detects the OS and downloads the correct tarball. Windows users should use the `aplane-client_<version>_windows_amd64.zip` release archive, which contains `bin\apshell.exe`, `config.yaml`, `.ssh\`, and `README.txt`. It has no `apdeploy`, which does not run on Windows.
+**Works on both Linux and macOS.** The bootstrap script auto-detects the OS and downloads the correct tarball. Windows users should use the `aplane-client_<version>_windows_amd64.zip` release archive, which contains `bin\apshell.exe`, `config.yaml`, `.ssh\`, and `README.txt`.
 
-The release also has `aplane-client_<version>_<os>_<arch>.tar.gz` for Linux and macOS: `bin/apshell` and `bin/apdeploy` with a `config.yaml`, to extract and run in place, with no installer. Extract a newer one over it to upgrade, after moving your own `config.yaml` aside. To remove it, delete those two binaries, or the directory once you have kept what is yours.
+The release also has `aplane-client_<version>_<os>_<arch>.tar.gz` for Linux and macOS: `bin/apshell` with a `config.yaml`, to extract and run in place, with no installer. Extract a newer one over it to upgrade, after moving your own `config.yaml` aside. To remove it, delete that binary, or the directory once you have kept what is yours.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/aplane-algo/aplane/main/bootstrap-install.sh | \
@@ -494,7 +493,6 @@ Or from an extracted release tarball:
 This installs:
 - `~/aplane/apclient/bin/apshell` — the transaction shell binary
 - `~/aplane/apclient/bin/aplocalnet` — LocalNet configuration helper
-- `~/aplane/apclient/bin/apdeploy` — the deployment client, which builds signer and cosigner networks; `apdeploy init` makes its own credentials in `~/aplane/apclient/apdeploy/`
 - `~/aplane/apclient/config.yaml` — client configuration (network and UI defaults)
 - `~/aplane/apclient/endpoints.yaml` — client endpoint registry; new installs start with a `primary` signer endpoint
 - `~/aplane/apclient/.mcp.json` — MCP client configuration for `apshell --mcp`
@@ -530,8 +528,7 @@ This removes installer-created client assets under `~/aplane/apclient/` by
 default, or `[path]/apclient/` if you passed a custom root. User-edited
 `config.yaml` files are kept, generated SSH keys and installer MCP templates
 are removed, bundled and external plugins are left in place, and the directory
-is removed only if it becomes empty. `apdeploy`'s credentials, in `apdeploy/`
-there, and its workspaces are left in place.
+is removed only if it becomes empty.
 
 ---
 
@@ -715,7 +712,7 @@ make all
 
 # Install binaries
 sudo cp bin/apsigner bin/apadmin bin/apconsole bin/apapprover bin/apstore bin/appass bin/aplocalnet \
-        bin/appass-file bin/appass-systemd-creds bin/approbe bin/appolicy bin/apdeploy bin/applugin-checksum /usr/local/bin/
+        bin/appass-file bin/appass-systemd-creds bin/approbe bin/appolicy bin/applugin-checksum /usr/local/bin/
 sudo chmod 755 /usr/local/bin/appass-systemd-creds
 
 # Create service user
@@ -807,7 +804,6 @@ This produces statically linked binaries in `bin/`:
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver |
 | `appolicy` | Offline policy file check, format, explain, try, and test |
 | `apshell` | Transaction shell (client) |
-| `apdeploy` | Deployment client (builds signer and cosigner networks over SSH; MCP tools) |
 
 `applugin-checksum` is built by `make all` through the bundled-plugin build
 path and is included in release tarballs. Use `make applugin-checksum` only when
@@ -821,7 +817,7 @@ Copy the server-side binaries to a system path:
 
 ```bash
 sudo cp bin/apsigner bin/apadmin bin/apconsole bin/apapprover bin/apstore bin/appass bin/aplocalnet \
-        bin/appass-file bin/appass-systemd-creds bin/approbe bin/appolicy bin/apdeploy bin/applugin-checksum /usr/local/bin/
+        bin/appass-file bin/appass-systemd-creds bin/approbe bin/appolicy bin/applugin-checksum /usr/local/bin/
 sudo chmod 755 /usr/local/bin/appass-systemd-creds
 ```
 

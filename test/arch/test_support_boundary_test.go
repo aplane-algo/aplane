@@ -46,8 +46,8 @@ func TestProductionCodeDoesNotImportKeystoreTest(t *testing.T) {
 	assertNoProductionImport(t, "github.com/aplane-algo/aplane/internal/keystore/keystoretest", "internal/keystore/keystoretest/")
 }
 
-// internal/apdeployapp/fakenode answers apdeploy's requests from state a test
+// internal/deployapp/fakenode answers a deployment's requests from state a test
 // sets, so production code must never reach it in a node's place.
 func TestProductionCodeDoesNotImportTheFakeNode(t *testing.T) {
-	assertNoProductionImport(t, "github.com/aplane-algo/aplane/internal/apdeployapp/fakenode", "internal/apdeployapp/fakenode/")
+	assertNoProductionImport(t, "github.com/aplane-algo/aplane/internal/deployapp/fakenode", "internal/deployapp/fakenode/")
 }

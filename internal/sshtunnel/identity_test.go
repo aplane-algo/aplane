@@ -148,9 +148,9 @@ func TestReadIdentityPublicKeyReportsAnUnreadablePath(t *testing.T) {
 	}
 }
 
-// CreateIdentityKey writes an owner-only key file, in an owner-only
+// createKeyFile writes an owner-only key file, in an owner-only
 // directory it makes, holding the key its signer signs with.
-func TestCreateIdentityKeyWritesAnOwnerOnlyKey(t *testing.T) {
+func TestCreateKeyFileWritesAnOwnerOnlyKey(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
 	path := filepath.Join(dir, "id_ed25519")
 	sync := syncKeyFile
@@ -165,9 +165,9 @@ func TestCreateIdentityKeyWritesAnOwnerOnlyKey(t *testing.T) {
 		return sync(f)
 	}
 
-	signer, err := CreateIdentityKey(path)
+	signer, err := createKeyFile(path)
 	if err != nil {
-		t.Fatalf("CreateIdentityKey() error = %v", err)
+		t.Fatalf("createKeyFile() error = %v", err)
 	}
 	if len(syncedBytes) != 1 || syncedBytes[0] == 0 {
 		t.Fatalf("synced the key file at sizes %v, want once, after the key was written", syncedBytes)
@@ -195,7 +195,7 @@ func TestCreateIdentityKeyWritesAnOwnerOnlyKey(t *testing.T) {
 // A write that fails once the file is created removes the file, so no partial
 // key is left to block the next attempt or fail every reader, and the PEM is
 // still zeroed.
-func TestCreateIdentityKeyRemovesTheFileOfAFailedWrite(t *testing.T) {
+func TestCreateKeyFileRemovesTheFileOfAFailedWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "id_ed25519")
 	watch := watchKeyBytes(t)
 	sync := syncKeyFile
@@ -209,10 +209,10 @@ func TestCreateIdentityKeyRemovesTheFileOfAFailedWrite(t *testing.T) {
 		return injected
 	}
 
-	signer, err := CreateIdentityKey(path)
+	signer, err := createKeyFile(path)
 
 	if !errors.Is(err, injected) || signer != nil {
-		t.Fatalf("CreateIdentityKey() = %v, %v; want the sync failure", signer, err)
+		t.Fatalf("createKeyFile() = %v, %v; want the sync failure", signer, err)
 	}
 	if writtenBytes == 0 {
 		t.Fatal("the sync failed before any key bytes were written; the test proves nothing")
@@ -224,44 +224,14 @@ func TestCreateIdentityKeyRemovesTheFileOfAFailedWrite(t *testing.T) {
 	assertAllZeroed(t, "PEM of the failed write", watch.written, 1)
 
 	syncKeyFile = sync
-	if _, err := CreateIdentityKey(path); err != nil {
-		t.Fatalf("CreateIdentityKey() after the failure = %v, want the path free", err)
-	}
-}
-
-// A leading "~" is the home directory, as it is for ReadIdentityPublicKey and
-// the client: the key made at a configured path is the one they find there,
-// and no literal "~" directory is made.
-func TestCreateIdentityKeyExpandsTheHomeDirectory(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Chdir(t.TempDir())
-	const configured = "~/.aplane/id_ed25519"
-
-	signer, err := CreateIdentityKey(configured)
-	if err != nil {
-		t.Fatalf("CreateIdentityKey(%q) error = %v", configured, err)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".aplane", "id_ed25519")); err != nil {
-		t.Fatalf("key not in the home directory: %v", err)
-	}
-	if _, err := os.Stat("~"); !os.IsNotExist(err) {
-		t.Fatalf("Stat(~) = %v; a literal ~ directory was made", err)
-	}
-	public, err := ReadIdentityPublicKey(configured)
-	if err != nil || public.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
-		t.Fatalf("ReadIdentityPublicKey(%q) = %+v, %v; want the created key", configured, public, err)
-	}
-	client := NewClient("example.com", 22, configured, filepath.Join(home, "known_hosts"))
-	client.RequireIdentityFile()
-	if method, _, err := client.authMethod(nil); err != nil || method == nil {
-		t.Fatalf("authMethod() = %v, %v; want the created key", method, err)
+	if _, err := createKeyFile(path); err != nil {
+		t.Fatalf("createKeyFile() after the failure = %v, want the path free", err)
 	}
 }
 
 // A file already at the path, which may be a key a node enrolled, is
 // refused and left as it was, and the PEM made for it is still zeroed.
-func TestCreateIdentityKeyRefusesAnExistingFile(t *testing.T) {
+func TestCreateKeyFileRefusesAnExistingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "id_ed25519")
 	const content = "existing key"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -269,10 +239,10 @@ func TestCreateIdentityKeyRefusesAnExistingFile(t *testing.T) {
 	}
 	watch := watchKeyBytes(t)
 
-	signer, err := CreateIdentityKey(path)
+	signer, err := createKeyFile(path)
 
 	if !errors.Is(err, fs.ErrExist) || signer != nil {
-		t.Fatalf("CreateIdentityKey() = %v, %v; want an error wrapping fs.ErrExist", signer, err)
+		t.Fatalf("createKeyFile() = %v, %v; want an error wrapping fs.ErrExist", signer, err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != content {

@@ -117,6 +117,16 @@ func (v *ApAdminHarness) Build() error {
 	return nil
 }
 
+// Binary builds apadmin if needed and returns its path, for a test that runs it
+// on a terminal of its own.
+func (v *ApAdminHarness) Binary() string {
+	v.t.Helper()
+	if err := v.Build(); err != nil {
+		v.t.Fatal(err)
+	}
+	return v.binaryPath
+}
+
 // Run executes a apadmin command and returns the output
 func (v *ApAdminHarness) Run(args ...string) (string, error) {
 	return v.RunWithInput("", args...)

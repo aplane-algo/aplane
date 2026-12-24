@@ -98,8 +98,12 @@ type REPLState struct {
 	// execution and readline completion, because client caches are mutable maps.
 	runtimeMu sync.Mutex
 	// commandRunning is set while the interactive REPL runs a command, which
-	// holds runtimeMu throughout; completion offers nothing then.
+	// holds runtimeMu throughout; completion offers only what promptCompleter
+	// does then.
 	commandRunning atomic.Bool
+	// promptCompleter completes the line a running command waits for, when that
+	// is more than an answer.
+	promptCompleter atomic.Pointer[deployEditCompleter]
 }
 
 // NewREPLState creates a new REPLState with initialized runtime and app layers.

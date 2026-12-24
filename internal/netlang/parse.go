@@ -197,24 +197,6 @@ const StatementForms = `  network NAME
   COSIGNER refuses over N ASSET from NAMES
   COSIGNER allows NAMES to be rekeyed to NAMES`
 
-// CheckHeader refuses data whose first statement is not Header, as a network
-// file's is whatever is wrong with the rest.
-func CheckHeader(data []byte) error {
-	for text := range strings.Lines(string(data)) {
-		words, err := split(strings.TrimSuffix(text, "\n"))
-		if err != nil {
-			return err
-		}
-		if strings.Join(words, " ") == Header {
-			return nil
-		}
-		if len(words) > 0 {
-			break
-		}
-	}
-	return fmt.Errorf("its first statement must be %q", Header)
-}
-
 // parse reads a network file's statements.
 func parse(data []byte) (*file, Problems) {
 	var ps Problems

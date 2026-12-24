@@ -28,7 +28,6 @@ var (
 func exampleFiles(t *testing.T) map[string][]byte {
 	t.Helper()
 	return map[string][]byte{
-		"policies/signer-default.json": []byte(policytest.Signer(t, "default", "")),
 		"policies/treasury.json": []byte(policytest.Signer(t, "@vault.treasury", `{"transfer_policy": {"routes": [
 			{"id": "to-hot", "description": "@vault.hot stays text here", "networks": ["localnet"], "sources": ["@vault.treasury"],
 			 "assets": ["algo"], "destinations": ["@vault.hot", "self"]}]}}`)),
@@ -82,43 +81,6 @@ func TestBindOrdersAWitnessFirst(t *testing.T) {
 	b := bind(t, text, files)
 	if want := []KeyID{{"a", "hot"}, {"z", "ops"}, {"a", "treasury"}}; !slices.Equal(b.Order, want) {
 		t.Fatalf("order = %v, want %v", b.Order, want)
-	}
-}
-
-const boundaryExample = `schema: aplane.deployment.v1
-nodes:
-  vault: {endpoint: e, role: signer}
-  control: {endpoint: c, role: cosigner}
-keys:
-  vault.hot: {key_type: native.ed25519, policy: inherit}
-  control.ops: {key_type: aplane.witness-ed25519.v1, policy: inherit}
-  vault.guard: {key_type: aplane.falcon1024.v1, boundary: guard.yaml, policy: inherit}
-`
-
-func TestBindChecksBoundaryFiles(t *testing.T) {
-	good := "schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.hot\", " + addressA + "]\nrekey: {authority: only_these, to: [\"@vault.hot\"]}\ncosigner: \"@control.ops\"\n"
-	b := bind(t, boundaryExample, map[string][]byte{"guard.yaml": []byte(good)})
-	needs := b.Needs(KeyID{"vault", "guard"})
-	if !slices.Equal(needs.Accounts, []KeyID{vaultHot}) || needs.Witness == nil || *needs.Witness != controlOps {
-		t.Fatalf("guard needs %+v", needs)
-	}
-
-	for name, tc := range map[string]struct {
-		file string
-		code Code
-	}{
-		"grammar":            {"schema: aplane.boundary.v1\nspend: [pay]\n", CodeBoundary},
-		"witness recipient":  {"schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@control.ops\"]\nrekey: {authority: refused}\n", CodeWitnessNotAccount},
-		"account cosigner":   {"schema: aplane.boundary.v1\nrekey: {authority: refused}\ncosigner: \"@vault.hot\"\n", CodeAccountNotWitness},
-		"cosigner by name":   {"schema: aplane.boundary.v1\nrekey: {authority: refused}\ncosigner: ops\n", CodeCosigner},
-		"undeclared rekeyto": {"schema: aplane.boundary.v1\nrekey: {authority: only_these, to: [\"@vault.nope\"]}\n", CodeUndeclaredKey},
-	} {
-		t.Run(name, func(t *testing.T) {
-			problems := bindRefusal(t, boundaryExample, map[string][]byte{"guard.yaml": []byte(tc.file)})
-			if len(problems) != 1 || problems[0].Code != tc.code {
-				t.Fatalf("problems = %+v, want %s", problems, tc.code)
-			}
-		})
 	}
 }
 
@@ -215,22 +177,16 @@ keys:
 	if len(problems) != 1 || problems[0].Code != CodeCycle || !strings.HasPrefix(problems[0].Detail, "generation parameters form a cycle: vault.a → vault.b → vault.a; ") {
 		t.Fatalf("problems = %+v", problems)
 	}
-	for _, step := range []string{"an ordinary account for each", "name those accounts", "rekey each", "anchor accounts"} {
+	for _, step := range []string{"an ordinary account for each", "name those accounts", "rekey each"} {
 		if !strings.Contains(problems[0].Detail, step) {
 			t.Errorf("detail lacks %q: %s", step, problems[0].Detail)
 		}
 	}
 
 	// Nor is every key on it a rekey's target when the last is.
-	guarded := text + "rekeys:\n  - {network: mainnet, account: " + addressB + ", to: \"@vault.a\"}\n"
-	if problems := bindRefusal(t, guarded, nil); len(problems) != 1 || !strings.Contains(problems[0].Detail, "anchor accounts") || !strings.Contains(problems[0].Detail, "vault.a guards") {
+	guarded := text + "  vault.c: {key_type: native.ed25519, policy: inherit}\nrekeys:\n  - {network: mainnet, account: \"@vault.c\", to: \"@vault.a\"}\n"
+	if problems := bindRefusal(t, guarded, nil); len(problems) != 1 || !strings.Contains(problems[0].Detail, "rekey each") || !strings.Contains(problems[0].Detail, "vault.a guards") {
 		t.Errorf("problems = %+v", problems)
-	}
-	// Recipients a boundary file names count as a key's own.
-	bounded := strings.Replace(text, `parameters: {recipients: ["@vault.b"]}`, `boundary: a.yaml`, 1)
-	file := map[string][]byte{"a.yaml": []byte("schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.b\"]\nrekey: {authority: refused}\n")}
-	if problems := bindRefusal(t, bounded, file); len(problems) != 1 || problems[0].Code != CodeCycle || !strings.Contains(problems[0].Detail, "anchor accounts") {
-		t.Errorf("boundary file: problems = %+v", problems)
 	}
 	// Anchors help where accounts name each other as recipients, and not
 	// with rekey-to lists, nor a key that names itself.
@@ -240,7 +196,7 @@ keys:
 		"partly":                strings.Replace(text, `{recipients: ["@vault.b"]}`, `{rekey_authority: only_these, rekey_to: ["@vault.b"]}`, 1),
 		"partly, the other way": strings.Replace(text, `{recipients: ["@vault.a"]}`, `{rekey_authority: only_these, rekey_to: ["@vault.a"]}`, 1),
 	} {
-		if problems := bindRefusal(t, cycle, nil); len(problems) != 1 || problems[0].Code != CodeCycle || strings.Contains(problems[0].Detail, "anchor") {
+		if problems := bindRefusal(t, cycle, nil); len(problems) != 1 || problems[0].Code != CodeCycle || strings.Contains(problems[0].Detail, "rekey each") {
 			t.Errorf("%s: problems = %+v", name, problems)
 		}
 	}
@@ -271,8 +227,7 @@ func TestBindWarnsOfANamedAuthorizer(t *testing.T) {
 	}
 }
 
-// A boundary file's position warns as a parameter does, and a key that
-// authorizes several accounts is advised about with all of them.
+// A key that authorizes several accounts is advised about with all of them.
 func TestBindWarnsWithEveryAccountATargetAuthorizes(t *testing.T) {
 	text := `schema: aplane.deployment.v1
 nodes: {vault: {endpoint: e, role: signer}}
@@ -280,31 +235,30 @@ keys:
   vault.a: {key_type: native.ed25519, policy: inherit}
   vault.b: {key_type: native.ed25519, policy: inherit}
   vault.guard: {key_type: native.ed25519, policy: inherit}
-  vault.c: {key_type: aplane.falcon1024.v1, boundary: c.yaml, policy: inherit}
+  vault.c: {key_type: aplane.falcon1024.v1, parameters: {recipients: ["@vault.guard"]}, policy: inherit}
 rekeys:
   - {network: mainnet, account: "@vault.a", to: "@vault.guard"}
   - {network: testnet, account: "@vault.a", to: "@vault.guard"}
   - {network: mainnet, account: "@vault.b", to: "@vault.guard"}
 `
-	b := bind(t, text, map[string][]byte{"c.yaml": []byte("schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.guard\"]\nrekey: {authority: refused}\n")})
-	want := []Warning{{Path: "c.yaml", Code: WarningNamesAuthorizer,
+	b := bind(t, text, nil)
+	want := []Warning{{Path: "keys.vault.c.parameters.recipients[0]", Code: WarningNamesAuthorizer,
 		Detail: "@vault.guard authorizes @vault.a, @vault.b; on chain each of them is the account, so name the one meant here"}}
 	if !slices.Equal(b.Warnings, want) {
 		t.Fatalf("warnings = %+v", b.Warnings)
 	}
 }
 
-// The places that let a payment reach an account: a key's recipients inline
-// or in a boundary file, any other inline address parameter but a rekey-to
-// list, and a policy's route destinations, directly or through an address
+// The places that let a payment reach an account: a key's recipients, any
+// other address parameter but a rekey-to list, and a policy's route destinations, directly or through an address
 // set they name. Sources, asset sources, blocked destinations, rekey
 // targets, and a set no destination names do not pay it; e.json names the
 // account only in those, and a file that is no document is skipped.
 func TestPayers(t *testing.T) {
-	text := fmt.Sprintf(targetNetwork, addressB) + "  - {network: mainnet, account: " + addressB + ", to: \"@vault.a-guard\"}\n"
+	text := fmt.Sprintf(targetNetwork, addressB)
 	text = strings.Replace(text, "nodes:\n", "nodes:\n  control: {endpoint: c, role: cosigner}\n", 1)
 	text = strings.Replace(text, "keys:\n", `keys:
-  vault.c: {key_type: aplane.falcon1024.v1, boundary: c.yaml, policy: c.json}
+  vault.c: {key_type: aplane.falcon1024.v1, parameters: {recipients: ["@vault.a", `+addressB+`]}, policy: c.json}
   vault.d: {key_type: native.ed25519, policy: d.json}
   vault.e: {key_type: native.ed25519, policy: e.json}
   vault.f: {key_type: native.ed25519, policy: f.json}
@@ -313,7 +267,6 @@ func TestPayers(t *testing.T) {
 `, 1)
 	b := bind(t, text, map[string][]byte{
 		"f.json": []byte(`{"destinations": ["@vault.a"]`),
-		"c.yaml": []byte("schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.a\", " + addressB + "]\nrekey: {authority: refused}\n"),
 		"c.json": []byte(policytest.Signer(t, "@vault.c", `{"transfer_policy": {"routes": [
 			{"id": "r", "networks": ["mainnet"], "sources": ["@vault.c"], "assets": ["*"], "destinations": ["@vault.a"]}]}}`)),
 		"d.json": []byte(policytest.Signer(t, "@vault.d", fmt.Sprintf(`{"address_sets": {"exits": {"mainnet": ["@vault.a"]}}, "transfer_policy": {"routes": [{"id": "r", "networks": ["mainnet"], "sources": ["@vault.d"],
@@ -366,7 +319,7 @@ func TestParametersExpandTypedPositions(t *testing.T) {
 		t.Fatalf("Parameters = %v, want %v", params, want)
 	}
 
-	// A list is one value, its items joined as a boundary file's are.
+	// A list is one value, its items joined with commas.
 	b = bind(t, strings.Replace(example, `recipients: ["@vault.hot"]`, `recipients: ["@vault.hot", `+addressB+`]`, 1), exampleFiles(t))
 	params, _, err = b.Parameters(vaultTreasury, addresses, resolver(map[KeyID]string{controlOps: witnessID, vaultHot: addressA}))
 	if err != nil || params["recipients"] != addressA+","+addressB {
@@ -379,17 +332,6 @@ func TestParametersExpandTypedPositions(t *testing.T) {
 	if !errors.Is(err, ErrUntypedReference) {
 		t.Fatalf("untyped reference: %v", err)
 	}
-
-	// A boundary file's lists and cosigner are expanded, then joined.
-	file := "schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.hot\", " + addressB + "]\nrekey: {authority: only_these, to: [\"@vault.hot\"]}\ncosigner: \"@control.ops\"\n"
-	b = bind(t, boundaryExample, map[string][]byte{"guard.yaml": []byte(file)})
-	params, _, err = b.Parameters(KeyID{"vault", "guard"}, addresses, resolver(map[KeyID]string{controlOps: witnessID, vaultHot: addressA}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if params["recipients"] != addressA+","+addressB || params["rekey_to"] != addressA || params["cosigner"] != witnessID {
-		t.Fatalf("boundary parameters = %v", params)
-	}
 }
 
 // A document is copied once however many references it has: a copy for each
@@ -397,8 +339,8 @@ func TestParametersExpandTypedPositions(t *testing.T) {
 func TestPolicyCopiesADocumentOnce(t *testing.T) {
 	work := func(references int) float64 {
 		list := strings.TrimSuffix(strings.Repeat(`"@vault.a",`, references), ",")
-		b := bind(t, "schema: aplane.deployment.v1\nnodes: {vault: {endpoint: e, role: signer, default: d.json}}\nkeys:\n  vault.a: {key_type: native.ed25519, policy: inherit}\n",
-			map[string][]byte{"d.json": []byte(`{"key": "default", "transfer_policy": {"blocked_destinations": [` + list + `]}}`)})
+		b := bind(t, "schema: aplane.deployment.v1\nnodes: {vault: {endpoint: e, role: signer}}\nkeys:\n  vault.a: {key_type: native.ed25519, policy: d.json}\n",
+			map[string][]byte{"d.json": []byte(`{"key": "@vault.a", "transfer_policy": {"blocked_destinations": [` + list + `]}}`)})
 		return testing.AllocsPerRun(1, func() {
 			if _, pending, err := b.Policy("d.json", resolver(nil)); err != nil || len(pending) != 1 {
 				t.Fatal(pending, err)

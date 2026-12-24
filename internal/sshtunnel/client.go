@@ -107,7 +107,6 @@ type Client struct {
 	sshClient *ssh.Client
 
 	identityFile      string
-	identityRequired  bool // RequireIdentityFile: no created identity, no SSH agent
 	knownHostsPath    string
 	hostKeyApproval   HostKeyApprovalHandler // Callback for TOFU host key approval
 	onEnrollmentStart func(string)
@@ -116,8 +115,6 @@ type Client struct {
 	mu        sync.Mutex
 	connected bool
 	closeChan chan struct{}
-	// hostKeyFingerprint is the host key the last handshake accepted.
-	hostKeyFingerprint string
 
 	// Connection monitoring
 	keepaliveInterval time.Duration        // Tests may shorten keepaliveInterval
@@ -176,20 +173,6 @@ func (c *Client) SetIdentityCreatedCallback(callback func(IdentityCreated)) {
 	c.onIdentityCreated = callback
 }
 
-// RequireIdentityFile makes the identity file the client's only credential:
-// when it is missing, or none is configured, connecting and enrolling fail
-// with ErrNoIdentityKey. By default a missing file is created and a client
-// with no identity file offers the SSH agent's keys. It exists for a client
-// whose key an explicit step creates and enrolls in one role (apdeploy's init
-// and enroll): such a client must never offer, or ask a node to enroll, a key
-// it did not make for that purpose, one created by accident at a mistyped
-// path or held by the user's SSH agent.
-func (c *Client) RequireIdentityFile() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.identityRequired = true
-}
-
 // SetHostKeyApprovalHandler sets a callback for TOFU host key approval.
 // When connecting to an unknown server, this handler will be called to prompt
 // the user. If approved, the host key is saved to known_hosts.
@@ -197,16 +180,6 @@ func (c *Client) SetHostKeyApprovalHandler(handler HostKeyApprovalHandler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.hostKeyApproval = handler
-}
-
-// HostKeyFingerprint returns the SHA256 fingerprint of the host key the last
-// handshake accepted, pinned in known_hosts or approved then, or "" when no
-// handshake has accepted one. A server that went on to refuse the client's
-// key had its host key accepted first.
-func (c *Client) HostKeyFingerprint() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.hostKeyFingerprint
 }
 
 // SetEnrollmentStartCallback sets a callback for enrollment after the SSH
@@ -287,24 +260,14 @@ func (c *Client) ConnectWithKey(ctx context.Context) error {
 // identity file is the key the node enrolled, so failing to create it is an
 // error, never a switch to the agent's keys, which would offer (and could
 // enroll) a key the user never meant for aplane. When another process
-// created the file first, the key it wrote is used. Under
-// RequireIdentityFile the file must exist and nothing else is used.
+// created the file first, the key it wrote is used.
 func (c *Client) authMethod(onSigned func(string)) (ssh.AuthMethod, net.Conn, error) {
-	c.mu.Lock()
-	identityRequired := c.identityRequired
-	c.mu.Unlock()
 	if c.identityFile == "" {
-		if identityRequired {
-			return nil, nil, fmt.Errorf("%w: no identity file is configured", ErrNoIdentityKey)
-		}
 		return c.agentAuthMethod(onSigned)
 	}
 	identityPath := expandUserPath(c.identityFile)
 	keyData, err := readKeyFile(identityPath)
 	if os.IsNotExist(err) {
-		if identityRequired {
-			return nil, nil, fmt.Errorf("%w: %s", ErrNoIdentityKey, identityPath)
-		}
 		signer, genErr := c.generateIdentityKey(identityPath)
 		if genErr == nil {
 			return ssh.PublicKeys(observeAuthSigner(signer, onSigned)), nil, nil
@@ -401,18 +364,11 @@ func (c *Client) hostKeyCallback() (ssh.HostKeyCallback, error) {
 
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		fingerprint := ssh.FingerprintSHA256(key)
-		accept := func() error {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.hostKeyFingerprint = fingerprint
-			return nil
-		}
-
 		approvalMu.Lock()
 		defer approvalMu.Unlock()
 		if approvedKey != nil {
 			if bytes.Equal(key.Marshal(), approvedKey) {
-				return accept()
+				return nil
 			}
 			return fmt.Errorf("%w for %s: the key changed after it was approved (possible MITM attack)", ErrHostKeyMismatch, hostname)
 		}
@@ -421,7 +377,7 @@ func (c *Client) hostKeyCallback() (ssh.HostKeyCallback, error) {
 		if existingCallback != nil {
 			err := existingCallback(hostname, remote, key)
 			if err == nil {
-				return accept() // Host is known and key matches
+				return nil // Host is known and key matches
 			}
 			if keyErr, ok := err.(*knownhosts.KeyError); ok {
 				if len(keyErr.Want) > 0 {
@@ -463,7 +419,7 @@ func (c *Client) hostKeyCallback() (ssh.HostKeyCallback, error) {
 		logger().Info("host key saved", "path", knownHostsPath)
 		approvedKey = key.Marshal()
 
-		return accept()
+		return nil
 	}, nil
 }
 

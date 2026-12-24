@@ -12,7 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// The deployment routes, which apdeploy uses. Requests are sent unchecked: the
+// The deployment routes, which apshell's deploy uses. Requests are sent unchecked: the
 // signer checks each before it charges any budget, so a local check would
 // only repeat its own.
 

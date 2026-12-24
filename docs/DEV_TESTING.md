@@ -254,7 +254,7 @@ test/
 │   ├── key_derivation_regression_test.go # Deterministic derivation pins
 │   ├── single_identity_boundary_test.go # Extra identity startup rejection
 │   ├── signer_test.go             # Signer policy, lock, approval, restart tests
-│   ├── acceptance_test.go         # Networks apdeploy builds, spent from and refused
+│   ├── deploy_test.go             # Networks `deploy` builds, spent from and refused
 │   ├── policy_cli_test.go         # apadmin policy verbs, online and rescue
 │   ├── policy_integrity_test.go   # Hand-placed default signed with apstore policy sign
 │   ├── policy_per_key_test.go     # Node default vs a key's own document, remove, cosigner deny-all

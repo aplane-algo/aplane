@@ -66,7 +66,7 @@ func (n *settingsNode) requester() *fakeRequester {
 	}}
 }
 
-// The host key is printed as apdeploy and apshell print it when they ask
+// The host key is printed as apshell prints it when it asks
 // whether to trust it, and the rows are the Settings screen's.
 func TestSettingsShowPrintsTheScreensRowsAndTheHostKey(t *testing.T) {
 	signer := protocol.AdminSettingsMessage{

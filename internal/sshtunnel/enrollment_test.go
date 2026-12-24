@@ -70,7 +70,7 @@ func TestParseEnrollmentCommand(t *testing.T) {
 		{"enroll ", auth.RoleClient, "", true},
 		{"enroll    ", auth.RoleClient, "   ", true},
 		{"enrollx", "", "", false},
-		{"enroll-agent", "", "", false},
+		{"enroll-deployer", "", "", false},
 		{"enroll-client", "", "", false},
 		{"enroll-admin", "", "", false},
 		{"provision", "", "", false},

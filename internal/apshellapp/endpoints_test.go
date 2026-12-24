@@ -335,8 +335,8 @@ func TestEndpointDiscoverCosignersReportsUnavailableEndpoint(t *testing.T) {
 	}
 }
 
-// An endpoint this client is not enrolled at, which may be apdeploy's alone, is
-// reported and does not hide the others.
+// An endpoint this client is not enrolled at is reported and does not hide the
+// others.
 func TestEndpointDiscoverCosignersSkipsAnEndpointThatRefusesTheKey(t *testing.T) {
 	dataDir := t.TempDir()
 	writeLiveCosignerEndpoint(t, dataDir, "cosigner-a", newUnenrolledEndpointKeysServer(t, nil))

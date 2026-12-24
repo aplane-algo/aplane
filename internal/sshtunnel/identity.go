@@ -19,8 +19,7 @@ import (
 )
 
 var (
-	// ErrNoIdentityKey means the identity file doesn't exist yet or, for a
-	// client under RequireIdentityFile, that none is configured.
+	// ErrNoIdentityKey means the identity file doesn't exist yet.
 	ErrNoIdentityKey = errors.New("no SSH identity key")
 	// ErrIdentityKeyEncrypted means the identity file needs a passphrase, which
 	// the client neither asks for nor stores.
@@ -62,22 +61,13 @@ func ReadIdentityPublicKey(identityFile string) (IdentityPublicKey, error) {
 	}, nil
 }
 
-// CreateIdentityKey generates an Ed25519 key and writes it to path as an
-// unencrypted OpenSSH private key file, mode 0600, making the directory (0700)
-// when it is missing. A leading "~" is the home directory, as it is for
-// ReadIdentityPublicKey and the client, so the key made at a configured path
-// is the one they read there. It never replaces a file: one already at path is
-// refused with an error that wraps fs.ErrExist, since that may be a key a node
-// has enrolled. The file is synced before it is closed and removed if writing
-// it fails. The PEM is zeroed once written, whether or not the write
+// createKeyFile generates an Ed25519 key and writes it to path, taken as
+// written, as an unencrypted OpenSSH private key file, mode 0600, making the
+// directory (0700) when it is missing. It never replaces a file: one already at
+// path is refused with an error that wraps fs.ErrExist, since that may be a key
+// a node has enrolled. The file is synced before it is closed and removed if
+// writing it fails. The PEM is zeroed once written, whether or not the write
 // succeeded; the signer holds x/crypto/ssh's own copy of the key.
-func CreateIdentityKey(path string) (ssh.Signer, error) {
-	return createKeyFile(expandUserPath(path))
-}
-
-// createKeyFile is CreateIdentityKey for a path taken as written. The client
-// passes its identity path already expanded, and the server its host key path,
-// which it reads as written too.
 func createKeyFile(path string) (ssh.Signer, error) {
 	pemBytes, signer, err := newEd25519KeyPEM()
 	if err != nil {

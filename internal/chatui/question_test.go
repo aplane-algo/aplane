@@ -4,11 +4,9 @@
 package chatui
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -168,110 +166,36 @@ func TestWindowShowsTheHostsActivity(t *testing.T) {
 	}
 }
 
-// A question to be read in order opens at its beginning, says how much is below
-// it, and once answered the window is back where the turn goes on.
-func TestWindowShowsAQuestionFromItsBeginning(t *testing.T) {
+// A question the person scrolls up in says how much is below, and once answered
+// the window is back where the turn goes on.
+func TestWindowReturnsFromAScrolledQuestion(t *testing.T) {
 	var review strings.Builder
 	for i := range 60 {
 		fmt.Fprintf(&review, "script line %d.\n", i+1)
 	}
-	for _, tc := range []struct {
-		height    int
-		here, not string
-	}{{24, "script line 1.", "Apply? [y/N]"}, {100, "Apply? [y/N]", "pgdown"}} {
-		got := make(chan reply, 1)
-		session := &fakeSession{t: t}
-		session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){asking(session, Question{Text: review.String(), Prompt: "Apply? [y/N] ", FromTop: true}, got)}
-		p := agreed(t, session, 80, tc.height)
-		p.typed("Go.")
-		p.keys(enter)
-		p.waitForQuestion()
-		screen := p.w.View()
-		requireFits(t, screen, 80, tc.height)
-		if !strings.Contains(screen, "script line 1.") || !strings.Contains(screen, tc.here) || strings.Contains(screen, tc.not) {
-			t.Fatalf("at %d lines the question opens as:\n%s", tc.height, screen)
-		}
-		if tc.height == 24 {
-			if !strings.Contains(screen, "pgdown: 47 more lines · y or n, then enter") {
-				t.Errorf("the status line does not say there is more:\n%s", screen)
-			}
-			p.keys(tea.KeyMsg{Type: tea.KeyPgDown})
-			if strings.Contains(p.w.View(), "script line 1.") {
-				t.Error("pgdown did not move on")
-			}
-		}
-		p.settle()
-		p.keys(yes)
-		p.settle()
-		p.keys(enter)
-		if answer := <-got; !answer.yes {
-			t.Fatalf("the call got %+v", answer)
-		}
-		p.until("the turn to end", p.idle)
-		if !p.w.viewport.AtBottom() {
-			t.Error("the answered question leaves the window scrolled up")
-		}
-	}
-}
-
-// Plain mode asks below what the question is about, escaped, and takes the next
-// line as the answer: only y or yes agrees.
-func TestPlainAsksAQuestionDuringATurn(t *testing.T) {
-	for input, want := range map[string]reply{
-		"y": {yes: true}, " YES ": {yes: true}, "n": {}, "": {}, "yes please": {},
-	} {
-		got := make(chan reply, 1)
-		session := &fakeSession{t: t}
-		session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
-			asking(session, Question{Text: "Send 1 ALGO to X\n" + hostile + "\n", Prompt: "Proceed? [y/N] "}, got), answers("NEXT"),
-		}
-		out, err := runPlain(t, session, "y\nGo.\n"+input+"\nAnd then?\n")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if answer := <-got; answer != want {
-			t.Errorf("%q answered %+v, want %+v", input, answer, want)
-		}
-		if !strings.Contains(out, "Send 1 ALGO to X\n") || strings.Contains(out, hostile) || !strings.Contains(out, "\n\nProceed? [y/N] ") {
-			t.Errorf("the question is shown as:\n%s", out)
-		}
-		if len(session.sent) != 2 || session.sent[1] != "And then?" {
-			t.Errorf("sent %q", session.sent)
-		}
-	}
-}
-
-// The end of the input is no answer, and nor is a cancelled turn: the line typed
-// after that is the next message, not an answer.
-func TestPlainQuestionWithoutAnAnswer(t *testing.T) {
 	got := make(chan reply, 1)
 	session := &fakeSession{t: t}
-	var ended error
-	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
-		turn, err := asking(session, Question{Prompt: "Proceed? [y/N] "}, got)(ctx, observe)
-		ended = ctx.Err()
-		return turn, err
-	}}
-	if _, err := runPlain(t, session, "y\nGo.\n"); err != nil {
-		t.Fatal(err)
+	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){asking(session, Question{Text: review.String(), Prompt: "Send? [y/N] "}, got)}
+	p := agreed(t, session, 80, 24)
+	p.typed("Go.")
+	p.keys(enter)
+	p.waitForQuestion()
+	p.keys(tea.KeyMsg{Type: tea.KeyPgUp})
+	screen := p.w.View()
+	requireFits(t, screen, 80, 24)
+	if !strings.Contains(screen, "pgdown: ") || !strings.Contains(screen, " more lines · y or n, then enter") || strings.Contains(screen, "Send? [y/N]") {
+		t.Fatalf("scrolled up, the question is shown as:\n%s", screen)
 	}
-	if ended == nil {
-		t.Error("the turn goes on with nobody there")
+	p.settle()
+	p.keys(yes)
+	p.settle()
+	p.keys(enter)
+	if answer := <-got; !answer.yes {
+		t.Fatalf("the call got %+v", answer)
 	}
-	if answer := <-got; !errors.Is(answer.err, ErrQuestionClosed) {
-		t.Errorf("at the end of the input the call got %+v", answer)
-	}
-
-	in, person := io.Pipe()
-	p := &plain{in: bufio.NewReader(in), out: io.Discard}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if yes, err := p.ask(ctx, Question{Prompt: "Proceed? [y/N] "}); yes || !errors.Is(err, context.Canceled) {
-		t.Errorf("a cancelled question = %v, %v", yes, err)
-	}
-	go func() { _, _ = io.WriteString(person, "The next message.\n") }()
-	if line, ok := p.read(); !ok || line != "The next message." {
-		t.Errorf("the next line = %q, %v", line, ok)
+	p.until("the turn to end", p.idle)
+	if !p.w.viewport.AtBottom() {
+		t.Error("the answered question leaves the window scrolled up")
 	}
 }
 

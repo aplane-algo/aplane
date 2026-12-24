@@ -31,7 +31,7 @@ const (
 
 // contractSuite names a fixture directory under test/contracts. The signer
 // API suite is the contract the SDK repository mirrors byte for byte; the
-// deployment API suite pins the deployment routes, whose one consumer is apdeploy, and is
+// deployment API suite pins the deployment routes, whose one consumer is apshell's deploy, and is
 // never copied to the SDKs.
 type contractSuite string
 

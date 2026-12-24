@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package deployment is the aplane.deployment.v1 file: the nodes a
-// deployment uses, the keys, cosigner references, assets and rekeys it
-// declares, and the policy and boundary files it names. It parses and
-// validates the file strictly, finds the references between declared keys
-// and the order they must be generated in, and expands a reference where a
-// typed position allows one. It is pure: bytes come in and values go out;
-// reading the files and the nodes is apdeployapp's.
+// Package deployment is the aplane.deployment.v1 document, which a network file
+// compiles to (netlang): the nodes a deployment uses, the keys, cosigner
+// references, assets and rekeys it declares, and the policy documents it names.
+// It parses and validates the document strictly, finds the references between
+// declared keys and the order they must be generated in, and expands a
+// reference where a typed position allows one. It is pure: bytes come in and
+// values go out; reading the files and the nodes is deployapp's.
 package deployment
 
 import (
@@ -18,13 +18,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/algorand/go-algorand-sdk/v2/types"
 	"gopkg.in/yaml.v3"
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
-	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keylabel"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -80,14 +78,8 @@ const (
 	// CodeKeyTypeRole: a key type the key's node cannot hold for its role:
 	// a witness type on a signer, or an account type on a cosigner.
 	CodeKeyTypeRole Code = "key_type_role"
-	// CodeParametersAndBoundary: a key with both inline parameters and a
-	// boundary file.
-	CodeParametersAndBoundary Code = "parameters_and_boundary"
 	// CodePolicy: a key with neither a policy file nor inherit.
 	CodePolicy Code = "policy"
-	// CodeExpectedSelector: a pin that is no canonical address (an account)
-	// or Witness Key ID (a witness).
-	CodeExpectedSelector Code = "expected_selector"
 	// CodeReferenceName: a reference name that is not canonical or is over
 	// 64 bytes.
 	CodeReferenceName Code = "reference_name"
@@ -98,8 +90,7 @@ const (
 	CodeNetwork Code = "network"
 	// CodeAssetID: an asset ID of zero.
 	CodeAssetID Code = "asset_id"
-	// CodeReference: text in a generation parameter or a boundary file that
-	// begins as a reference, alone or in a comma-separated list, and is not
+	// CodeReference: text in a generation parameter that begins as a reference, alone or in a comma-separated list, and is not
 	// exactly one.
 	CodeReference Code = "reference"
 	// CodeUndeclaredKey: a reference names a key the file does not declare.
@@ -110,11 +101,7 @@ const (
 	// CodeAccountNotWitness: a reference in a witness position names an
 	// account, or the position holds no reference.
 	CodeAccountNotWitness Code = "account_not_witness"
-	// CodeCosigner: a literal cosigner that is no canonical Witness Key ID,
-	// or one given by its public key or by a reference's name on the node.
-	CodeCosigner Code = "cosigner"
-	// CodeRekeyAccount: a rekeyed account that is neither a reference nor a
-	// canonical, nonzero address.
+	// CodeRekeyAccount: a rekeyed account that is not a reference.
 	CodeRekeyAccount Code = "rekey_account"
 	// CodeRekeyTarget: a rekey target that is not a reference.
 	CodeRekeyTarget Code = "rekey_target"
@@ -125,8 +112,6 @@ const (
 	CodeRekeyChain Code = "rekey_chain"
 	// CodeTooManyRekeys: more than MaxNodeRekeys rekeys to keys on one node.
 	CodeTooManyRekeys Code = "too_many_rekeys"
-	// CodeBoundary: a boundary file the boundary grammar refuses.
-	CodeBoundary Code = "boundary"
 	// CodeCycle: keys whose generation parameters name each other.
 	CodeCycle Code = "cycle"
 )
@@ -200,8 +185,7 @@ func ParseRef(text string) (KeyID, bool) {
 }
 
 // Value is an inline generation parameter: a string, or a list of strings
-// that generation receives joined with commas, as a boundary file's lists
-// are.
+// that generation receives joined with commas.
 type Value struct {
 	Items []string
 	List  bool
@@ -240,15 +224,12 @@ type fileDocument struct {
 type nodeEntry struct {
 	Endpoint string `yaml:"endpoint"`
 	Role     string `yaml:"role"`
-	Default  string `yaml:"default,omitempty"`
 }
 
 type keyEntry struct {
-	KeyType          string           `yaml:"key_type"`
-	Parameters       map[string]Value `yaml:"parameters,omitempty"`
-	Boundary         string           `yaml:"boundary,omitempty"`
-	Policy           string           `yaml:"policy"`
-	ExpectedSelector string           `yaml:"expected_selector,omitempty"`
+	KeyType    string           `yaml:"key_type"`
+	Parameters map[string]Value `yaml:"parameters,omitempty"`
+	Policy     string           `yaml:"policy"`
 }
 
 type referenceEntry struct {
@@ -284,28 +265,23 @@ type rekeyEntry struct {
 	To      string `yaml:"to"`
 }
 
-// Node is a declared node: the name the file uses, the alias of the node
-// apdeploy knows it as, the role the file expects of it, and the path of the
-// node default to put in place, empty to leave the default as it is.
+// Node is a declared node: the name the file uses, the alias of its endpoint,
+// and the role the file expects of it.
 type Node struct {
 	Name     string
 	Endpoint string
 	Role     noderole.Role
-	Default  string
 }
 
-// Key is a declared key: its type, its generation parameters inline or in a
-// boundary file, its policy file (empty when it inherits the node default)
-// and the selector it is pinned to, if any.
+// Key is a declared key: its type, its generation parameters, and its policy
+// file, empty when it inherits the node default.
 type Key struct {
-	ID               KeyID
-	KeyType          string
-	Parameters       map[string]Value
-	Boundary         string
-	Policy           string
-	ExpectedSelector string
+	ID         KeyID
+	KeyType    string
+	Parameters map[string]Value
+	Policy     string
 
-	inlineNeeds Needs
+	needs Needs
 }
 
 // Needs is what a key's generation waits for: the declared accounts its
@@ -342,13 +318,12 @@ type Asset struct {
 	AssetID uint64
 }
 
-// Rekey says that on Network, Account answers to the key To. Account is a
-// declared account (AccountKey set) or a literal address (Account).
+// Rekey says that on Network, the declared account Account answers to the key
+// To.
 type Rekey struct {
-	Network    string
-	Account    string
-	AccountKey *KeyID
-	To         KeyID
+	Network string
+	Account KeyID
+	To      KeyID
 }
 
 // Deployment is a parsed and validated deployment file.
@@ -376,31 +351,12 @@ func (d *Deployment) Key(id KeyID) (*Key, bool) {
 	return k, ok
 }
 
-// PolicyFiles lists the policy files the deployment names, node defaults
-// and key policies, each once, sorted.
+// PolicyFiles lists the policy files the deployment names, each once, sorted.
 func (d *Deployment) PolicyFiles() []string {
 	var paths []string
-	for _, n := range d.Nodes {
-		if n.Default != "" {
-			paths = append(paths, n.Default)
-		}
-	}
 	for _, k := range d.Keys {
 		if !k.Inherits() {
 			paths = append(paths, k.Policy)
-		}
-	}
-	slices.Sort(paths)
-	return slices.Compact(paths)
-}
-
-// BoundaryFiles lists the boundary files the deployment names, each once,
-// sorted.
-func (d *Deployment) BoundaryFiles() []string {
-	var paths []string
-	for _, k := range d.Keys {
-		if k.Boundary != "" {
-			paths = append(paths, k.Boundary)
 		}
 	}
 	slices.Sort(paths)
@@ -430,7 +386,7 @@ func Parse(data []byte) (*Deployment, error) {
 	d.parseReferences(doc.References, &ps)
 	d.parseAssets(doc.Assets, &ps)
 	d.parseRekeys(doc.Rekeys, &ps)
-	d.collectInlineNeeds(&ps)
+	d.collectNeeds(&ps)
 	if err := ps.err(); err != nil {
 		return nil, err
 	}
@@ -462,7 +418,7 @@ func (d *Deployment) parseNodes(entries map[string]nodeEntry, ps *problems) {
 			ok = false
 		}
 		if ok {
-			d.Nodes = append(d.Nodes, Node{Name: name, Endpoint: entry.Endpoint, Role: role, Default: entry.Default})
+			d.Nodes = append(d.Nodes, Node{Name: name, Endpoint: entry.Endpoint, Role: role})
 		}
 	}
 	for i := range d.Nodes {
@@ -483,8 +439,7 @@ func (d *Deployment) parseKeys(entries map[string]keyEntry, ps *problems) {
 			continue
 		}
 		key := &Key{
-			ID: KeyID{Node: node, Label: label}, KeyType: entry.KeyType, Parameters: entry.Parameters,
-			Boundary: entry.Boundary, Policy: entry.Policy, ExpectedSelector: entry.ExpectedSelector,
+			ID: KeyID{Node: node, Label: label}, KeyType: entry.KeyType, Parameters: entry.Parameters, Policy: entry.Policy,
 		}
 		ok := true
 		if entry.KeyType == "" {
@@ -497,24 +452,12 @@ func (d *Deployment) parseKeys(entries map[string]keyEntry, ps *problems) {
 			ps.add(path+".key_type", CodeKeyTypeRole, "%s is a witness's key type, and %s is a signer: a witness key is held by a cosigner", entry.KeyType, node)
 			ok = false
 		}
-		if entry.Parameters != nil && entry.Boundary != "" {
-			ps.add(path, CodeParametersAndBoundary, "a key takes inline parameters or a boundary file, not both")
-			ok = false
-		}
 		switch entry.Policy {
 		case "":
 			ps.add(path+".policy", CodePolicy, "policy is required: a policy file, or %s for the node default", Inherit)
 			ok = false
 		case Inherit:
 			key.Policy = ""
-		}
-		if entry.ExpectedSelector != "" && !validSelector(key, entry.ExpectedSelector) {
-			kind := "an Algorand address"
-			if key.Witness() {
-				kind = "a Witness Key ID"
-			}
-			ps.add(path+".expected_selector", CodeExpectedSelector, "expected_selector %q is not %s in canonical form", entry.ExpectedSelector, kind)
-			ok = false
 		}
 		if ok {
 			d.Keys = append(d.Keys, key)
@@ -525,27 +468,6 @@ func (d *Deployment) parseKeys(entries map[string]keyEntry, ps *problems) {
 
 // Inherits reports that the key has no policy file of its own.
 func (k *Key) Inherits() bool { return k.Policy == "" }
-
-func validSelector(key *Key, selector string) bool {
-	if key.Witness() {
-		return isWitnessID(selector)
-	}
-	return isAddress(selector)
-}
-
-// isWitnessID reports whether text is a canonical Witness Key ID and no
-// more: witness.IsID also takes one with space around it.
-func isWitnessID(text string) bool {
-	id, err := witness.NormalizeID(text)
-	return err == nil && id == text
-}
-
-// isAddress reports whether text is an Algorand address: decoding one
-// refuses any but its canonical spelling.
-func isAddress(text string) bool {
-	_, err := types.DecodeAddress(text)
-	return err == nil
-}
 
 func (d *Deployment) parseReferences(entries []referenceEntry, ps *problems) {
 	names := map[[2]string]bool{}
@@ -616,15 +538,11 @@ func (d *Deployment) parseRekeys(entries []rekeyEntry, ps *problems) {
 			ps.add(path+".network", CodeNetwork, "%v", err)
 			ok = false
 		}
-		rekey := Rekey{Network: entry.Network, Account: entry.Account}
-		if _, isRef := ParseRef(entry.Account); isRef {
-			if id, refOK := d.reference(path+".account", entry.Account, positionAccount, ps); refOK {
-				rekey.AccountKey = &id
-			} else {
-				ok = false
-			}
-		} else if !isAddress(entry.Account) || entry.Account == (types.Address{}).String() {
-			ps.add(path+".account", CodeRekeyAccount, "account %q is neither a reference to a declared account nor a canonical, nonzero address", entry.Account)
+		account, isRef := ParseRef(entry.Account)
+		if !isRef {
+			ps.add(path+".account", CodeRekeyAccount, "account %q is not a reference to a declared account", entry.Account)
+			ok = false
+		} else if _, refOK := d.reference(path+".account", entry.Account, positionAccount, ps); !refOK {
 			ok = false
 		}
 		to, isRef := ParseRef(entry.To)
@@ -639,7 +557,6 @@ func (d *Deployment) parseRekeys(entries []rekeyEntry, ps *problems) {
 			ps.add(path+".to", CodeWitnessNotAccount, "%s is a witness, which signs no transaction", entry.To)
 			ok = false
 		}
-		rekey.To = to
 		if ok && entry.Account == entry.To {
 			ps.add(path, CodeRekeySelf, "%s cannot be rekeyed to itself", entry.Account)
 			ok = false
@@ -650,7 +567,7 @@ func (d *Deployment) parseRekeys(entries []rekeyEntry, ps *problems) {
 		}
 		accounts[[2]string{entry.Network, entry.Account}] = true
 		if ok {
-			d.Rekeys = append(d.Rekeys, rekey)
+			d.Rekeys = append(d.Rekeys, Rekey{Network: entry.Network, Account: account, To: to})
 			paths = append(paths, path)
 		}
 	}
@@ -667,10 +584,10 @@ func (d *Deployment) parseRekeys(entries []rekeyEntry, ps *problems) {
 	}
 	for i, rekey := range d.Rekeys {
 		for _, other := range d.Rekeys {
-			if other.Network == rekey.Network && other.Account == rekey.To.Ref() {
+			if other.Network == rekey.Network && other.Account == rekey.To {
 				ps.add(paths[i]+".to", CodeRekeyChain,
 					"%s is itself rekeyed on %s: Algorand follows no chain of rekeys, so rekey %s to %s's own authorizer instead",
-					rekey.To.Ref(), rekey.Network, rekey.Account, rekey.To.Ref())
+					rekey.To.Ref(), rekey.Network, rekey.Account.Ref(), rekey.To.Ref())
 			}
 		}
 	}
@@ -715,10 +632,8 @@ func (d *Deployment) reference(path, text string, pos position, ps *problems) (K
 	return id, true
 }
 
-// generationValue checks one string of a generation parameter or a boundary
-// file: a reference to a declared key of the kind the position takes, or a
-// literal, which for a cosigner is a Witness Key ID. Text that only begins
-// as a reference, a list of them in one string or one with a space or a
+// generationValue checks one string of a generation parameter: a reference to a declared key of the kind the position takes, or a
+// literal, which a cosigner is not. Text that only begins as a reference, a list of them in one string or one with a space or a
 // missing label, is refused: the node would take it as a literal. It returns
 // the key a reference names, for the caller to collect what the generation
 // needs.
@@ -732,30 +647,26 @@ func (d *Deployment) generationValue(path, text string, pos position, ps *proble
 			return KeyID{}, false
 		}
 	}
-	if pos == positionWitness && !isWitnessID(text) {
-		ps.add(path, CodeCosigner, "cosigner %q is neither a reference to a declared witness nor a canonical Witness Key ID", text)
+	if pos == positionWitness {
+		return d.reference(path, text, pos, ps)
 	}
 	return KeyID{}, false
 }
 
-// collectInlineNeeds checks every key's inline parameters, where the
+// collectNeeds checks every key's parameters, where the
 // cosigner takes a witness and every other an account, and records the keys
-// they name. A cosigner is named only as a witness, never as a raw
-// public key, so the plan can tell which node holds it.
-func (d *Deployment) collectInlineNeeds(ps *problems) {
+// they name.
+func (d *Deployment) collectNeeds(ps *problems) {
 	for _, key := range d.Keys {
 		for _, name := range sortedNames(key.Parameters) {
-			if name == hostmeta.CosignerPublicKeyParameter {
-				ps.add(parameterPath(key, name, 0, false), CodeCosigner, "a deployment names a cosigner as %s, a reference to a declared witness or a Witness Key ID, not by its public key", cosignerrefs.ParamCosignerName)
-				continue
-			}
 			pos := parameterPosition(name)
 			for i, item := range key.Parameters[name].Items {
 				if id, ok := d.generationValue(parameterPath(key, name, i, key.Parameters[name].List), item, pos, ps); ok {
-					key.inlineNeeds.add(id, pos)
+					key.needs.add(id, pos)
 				}
 			}
 		}
+		slices.SortFunc(key.needs.Accounts, compareKeyIDs)
 	}
 }
 

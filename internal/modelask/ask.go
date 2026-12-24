@@ -277,7 +277,7 @@ func conversationCallIDs(history []jsonrpc.ChatMessage) map[string]bool {
 
 // run runs the ask's rounds over messages, which start with the system
 // prompt, and returns them as the ask left them.
-func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool, schemas map[string]*toolSchema, messages []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
+func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool, schemas map[string]toolSchema, messages []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
 	limits := a.Limits
 	callIDs := conversationCallIDs(messages)
 	inARow := 0
@@ -375,7 +375,7 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 
 // runCalls runs a round's validated calls one at a time, adding each
 // result to messages, and reports whether the ask goes on.
-func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []jsonrpc.ChatTool, schemas map[string]*toolSchema, messages []jsonrpc.ChatMessage, calls []toolCall) ([]jsonrpc.ChatMessage, bool) {
+func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []jsonrpc.ChatTool, schemas map[string]toolSchema, messages []jsonrpc.ChatMessage, calls []toolCall) ([]jsonrpc.ChatMessage, bool) {
 	for _, call := range calls {
 		if ctx.Err() != nil {
 			result.end(Interrupted, ctx.Err())
@@ -542,7 +542,7 @@ type toolCall struct {
 // invalid batch: it is answered with an error the model can act on, since
 // a name or an argument is the slip a model most often makes, and running
 // nothing is safe.
-func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSchema, seenIDs map[string]bool) ([]toolCall, error) {
+func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]toolSchema, seenIDs map[string]bool) ([]toolCall, error) {
 	batch := make(map[string]bool, len(calls))
 	validated := make([]toolCall, len(calls))
 	for i, call := range calls {
@@ -566,7 +566,7 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSch
 			validated[i].unknown = true
 			continue
 		}
-		validated[i].refused = schema.checkValue("", args)
+		validated[i].refused = schema.check(args)
 	}
 	for id := range batch {
 		seenIDs[id] = true
@@ -576,7 +576,7 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSch
 
 // unknownToolResult is the answer to a call to a tool the ask does not
 // offer: a tool's error result naming the tools it does.
-func unknownToolResult(name string, schemas map[string]*toolSchema) string {
+func unknownToolResult(name string, schemas map[string]toolSchema) string {
 	return toolError(fmt.Sprintf("There is no tool named %q. The tools are: %s.", name, strings.Join(slices.Sorted(maps.Keys(schemas)), ", ")))
 }
 
@@ -595,10 +595,9 @@ func toolMessage(id, content string) jsonrpc.ChatMessage {
 }
 
 // objectArguments are a call's arguments, a JSON object and nothing after
-// it, its numbers kept as written for the schema to check.
+// it.
 func objectArguments(arguments string) (map[string]any, error) {
 	decoder := json.NewDecoder(strings.NewReader(arguments))
-	decoder.UseNumber()
 	var args map[string]any
 	if err := decoder.Decode(&args); err != nil || args == nil {
 		return nil, errors.New("arguments are not a JSON object")
