@@ -30,10 +30,10 @@ before it was renamed `enroll`.
   `internal/modelask`, where both share it. See
   [USER_COMMANDS.md](USER_COMMANDS.md#chat).
 
-- **A deployment plan warns of a recovery key that frees nothing.** An
+- **A deployment plan warns of a recovery key that may free nothing.** An
   account rekeyed to a key is governed by that key's policy. When the policy
-  of a key on another's rekey-to list refuses to pay out of the accounts that
-  recover to it, the plan says so (`recovery_key_shut`), naming the accounts
+  of a key on another's rekey-to list refuses to pay an address outside the file
+  from the accounts that recover to it, the plan says so (`recovery_key_shut`), naming the accounts
   and the rules. Before, it tried only the rekey to the recovery key. The
   assistant's manual says not to restrict a recovery key unasked.
 
