@@ -114,7 +114,10 @@ func (a *App) PreviewBoundaryFile(keyType, path string) (*BoundaryPreview, error
 		preview.RekeyTo = strings.Split(list, ",")
 	}
 	if list := parameters[boundary.ParameterRecipients]; list != "" {
-		preview.Recipients, preview.ListDigest = boundary.RecipientList(list)
+		// In the order the signer keeps a list, so that both show one digest.
+		addresses := strings.Split(list, ",")
+		slices.Sort(addresses)
+		preview.Recipients, preview.ListDigest = boundary.RecipientList(strings.Join(addresses, ","))
 		preview.Encoding = parameters[boundary.ParameterListEncoding]
 		if preview.Encoding == "" {
 			preview.Encoding = boundary.EncodingAuto

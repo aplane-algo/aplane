@@ -132,6 +132,10 @@ func cosignedKeyregRequest(selector string) map[string]string {
 func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 	ir, service, publicKey := setupPlainHost(t)
 	ctx := agentContext()
+	// Addresses sort one way as text and the other as bytes: a base32 digit
+	// stands for more than a letter, and comes before it.
+	twoTargets := generalParams(boundary.RekeyOnlyThese)
+	twoTargets[boundary.ParameterRekeyTo] = compareAddress(1) + "," + compareAddress(0xff)
 	for _, tc := range []struct {
 		name    string
 		keyType string
@@ -140,6 +144,7 @@ func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 		{"cosigned bounded", plainHostKeyType, cosignedSelectorRequest(cosignerKeyID(t, publicKey))},
 		{"cosigned bounded3", plainHostKeyType, cosignedKeyregRequest(cosignerKeyID(t, publicKey))},
 		{"rekey-to list", plainHostKeyType, generalParams(boundary.RekeyOnlyThese)},
+		{"rekey-to list of two", plainHostKeyType, twoTargets},
 		{"native", "native.ed25519", nil},
 	} {
 		label := strings.ReplaceAll(tc.name, " ", "-")
