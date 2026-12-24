@@ -71,7 +71,7 @@ See FORMAL_TLA_CONNECTION_REVOCATION_MODEL.md for the prose companion.
 
 CONSTANTS
     Keys,             \* key model values, e.g. {k1, k2, k3}
-    Roles,            \* auth.Roles(): {"client", "agent"}
+    Roles,            \* auth.Roles(), "client" today, and a stand-in for a further role
     TrackRechecks,    \* TRUE in code; FALSE is a negative control
     AdmitChecksFlag,  \* TRUE in code; FALSE is a negative control
     UnregisterFlags   \* TRUE in code; FALSE is a negative control

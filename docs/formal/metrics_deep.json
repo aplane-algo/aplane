@@ -56,26 +56,14 @@
   {
     "spec": "change_queue",
     "cfg": "change_queue_deep",
-    "distinct_states": 170421774,
-    "depth": 30
+    "distinct_states": 185692340,
+    "depth": 32
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_refs_deep",
-    "distinct_states": 5868756,
-    "depth": 25
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_direct_deep",
-    "distinct_states": 10185438,
+    "distinct_states": 11510934,
     "depth": 26
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_refs_direct_deep",
-    "distinct_states": 6064614,
-    "depth": 23
   },
   {
     "spec": "rotating_leaf_release",

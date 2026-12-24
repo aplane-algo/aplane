@@ -4,9 +4,9 @@ EXTENDS Naturals, FiniteSets, TLC
 (***************************************************************************
 Enrollment model: the daemon-written documents that decide which SSH keys
 may connect and in which role, one enrolled-key registry per role
-(identities/default/.ssh/authorized_keys for clients, agent_keys for
-agents) and the pending-enrollment queue (pending_enrollments.json), under
-the applied-vs-durable publication rule. What revocation does to a key's
+(identities/default/.ssh/authorized_keys for clients) and the
+pending-enrollment queue (pending_enrollments.json), under the
+applied-vs-durable publication rule. What revocation does to a key's
 live connections is connection_revocation.tla.
 
 A key asks to be enrolled in a role and is answered at once; the request
@@ -70,7 +70,7 @@ See FORMAL_TLA_ENROLLMENT_QUEUE_MODEL.md for the prose companion.
 
 CONSTANTS
     Keys,              \* key model values, e.g. {k1, k2, k3}
-    Roles,             \* auth.Roles(): {"client", "agent"}
+    Roles,             \* auth.Roles(), "client" today, and a stand-in for a further role
     ImportRole,        \* the role ImportClientKey enrolls in: "client"
     MaxPending,        \* enrollqueue.MaxPending (16 in code; small here)
     RequireDurableAck  \* TRUE in code; FALSE is the negative control

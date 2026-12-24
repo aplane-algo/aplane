@@ -2,15 +2,15 @@
 EXTENDS Integers, FiniteSets, TLC
 
 (***************************************************************************
-Change queue model: the changes enrolled agents file for an operator's
+Change queue model: the changes enrolled clients file for an operator's
 review, policy documents, an asset to add to the node's ASA set, or a
 cosigner reference to import, and what becomes of each when the operator
 approves it, across failed writes and crashes.
 
-An agent files a change against the node's current base; it waits, pending,
+A client files a change against the node's current base; it waits, pending,
 in the change queue (pending_changes.json in the product directory, outside
-the generation tree) until the operator approves or rejects it, its agent
-withdraws it, it lapses, its base moves, or its agent is revoked. An
+the generation tree) until the operator approves or rejects it, its client
+withdraws it, it lapses, its base moves, or its client is revoked. An
 approval runs under the store mutation lock, in order: it reserves the
 change durably (pending -> applying) with the generation current then,
 writes a durable audit intent naming it, commits the change as a new
@@ -24,31 +24,9 @@ be recorded, or the commit was uncertain, is resolved from the store's
 lineage: the generation carrying its operation ID means applied, a lineage
 that reaches the reserved generation without one means failed, a lineage
 broken before either (a pruned or unverifiable prior) means unknown, and a
-store that cannot be read now leaves it applying. An agent that retries a
+store that cannot be read now leaves it applying. A client that retries a
 filing under the same request ID is answered with the change as filed, but
 only from a durable queue.
-
-Under agent_changes direct the agent's delegation stands in for the
-operator's review. The hold of the store mutation lock that would file a
-change pending reads the mode, and under direct files it already reserved
-instead, its agent the decider (DirectFile): none -> applying, in one
-publish that also marks stale the pending changes off their bases, after
-the checks an approval makes of the change's base and, for a reference,
-of its name's hold and the library's sync. The approval's tail then runs
-unchanged (Intent, Commit or ImportRef, Finish or RefFinish), except that a
-refusal before the commit ends the change failed (Release), as no review
-follows. An asset filing holds the lock twice, reading the asset from
-algod between the holds (FileBegin, the first, reads the mode); its second
-hold refuses a filing whose first hold read the other mode, in either
-direction, with nothing filed (agent_changes_changed). The operator's
-agent_changes update (SetMode) takes the same lock, so the mode cannot
-change during a hold. The model's mode is the mode in effect, which a
-restart keeps. In the code a review whose save failed is in effect with
-the saved mode behind it, which a restart loads (recovery_binding.tla
-models that case); here that restart is a SetMode back to the saved mode,
-which the model allows. A direct in effect is always the saved one: a
-switch to direct is in effect only once saved, and only review is ever
-unsaved (setting_publish.tla SP2).
 
 A change has one kind, fixed when it is filed, and each kind its own base.
 A policy change's base is the node's policy set and the snapshot of its
@@ -99,7 +77,7 @@ keeps every file as the page cache holds it, so the queue it loads counts
 as durable only once its directory is synced. A change left applying is
 resolved from the file (ResolveRef), with no lineage and no keyring, at
 startup before the unlock, at each unlock, before each approval, and
-before each direct import or removal. Two changes may propose the same
+before each of the operator's imports or removals. Two changes may propose the same
 envelope; the envelope stands for the key the code compares
 (sameReferenceAuthority). A Witness Key ID under another name (refused at
 filing, stale at approval) needs a second name and is not modeled.
@@ -115,17 +93,20 @@ unknown (genstore.RootCommitUncertain), and the signer then enters
 recovery until a reconcile, which syncs the root's directory, brings it
 out. A crash brings each file back as its last or its last durable content.
 
-The enrolled-agent registry is modeled only as far as the queue needs it:
-membership, its own applied-vs-durable publish, and an enrollment epoch per
-agent (a ghost that counts enrollments), so a change can be tied to the
-enrollment it was filed under. A revocation publishes the registry first,
-outside the store mutation lock, then retires the agent's pending changes,
-best effort, under the lock; an agent key's enrollment retires its
-earlier changes durably first and is refused if it cannot, the queue
-damaged included. A client key's enrollment never reads the queue, and
-clients are not modeled.
+The enrolled-client registry is modeled only as far as the queue needs it:
+membership, which of its keys the operator lets deploy (the grant, an option
+on the key's line of the same file), its own applied-vs-durable publish, and
+a grant epoch per client (a ghost that counts the grants), so a change can be
+tied to the grant it was filed under. Only a key with the grant files a
+change, and only its changes can be approved. A revocation, and the operator
+taking the grant away, publish the registry first, outside the store mutation
+lock, then retire the client's pending changes, best effort, under the lock.
+An enrollment, by approval or import, starts without the grant. An
+enrollment, and a grant, retire the key's earlier changes durably first and
+are refused if they cannot, the queue damaged included. A grant's durable
+audit intent is not modeled: it changes nothing here.
 
-Nineteen guards are constants, TRUE in the positive configurations; each
+Twenty guards are constants, TRUE in the positive configurations; each
 negative configuration sets one FALSE and must violate the invariant it
 names:
 
@@ -140,10 +121,19 @@ names:
                               set does not hold its asset; otherwise the
                               change is marked stale (CQ3).
   ApprovalChecksFiler         an approval refuses a change whose filer is
-                              not enrolled (CQ6; layered on retirement,
-                              which is best effort at revocation).
+                              not enrolled, or may not deploy (CQ6; layered
+                              on retirement, which is best effort at
+                              revocation and when the grant is taken away).
+  ApprovalChecksGrant         that check reads the grant, and not only the
+                              enrollment (CQ6).
+  FilingChecksGrant           a filing reads the grant again under the store
+                              mutation lock, not only the enrollment (CQ13).
+  GrantRetiresFirst           a grant retires the key's earlier changes
+                              durably before it lets the key deploy (CQ6).
   EnrollRetiresFirst          an enrollment retires the key's earlier
-                              changes durably before it enrolls it (CQ6).
+                              changes durably before it enrolls it (CQ14;
+                              layered on GrantRetiresFirst, since a key
+                              enrolled has no grant yet).
   ResolveWalksLineage         resolution walks the lineage back to the
                               reserved generation, not just the current
                               generation (CQ5).
@@ -171,38 +161,23 @@ names:
   LoadSyncsQueue              the queue loaded at a restart counts as
                               durable only once its directory is synced
                               (CQ9).
-  ReadsModeUnderLock          an asset filing's second hold reads the mode
-                              again rather than trusting the first's
-                              (CQ11).
-  RefusesModeChange           an asset filing's second hold refuses one
-                              whose first hold read the other mode (CQ11).
-  SettingTakesStoreLock       an agent_changes update waits for the store
-                              mutation lock, so it never lands during an
-                              application (CQ11).
-  DirectRefusalEndsFailed     a direct filing the node refuses before its
-                              commit ends failed, never pending, as no
-                              review follows (CQ12).
-  AdmitsOnlyUnlocked          an agent's filing is admitted only while the
-                              signer is unlocked and out of recovery
-                              (admitAgentLocked), the only gate for a direct
-                              reference filing, whose import checks no lock
-                              (CQ13). CQ13 needs it in DirectFile, which
-                              reserves; in File and FileBegin, which reserve
+  AdmitsOnlyUnlocked          a filing, and an approval, are admitted only
+                              while the signer is unlocked and out of
+                              recovery (CQ11). CQ11 needs it in
+                              ApprovalAdmits; in File, which reserves
                               nothing, no invariant does, and it is there
-                              because the code refuses them too.
+                              because the code refuses that too.
 Restarts turns the process restart (Restart) on: TRUE only in the
-configurations with references. DirectMode lets the mode change, and with
-it the direct path and an asset filing's first hold: FALSE in every
-configuration before direct mode, whose state spaces are as recorded then.
-The mode starts review.
+configurations with references.
 
 Code anchors:
   - File transcribes internal/signerapp/admin/changes.go fileChangeLocked,
     through filePolicyChangeLocked (checkProposal: the policy base
     current) or fileAssetChange's second hold of the store mutation lock
     (checkAssetProposal: the asset one the set can add; the read of the
-    asset before it, outside the lock, moves nothing): admitAgentLocked
-    (unlocked, not revoked, filer enrolled), markStale over nodeBase.stale
+    asset before it, outside the lock, moves nothing): admitClientLocked
+    (unlocked, not revoked, filer enrolled and allowed to deploy through
+    principalStands), markStale over nodeBase.stale
     and changequeue.Queue.File in one productruntime.Runtime.UpdateChanges;
     a late publish answers change_not_durable. Replay is replayFilingLocked
     over Queue.Replay, inside UpdateChanges. End is Withdraw, RejectChange
@@ -211,8 +186,8 @@ Code anchors:
     CommitRefused, Finish, Release and FinishAbandon transcribe
     internal/signerapp/admin/changes_approve.go approveChangeLocked (the
     entry guards: recovery, locked, no audit log; ResolveApplyingChanges;
-    then found, pending, the content digest, filer enrolled through
-    principalEnrolled, checkFilerStillOwns, then checkChangeBaseLocked:
+    then found, pending, the content digest, filer enrolled and allowed to
+    deploy through principalStands, checkKeysStillHeld, then checkChangeBaseLocked:
     the change's own base by nodeBase.stale, and for an asset change
     assetBaseLocked, its base and then the read readProposedAsset made
     before the lock; a base moved, or an asset changed or gone, is
@@ -220,7 +195,7 @@ Code anchors:
     nothing, so are no step), reserveLocked (Queue.Reserve with
     ActivePaths().GenerationID()), applyReservedLocked (a reservation not
     durable, or an intent LogChangeApplyIntentDurable cannot write, is
-    refused through its refuse, for an approval releaseLocked),
+    refused through releaseLocked),
     commitChangeLocked: for a policy change commitAndReload in
     admin/policy.go with policyapply.Commit (the expected set and
     snapshot), for an asset change commitAssetChangeLocked with
@@ -242,15 +217,18 @@ Code anchors:
     reconcileGenerationsLocked, after genstore.ReconcileStoreRoot has synced
     the root's directory (unlock at startup, UnlockIdentity, and the
     recovery reconcile reconcileReloadAndPromote).
-  - RevokeRegistry, RevokePass and Enroll transcribe
+  - RevokeRegistry, GrantOff, RetirePass, Enroll and Grant transcribe
     internal/signerapp/enrollment/service.go Revoke and RevokeAll (the
     registry published first) with endConnections (the retirement under the
-    store mutation lock, a failure only warned) and Approve
-    (retireChangesLocked under MutationLock before ApproveEnrollment, a
-    failure refusing the enrollment), over
-    admin/changes_approve.go RetireUnenrolledChangesLocked (nothing for a
-    principal that is no agent or is enrolled; a queue not durable or
-    damaged, productruntime.ErrChangeQueueDamaged, is an error).
+    store mutation lock, a failure only warned), denyDeploy (the same order,
+    a failure reported), Approve and ImportClient (endEarlierChangesLocked
+    under MutationLock before the registry publish, a failure refusing the
+    enrollment), and allowDeployLocked (DurableClient, the audit intent,
+    retireChangesLocked, then the registry publish), over
+    admin/changes_approve.go RetireChangesLocked (nothing for a principal
+    that may deploy; a queue not durable or damaged,
+    productruntime.ErrChangeQueueDamaged, is an error) and
+    productruntime/runtime.go SetClientDeploy.
   - ResyncQueue is productruntime/changes.go ensureChangesDurableLocked;
     Publish is publishChangesFileLocked's three outcomes. OperatorMint is
     the operator's policy apply (admin/policy.go ApplyPolicy) and any other
@@ -287,38 +265,16 @@ Code anchors:
     (fsutil.RemoveDurable), behind their handlers' requireUnlockedRuntime.
     SyncLib is any later sync of the directory, a retried removal's
     included.
-  - SetMode is internal/signerapp/admin/service.go UpdateAdminSetting for
-    agent_changes (updateAdminSettingLocked under WithStoreMutation).
-    FileBegin is fileAssetChange's first hold, its mode read by
-    filingModeLocked after replayFilingLocked; FileAbandon is any end of
-    the filing between the holds: a failed or cancelled read, or the
-    second hold's refusal, agent_changes_changed among them. HoldMode is
-    filingModeLocked in the hold that files: filePolicyChangeLocked's,
-    fileReferenceChange's, fileAssetChange's second (ModeAgrees is the
-    comparison with the first's). DirectFile is
-    internal/signerapp/admin/changes_direct.go applyDirectLocked through
-    fileJudgedLocked: ResolveApplyingChanges, the judge (checkProposal,
-    checkAssetProposal, or judgeReferenceLocked: ReferenceNameHeld(name,
-    "") and fsutil.SyncDir before the fresh read), ActivePaths, the
-    direct-change budget's charge (DirectChangeCharger), then reserveLocked
-    over markStale and Queue.FileDirect, which files the change already
-    reserved, marked direct with its filer as DecidedBy, in one publish,
-    and applyReservedLocked; Release under apprDirect is
-    failReservedLocked (finishLocked failed). The budget is charged before
-    that publish, so its refusal, like a judgment's, files nothing and is
-    no step; a publish that files nothing refunds the charge, and the
-    count is not modeled. The HTTP answer of a direct filing
-    (directResult) is not modeled: CQ8 covers the filing answered pending.
 
 See ../FORMAL_TLA_CHANGE_QUEUE_MODEL.md for the invariants, the modeling
 choices, and how to run TLC.
 ***************************************************************************)
 
 CONSTANTS
-    Agents,                     \* enrolled agent principals
-    Slots,                      \* changes per agent; a change is <<agent, slot>>
+    Clients,                    \* enrolled client principals
+    Slots,                      \* changes per client; a change is <<client, slot>>
     MaxGen,                     \* generations minted after the first
-    MaxEpoch,                   \* enrollments per agent, the first included
+    MaxEpoch,                   \* grants to deploy per client, the first included
     NoOp,                       \* model value: a generation minted, or a reference written, under no change
     Assets,                     \* the assets an asset change may name
     Envelopes,                  \* the public witness envelopes a reference change may name, all for one name
@@ -328,6 +284,9 @@ CONSTANTS
     ChecksBase,
     ChecksAssetBase,
     ApprovalChecksFiler,
+    ApprovalChecksGrant,
+    FilingChecksGrant,
+    GrantRetiresFirst,
     EnrollRetiresFirst,
     ResolveWalksLineage,
     UncertainWaitsForReconcile,
@@ -340,26 +299,21 @@ CONSTANTS
     ReserveSyncsLibrary,
     ResolveSyncsLibrary,
     LoadSyncsQueue,
-    DirectMode,                 \* whether agent_changes may be direct (SetMode, FileBegin, DirectFile)
-    ReadsModeUnderLock,
-    RefusesModeChange,
-    SettingTakesStoreLock,
-    DirectRefusalEndsFailed,
     AdmitsOnlyUnlocked
 
 ASSUME MaxGen \in Nat /\ MaxEpoch \in Nat \ {0}
-ASSUME NoOp \notin Agents \cup Envelopes
+ASSUME NoOp \notin Clients \cup Envelopes
 ASSUME PolicyKind \notin Assets \cup Envelopes
 ASSUME Assets \cap Envelopes = {}
-ASSUME {ReserveBeforeCommit, ChecksBase, ChecksAssetBase, ApprovalChecksFiler, EnrollRetiresFirst,
+ASSUME {ReserveBeforeCommit, ChecksBase, ChecksAssetBase, ApprovalChecksFiler, ApprovalChecksGrant,
+        FilingChecksGrant, GrantRetiresFirst, EnrollRetiresFirst,
         ResolveWalksLineage, UncertainWaitsForReconcile,
         ReleaseOnlyBeforeCommit, ReplayAfterSync, AssetCommitMovesPolicyBase,
         ChecksRefBase, HoldsReferenceName, ApprovalRespectsHold,
         ReserveSyncsLibrary, ResolveSyncsLibrary, LoadSyncsQueue,
-        Restarts, DirectMode, ReadsModeUnderLock, RefusesModeChange,
-        SettingTakesStoreLock, DirectRefusalEndsFailed, AdmitsOnlyUnlocked} \subseteq BOOLEAN
+        Restarts, AdmitsOnlyUnlocked} \subseteq BOOLEAN
 
-Changes == Agents \X Slots
+Changes == Clients \X Slots
 Filer(c) == c[1]
 \* What a change proposes: documents against the policy base, an asset, or
 \* a reference: an envelope to import under the one name.
@@ -385,9 +339,6 @@ ApprovalSteps == {"idle", "reserved", "releasing", "intended", "unaudited",
                   "landed", "notlanded", "uncertain", "imported"}
 RuntimeStates == {"locked", "unlocked", "recovery"}
 PubOutcomes == {"ok", "late"}
-\* agent_changes, and what an asset filing's first hold read of it.
-Modes == {"review", "direct"}
-SeenStates == {"none"} \cup Modes
 
 VARIABLES
     qLive,          \* the change queue the file holds: Changes -> ChangeStates
@@ -395,7 +346,7 @@ VARIABLES
     qSynced,        \* FALSE after a late-failed publish, until re-published (see Publish)
     base,           \* the policy base each policy change was filed on
     target,         \* each change's kind: PolicyKind, or the asset it proposes
-    filedEpoch,     \* the filer's enrollment epoch when the change was filed
+    filedEpoch,     \* the filer's grant epoch when the change was filed
     res,            \* the generation each change was last reserved at
     nGen,           \* the last generation minted; 0..nGen exist
     parentOf,       \* each generation's parent, NoGen for the first
@@ -405,38 +356,36 @@ VARIABLES
     pruned,         \* generations whose seal is gone, ending a lineage walk
     rootLive,       \* the generation the store root selects
     rootDurable,    \* the selection a crash cannot take back
-    reg,            \* the enrolled agents the registry file holds
-    regDurable,     \* the registry a crash cannot take back
-    epoch,          \* ghost: enrollments of each agent so far
-    passDue,        \* agents whose revocation has published but not run its retirement
+    reg,            \* the enrolled clients the registry file holds
+    may,            \* the clients whose line there lets them deploy
+    regDurable,     \* the enrolled clients a crash cannot take back
+    mayDurable,     \* the clients that may deploy a crash cannot take back
+    epoch,          \* ghost: grants to each client so far
+    passDue,        \* clients whose revocation, or grant's end, has published but not run its retirement
     rt,             \* the runtime state
     apprC,          \* the change the approval in flight is applying, or NoOp
     apprStep,       \* the approval's step; "idle" when the store lock is free
     unguardedMint,  \* history: a change's generation minted without a durable reservation and intent
     offBaseMint,    \* history: a change's generation minted off its base or reserved generation
-    reservedOutsideEnrollment, \* history: a change reserved outside its filer's enrollment
+    reservedOutsideGrant, \* history: a change reserved outside the grant its filer filed it under
+    filedUngranted, \* history: a change filed by a client that may not deploy
+    enrolledOverPending, \* history: a client enrolled with an earlier change of its own pending
     answeredUndurable, \* history: a filing answered as filed while the durable queue lacked it
     lib,            \* the reference library's file for the one name
     libDurable,     \* the file a crash cannot take back
     refWrote,       \* history: each change whose own import reached the durable library
-    mode,           \* the node's agent_changes mode in effect
-    seen,           \* the mode an asset filing's first hold read, while the filing is in flight
-    apprDirect,     \* ghost: the application in flight is a direct filing's, its agent deciding it
-    undelegated,    \* history: a change applied without review outside agent_changes direct
-    waitedDirect,   \* history: a change filed pending although a mode read said direct, or a direct change returned to pending
     reservedLocked, \* history: a change reserved while the signer was locked or in recovery
     reservedOffBase \* history: a change reserved off its own kind's base
 
 queueVars == <<qLive, qDurable, qSynced>>
 changeVars == <<base, target, filedEpoch, res>>
 storeVars == <<nGen, parentOf, opOf, policyOf, assetsOf, pruned, rootLive, rootDurable>>
-regVars == <<reg, regDurable, epoch, passDue>>
-apprVars == <<apprC, apprStep, apprDirect>>
-historyVars == <<unguardedMint, offBaseMint, reservedOutsideEnrollment,
-                 answeredUndurable, undelegated, waitedDirect, reservedLocked, reservedOffBase>>
+regVars == <<reg, may, regDurable, mayDurable, epoch, passDue>>
+apprVars == <<apprC, apprStep>>
+historyVars == <<unguardedMint, offBaseMint, reservedOutsideGrant, filedUngranted,
+                 enrolledOverPending, answeredUndurable, reservedLocked, reservedOffBase>>
 refVars == <<lib, libDurable, refWrote>>
-modeVars == <<mode, seen>>
-vars == <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars, modeVars>>
+vars == <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* Helpers *)
@@ -445,6 +394,9 @@ CurrentPolicy == policyOf[rootLive]
 CurrentAssets == assetsOf[rootLive]
 Minted == 0..nGen
 LockFree == apprStep = "idle"
+\* ensureRegistryDurableLocked: the registry file, membership and grants
+\* alike, is one a crash cannot take back. Every publish of it needs that.
+RegSynced == reg = regDurable /\ may = mayDurable
 
 \* The lineage of g: g and every ancestor, whether or not its seal remains.
 RECURSIVE LineageFrom(_)
@@ -509,24 +461,6 @@ RefOutcome(c) ==
     ELSE IF lib[1] = target[c] THEN "applied"
     ELSE "unknown"
 
-\* The mode the hold that files change c, with target t, decides it under,
-\* read under the store mutation lock that agent_changes updates take
-\* (admin/changes.go Service.filingModeLocked): an asset filing's second
-\* hold reads it again; with ReadsModeUnderLock FALSE it trusts the first
-\* hold's read instead (seen). A policy or reference filing has one hold.
-HoldMode(c, t) == IF t \in Assets /\ DirectMode /\ ~ReadsModeUnderLock THEN seen[c] ELSE mode
-
-\* An asset filing's second hold refuses one whose first hold read the
-\* other mode (agent_changes_changed), in both directions, nothing filed.
-\* RefusesModeChange FALSE follows the second hold's read.
-ModeAgrees(c, t) == (t \in Assets /\ DirectMode /\ ReadsModeUnderLock /\ RefusesModeChange) => seen[c] = mode
-
-\* An asset filing's second hold follows its first (FileBegin). The
-\* configurations without direct mode leave the first hold out, and with it
-\* the mode check on it, so their asset filings are one step, as before
-\* direct mode, and their state spaces are the ones recorded then.
-Begun(c, t) == (t \in Assets /\ DirectMode) => seen[c] # "none"
-
 \* refWrote once the durable file is ld: a change's own import is durable
 \* when ld holds it.
 Wrote(ld) == [d \in Changes |-> refWrote[d] \/ ld[2] = d]
@@ -535,7 +469,7 @@ Wrote(ld) == [d \in Changes |-> refWrote[d] \/ ld[2] = d]
 MarkStale(q) ==
     [d \in Changes |-> IF q[d] = "pending" /\ OffBase(d) THEN "stale" ELSE q[d]]
 
-\* Queue.Retire: the agent's pending changes end as revoked.
+\* Queue.Retire: the client's pending changes end as revoked.
 Retire(q, a) ==
     [d \in Changes |-> IF Filer(d) = a /\ q[d] = "pending" THEN "revoked" ELSE q[d]]
 
@@ -577,7 +511,7 @@ ResolveApplying ==
 
 -----------------------------------------------------------------------------
 (* Initial state: a running, unlocked signer on its first generation, every
-   agent enrolled once, and an empty queue. *)
+   client enrolled and allowed to deploy, and an empty queue. *)
 
 Init ==
     /\ qLive = [c \in Changes |-> "none"]
@@ -595,48 +529,45 @@ Init ==
     /\ pruned = {}
     /\ rootLive = 0
     /\ rootDurable = 0
-    /\ reg = Agents
-    /\ regDurable = Agents
-    /\ epoch = [a \in Agents |-> 1]
+    /\ reg = Clients
+    /\ may = Clients
+    /\ regDurable = Clients
+    /\ mayDurable = Clients
+    /\ epoch = [a \in Clients |-> 1]
     /\ passDue = {}
     /\ rt = "unlocked"
     /\ apprC = NoOp
     /\ apprStep = "idle"
     /\ unguardedMint = FALSE
     /\ offBaseMint = FALSE
-    /\ reservedOutsideEnrollment = FALSE
+    /\ reservedOutsideGrant = FALSE
+    /\ filedUngranted = FALSE
+    /\ enrolledOverPending = FALSE
     /\ answeredUndurable = FALSE
     /\ lib = Absent
     /\ libDurable = Absent
     /\ refWrote = [c \in Changes |-> FALSE]
-    /\ mode = "review"
-    /\ seen = [c \in Changes |-> "none"]
-    /\ apprDirect = FALSE
-    /\ undelegated = FALSE
-    /\ waitedDirect = FALSE
     /\ reservedLocked = FALSE
     /\ reservedOffBase = FALSE
 
 -----------------------------------------------------------------------------
-(* Agent actions *)
+(* Client actions *)
 
-\* fileChangeLocked: an unlocked signer, the filer enrolled, the change new,
+\* fileChangeLocked: an unlocked signer, the filer enrolled and allowed to
+\* deploy as the registry stands under the lock (the route's own check came
+\* before, FilingChecksGrant), the change new,
 \* of kind t; a policy change is filed on the current policy base, an asset
 \* change only for an asset the ASA set does not hold, and pending changes
 \* off their bases are marked stale in the same update. Only a durable
-\* publish answers the agent that the change is filed; a late one answers
-\* change_not_durable. waitedDirect records a change filed pending while
-\* the mode in effect is direct, or an asset change whose first hold read
-\* direct: a filing waits for review only where every read said review.
+\* publish answers the client that the change is filed; a late one answers
+\* change_not_durable.
 File(c, t, o) ==
     /\ AdmitsOnlyUnlocked => rt = "unlocked"
     /\ LockFree
-    /\ Filer(c) \in reg
+    /\ Filer(c) \in (IF FilingChecksGrant THEN may ELSE reg)
+    /\ filedUngranted' = (filedUngranted \/ Filer(c) \notin may)
     /\ qLive[c] = "none"
     /\ qSynced
-    /\ Begun(c, t)
-    /\ ModeAgrees(c, t)
-    /\ HoldMode(c, t) = "review"
     /\ t \in Assets => t \notin CurrentAssets
     /\ t \in Envelopes => lib = Absent
     /\ target' = [target EXCEPT ![c] = t]
@@ -645,13 +576,11 @@ File(c, t, o) ==
     /\ qLive' = [MarkStale(qLive) EXCEPT ![c] = "pending"]
     /\ qDurable' = IF o = "ok" THEN qLive' ELSE qDurable
     /\ qSynced' = (o = "ok")
-    /\ seen' = [seen EXCEPT ![c] = "none"]
-    /\ waitedDirect' = (waitedDirect \/ mode = "direct" \/ (t \in Assets /\ seen[c] = "direct"))
-    /\ UNCHANGED <<res, storeVars, regVars, rt, apprVars, refVars, mode>>
-    /\ UNCHANGED <<unguardedMint, offBaseMint, reservedOutsideEnrollment, answeredUndurable,
-                   undelegated, reservedLocked, reservedOffBase>>
+    /\ UNCHANGED <<res, storeVars, regVars, rt, apprVars, unguardedMint, offBaseMint,
+                   reservedOutsideGrant, enrolledOverPending, answeredUndurable,
+                   reservedLocked, reservedOffBase, refVars>>
 
-\* replayFilingLocked over Queue.Replay: the agent retries a filing under
+\* replayFilingLocked over Queue.Replay: the client retries a filing under
 \* its request ID and is answered with the change as filed, whatever its
 \* state now. The replay runs inside UpdateChanges, after
 \* ensureChangesDurableLocked; ReplayAfterSync = FALSE answers from the
@@ -663,8 +592,8 @@ Replay(c) ==
     /\ ReplayAfterSync => qSynced
     /\ answeredUndurable' = (answeredUndurable \/ qDurable[c] = "none")
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars,
-                   unguardedMint, offBaseMint, reservedOutsideEnrollment, undelegated,
-                   waitedDirect, reservedLocked, reservedOffBase, refVars>>
+                   unguardedMint, offBaseMint, reservedOutsideGrant, filedUngranted,
+                   enrolledOverPending, reservedLocked, reservedOffBase, refVars>>
 
 \* Withdraw, RejectChange, or the lapse: a pending change ends.
 End(c, o) ==
@@ -675,108 +604,14 @@ End(c, o) ==
     /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
-(* agent_changes direct: the mode, an asset filing's first hold, and a
-   filing applied at once with its agent as the decider *)
-
-\* updateAdminSettingLocked for agent_changes, under the store mutation
-\* lock (SettingTakesStoreLock), so it never lands while an application,
-\* an approval's or a direct filing's, holds the lock. The mode is the one
-\* in effect; a switch to direct is published only once saved
-\* (setting_publish.tla SP2), so a direct here is always the saved one.
-SetMode(m) ==
-    /\ DirectMode
-    /\ SettingTakesStoreLock => LockFree
-    /\ mode # m
-    /\ mode' = m
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars,
-                   refVars, seen>>
-
-\* fileAssetChange's first hold of the store mutation lock: the filer
-\* admitted, no change filed under the request ID (a replay ends the
-\* filing), and the mode read. The asset is read from algod after it,
-\* outside the lock, which moves nothing.
-FileBegin(c) ==
-    /\ DirectMode
-    /\ AdmitsOnlyUnlocked => rt = "unlocked"
-    /\ LockFree
-    /\ Filer(c) \in reg
-    /\ qLive[c] = "none"
-    /\ seen[c] = "none"
-    /\ seen' = [seen EXCEPT ![c] = mode]
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars,
-                   refVars, mode>>
-
-\* An asset filing between its holds ends with nothing filed: the read
-\* failed, the second hold refused it (agent_changes_changed among the
-\* refusals), or the request was dropped.
-FileAbandon(c) ==
-    /\ seen[c] # "none"
-    /\ seen' = [seen EXCEPT ![c] = "none"]
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars,
-                   refVars, mode>>
-
-\* applyDirectLocked: the hold that would file the change decides direct,
-\* and files it already reserved, its agent the decider, in one publish
-\* that also marks stale every pending change off its base: none ->
-\* applying, never pending. Before it, as an approval does but for the
-\* reference authorization, which the delegation stands in for: the filing
-\* is admitted (admitAgentLocked), its kind's base checked (checkProposal,
-\* checkAssetProposal, or for a reference the name not held,
-\* ReferenceNameHeld(name, ""), under ApprovalRespectsHold, the library
-\* synced, under ReserveSyncsLibrary, and the name read absent), and the
-\* generation current now reserved, none for a reference. Then the
-\* approval's tail runs: Intent, Commit or ImportRef, and Finish or
-\* RefFinish; a refusal before the commit, a reservation not durable
-\* among them, ends the change failed (Release). undelegated records an
-\* application decided under review, or an asset filing whose first hold
-\* read review: the direct path is taken only where both reads say direct.
-\* reservedOutsideEnrollment records a reservation outside the filer's
-\* enrollment, as ApproveReserve's does; the filing is admitted in the same
-\* hold, so the change's enrollment is the current one. reservedLocked and
-\* reservedOffBase record a reservation while the signer is not unlocked,
-\* or of a change off its kind's base, as ApproveReserve's do.
-DirectFile(c, t, o) ==
-    /\ DirectMode
-    /\ AdmitsOnlyUnlocked => rt = "unlocked"
-    /\ LockFree
-    /\ Filer(c) \in reg
-    /\ qLive[c] = "none"
-    /\ qSynced
-    /\ Begun(c, t)
-    /\ ModeAgrees(c, t)
-    /\ HoldMode(c, t) = "direct"
-    /\ t \in Assets => t \notin CurrentAssets
-    /\ t \in Envelopes => /\ ApprovalRespectsHold => ~NameHeld
-                          /\ lib = Absent
-    /\ target' = [target EXCEPT ![c] = t]
-    /\ base' = [base EXCEPT ![c] = IF t = PolicyKind THEN CurrentPolicy ELSE 0]
-    /\ filedEpoch' = [filedEpoch EXCEPT ![c] = epoch[Filer(c)]]
-    /\ res' = [res EXCEPT ![c] = IF t \in Envelopes THEN NoGen ELSE rootLive]
-    /\ libDurable' = IF t \in Envelopes /\ ReserveSyncsLibrary THEN lib ELSE libDurable
-    /\ refWrote' = Wrote(libDurable')
-    /\ Publish([MarkStale(qLive) EXCEPT ![c] = "applying"], o)
-    /\ apprC' = c
-    /\ apprStep' = IF o = "ok" THEN "reserved" ELSE "releasing"
-    /\ apprDirect' = TRUE
-    /\ reservedOutsideEnrollment' = (reservedOutsideEnrollment \/ Filer(c) \notin reg)
-    /\ undelegated' = (undelegated \/ mode # "direct" \/ (t \in Assets /\ seen[c] # "direct"))
-    /\ reservedLocked' = (reservedLocked \/ rt # "unlocked")
-    /\ reservedOffBase' = (reservedOffBase \/ (t = PolicyKind /\ base'[c] # CurrentPolicy)
-                                            \/ (t \in Assets /\ t \in CurrentAssets)
-                                            \/ (t \in Envelopes /\ lib # Absent))
-    /\ seen' = [seen EXCEPT ![c] = "none"]
-    /\ UNCHANGED <<storeVars, regVars, rt, mode, unguardedMint, offBaseMint,
-                   answeredUndurable, waitedDirect, lib>>
-
------------------------------------------------------------------------------
 (* Operator approval, under the store mutation lock from ApproveStale or
    ApproveReserve to Finish or FinishAbandon. *)
 
 ApprovalAdmits(c) ==
-    /\ rt = "unlocked"
+    /\ AdmitsOnlyUnlocked => rt = "unlocked"
     /\ LockFree
     /\ qLive[c] = "pending"
-    /\ (ApprovalChecksFiler => Filer(c) \in reg)
+    /\ (ApprovalChecksFiler => Filer(c) \in (IF ApprovalChecksGrant THEN may ELSE reg))
 
 \* endStaleLocked: the change's own base moved; every pending change off its
 \* base is marked stale and the approval refused. A reference change's base
@@ -821,10 +656,9 @@ ApproveReserve(c, o) ==
     /\ libDurable' = IF IsRef(c) /\ ReserveSyncsLibrary THEN lib ELSE libDurable
     /\ refWrote' = Wrote(libDurable')
     /\ apprC' = c
-    /\ apprDirect' = FALSE
-    /\ reservedOutsideEnrollment' =
-           (reservedOutsideEnrollment \/ Filer(c) \notin reg
-                                      \/ epoch[Filer(c)] # filedEpoch[c])
+    /\ reservedOutsideGrant' =
+           (reservedOutsideGrant \/ Filer(c) \notin may
+                                 \/ epoch[Filer(c)] # filedEpoch[c])
     /\ reservedLocked' = (reservedLocked \/ rt # "unlocked")
     /\ reservedOffBase' = (reservedOffBase \/ OffBase(c))
     /\ IF ReserveBeforeCommit
@@ -833,14 +667,14 @@ ApproveReserve(c, o) ==
        ELSE /\ UNCHANGED queueVars
             /\ apprStep' = "unaudited"
     /\ UNCHANGED <<base, target, filedEpoch, storeVars, regVars, rt, unguardedMint,
-                   offBaseMint, answeredUndurable, undelegated, waitedDirect, lib>>
+                   offBaseMint, filedUngranted, enrolledOverPending, answeredUndurable, lib>>
 
 \* LogChangeApplyIntentDurable: the durable audit intent, or a write
 \* failure that releases the reservation.
 Intent(written) ==
     /\ apprStep = "reserved"
     /\ apprStep' = IF written THEN "intended" ELSE "releasing"
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC, apprDirect,
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC,
                    historyVars, refVars>>
 
 \* commitChangeLocked: commitAndReload with policyapply.Commit for a policy
@@ -869,7 +703,6 @@ Commit(o) ==
               IF IsPolicy(c) THEN CurrentAssets ELSE CurrentAssets \cup {target[c]})
     /\ unguardedMint' = (unguardedMint \/ ~(qDurable[c] = "applying" /\ apprStep = "intended"))
     /\ offBaseMint' = (offBaseMint \/ OffBase(c) \/ rootLive # res[c])
-    /\ undelegated' = (undelegated \/ (apprDirect /\ mode # "direct"))
     /\ CASE o = "ok" ->
               /\ rootLive' = g /\ rootDurable' = g
               /\ apprStep' = "landed" /\ UNCHANGED rt
@@ -879,8 +712,8 @@ Commit(o) ==
          [] o = "uncertain" ->
               /\ rootLive' = g /\ rootDurable' \in {rootDurable, g}
               /\ apprStep' = "uncertain" /\ rt' = "recovery"
-    /\ UNCHANGED <<queueVars, changeVars, pruned, regVars, apprC, apprDirect,
-                   reservedOutsideEnrollment, answeredUndurable, waitedDirect, reservedLocked,
+    /\ UNCHANGED <<queueVars, changeVars, pruned, regVars, apprC, filedUngranted,
+                   reservedOutsideGrant, enrolledOverPending, answeredUndurable, reservedLocked,
                    reservedOffBase, refVars>>
 
 \* commitAndReload refuses a signer locked since the approval was
@@ -892,7 +725,7 @@ CommitRefused ==
     /\ ~IsRef(apprC)
     /\ rt = "locked"
     /\ apprStep' = "releasing"
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC, apprDirect,
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC,
                    historyVars, refVars>>
 
 \* commitReferenceChangeLocked: cosignerrefs.Import of the change's
@@ -913,15 +746,14 @@ ImportRef(o) ==
     /\ IsRef(c)
     /\ unguardedMint' = (unguardedMint \/ ~(qDurable[c] = "applying" /\ apprStep = "intended"))
     /\ offBaseMint' = (offBaseMint \/ lib # Absent)
-    /\ undelegated' = (undelegated \/ (apprDirect /\ mode # "direct"))
     /\ IF lib = Absent /\ o # "fail"
        THEN /\ lib' = <<target[c], c>>
             /\ libDurable' = IF o = "ok" THEN lib' ELSE libDurable
        ELSE UNCHANGED <<lib, libDurable>>
     /\ refWrote' = Wrote(libDurable')
     /\ apprStep' = "imported"
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC, apprDirect,
-                   reservedOutsideEnrollment, answeredUndurable, waitedDirect, reservedLocked,
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC, filedUngranted,
+                   reservedOutsideGrant, enrolledOverPending, answeredUndurable, reservedLocked,
                    reservedOffBase>>
 
 \* referenceOutcome after the import, then finishApprovalLocked: the
@@ -940,7 +772,6 @@ RefFinish(o) ==
     /\ Publish([qLive EXCEPT ![c] = RefOutcome(c)], o)
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ apprDirect' = FALSE
     /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars, lib>>
 
 \* finishApprovalLocked: the outcome recorded. After an uncertain commit
@@ -960,32 +791,23 @@ Finish(o) ==
     /\ Publish([qLive EXCEPT ![c] = out], o)
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ apprDirect' = FALSE
     /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars, refVars>>
 
-\* The node refuses an application before its commit. An approval's change
-\* goes back to pending, its reservation dropped (releaseLocked over
-\* Queue.Release), for the operator to approve again; a direct filing's,
-\* which no review follows, ends failed (failReservedLocked), under
-\* DirectRefusalEndsFailed, and waitedDirect records one returned to
-\* pending. ReleaseOnlyBeforeCommit = FALSE also releases after a commit
+\* The node refuses an approval before its commit. Its change goes back to
+\* pending, its reservation dropped (releaseLocked over Queue.Release), for
+\* the operator to approve again. ReleaseOnlyBeforeCommit = FALSE also releases after a commit
 \* that did not land or was uncertain, as if the node had refused it.
 Release(o) ==
     LET c == apprC
-        out == IF apprDirect /\ DirectRefusalEndsFailed THEN "failed" ELSE "pending"
     IN
     /\ apprStep \in {"releasing"}
           \cup (IF ReleaseOnlyBeforeCommit THEN {} ELSE {"notlanded", "uncertain"})
     /\ qLive[c] = "applying"
     /\ qSynced
-    /\ Publish([qLive EXCEPT ![c] = out], o)
-    /\ waitedDirect' = (waitedDirect \/ (apprDirect /\ out = "pending"))
+    /\ Publish([qLive EXCEPT ![c] = "pending"], o)
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ apprDirect' = FALSE
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, refVars>>
-    /\ UNCHANGED <<unguardedMint, offBaseMint, reservedOutsideEnrollment, answeredUndurable,
-                   undelegated, reservedLocked, reservedOffBase>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars, refVars>>
 
 \* The approval ends with the change as the queue holds it: the outcome's
 \* or the release's publish failed before its rename, the re-publish of an
@@ -997,7 +819,6 @@ FinishAbandon ==
     /\ apprStep \in {"releasing", "landed", "notlanded", "uncertain", "imported"}
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ apprDirect' = FALSE
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, historyVars, refVars>>
 
 \* ResolveApplyingChanges at the start of an approval, under the lock.
@@ -1090,55 +911,88 @@ Prune(g) ==
                    rootLive, rootDurable, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
-(* Revocation and enrollment *)
+(* Revocation, enrollment, and the grant to deploy *)
+
+\* publishRegistryLocked: the registry file replaced with the clients r and,
+\* among them, those that may deploy m, durably ("ok") or not ("late").
+PublishRegistry(r, m, o) ==
+    /\ RegSynced
+    /\ reg' = r /\ may' = m
+    /\ regDurable' = IF o = "ok" THEN r ELSE regDurable
+    /\ mayDurable' = IF o = "ok" THEN m ELSE mayDurable
 
 \* Revoke: the registry publish, outside the store mutation lock.
 RevokeRegistry(a, o) ==
     /\ a \in reg
-    /\ reg = regDurable
-    /\ reg' = reg \ {a}
-    /\ regDurable' = IF o = "ok" THEN reg' ELSE regDurable
+    /\ PublishRegistry(reg \ {a}, may \ {a}, o)
     /\ passDue' = passDue \cup {a}
     /\ UNCHANGED <<queueVars, changeVars, storeVars, epoch, rt, apprVars, historyVars, refVars>>
 
-\* endConnections: under the lock, the revoked agent's pending changes are
-\* retired, best effort, unless it is enrolled again by now.
-RevokePass(a) ==
+\* denyDeploy: the operator takes the grant away, published outside the
+\* store mutation lock as a revocation is.
+GrantOff(a, o) ==
+    /\ a \in may
+    /\ PublishRegistry(reg, may \ {a}, o)
+    /\ passDue' = passDue \cup {a}
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, epoch, rt, apprVars, historyVars, refVars>>
+
+\* endConnections, and denyDeploy's second step: under the lock, the
+\* client's pending changes are retired, best effort, unless it may deploy
+\* again by now.
+RetirePass(a) ==
     /\ a \in passDue
     /\ LockFree
     /\ passDue' = passDue \ {a}
-    /\ IF a \in reg
+    /\ IF a \in may
        THEN UNCHANGED queueVars
        ELSE \/ UNCHANGED queueVars
             \/ qSynced /\ \E o \in PubOutcomes : Publish(Retire(qLive, a), o)
-    /\ UNCHANGED <<changeVars, storeVars, reg, regDurable, epoch, rt, apprVars,
-                   historyVars, refVars>>
+    /\ UNCHANGED <<changeVars, storeVars, reg, may, regDurable, mayDurable, epoch, rt,
+                   apprVars, historyVars, refVars>>
 
-\* enrollment.Service.Approve: the key's earlier changes retired durably,
-\* then the registry publish. EnrollRetiresFirst = FALSE skips the
-\* retirement.
+\* The key's earlier changes retired durably before an enrollment or a
+\* grant; first = FALSE, a negative control's, skips it.
+RetireFirst(a, first) ==
+    IF first
+    THEN /\ qSynced
+         /\ qLive' = Retire(qLive, a)
+         /\ qDurable' = qLive'
+         /\ UNCHANGED qSynced
+    ELSE UNCHANGED queueVars
+
+\* enrollment.Service.Approve and ImportClient: the key's earlier changes
+\* retired durably, then the registry publish, the key without the grant.
+\* EnrollRetiresFirst = FALSE skips the retirement.
 Enroll(a, o) ==
     /\ a \notin reg
-    /\ reg = regDurable
+    /\ LockFree
+    /\ RetireFirst(a, EnrollRetiresFirst)
+    /\ PublishRegistry(reg \cup {a}, may, o)
+    /\ enrolledOverPending' =
+           (enrolledOverPending \/ \E c \in Changes : /\ Filer(c) = a
+                                                      /\ "pending" \in {qLive'[c], qDurable'[c]})
+    /\ UNCHANGED <<changeVars, storeVars, epoch, passDue, rt, apprVars, unguardedMint,
+                   offBaseMint, reservedOutsideGrant, filedUngranted, answeredUndurable,
+                   reservedLocked, reservedOffBase, refVars>>
+
+\* allowDeployLocked: the operator lets an enrolled key deploy, its earlier
+\* changes retired durably, then the registry publish. GrantRetiresFirst =
+\* FALSE skips the retirement.
+Grant(a, o) ==
+    /\ a \in reg \ may
     /\ LockFree
     /\ epoch[a] < MaxEpoch
-    /\ IF EnrollRetiresFirst
-       THEN /\ qSynced
-            /\ qLive' = Retire(qLive, a)
-            /\ qDurable' = qLive'
-            /\ UNCHANGED qSynced
-       ELSE UNCHANGED queueVars
-    /\ reg' = reg \cup {a}
-    /\ regDurable' = IF o = "ok" THEN reg' ELSE regDurable
+    /\ RetireFirst(a, GrantRetiresFirst)
+    /\ PublishRegistry(reg, may \cup {a}, o)
     /\ epoch' = [epoch EXCEPT ![a] = epoch[a] + 1]
     /\ UNCHANGED <<changeVars, storeVars, passDue, rt, apprVars, historyVars, refVars>>
 
-\* The retirement fails after its rename: the enrollment is refused.
-EnrollRetireLate(a) ==
-    /\ EnrollRetiresFirst
-    /\ a \notin reg
+\* The retirement fails after its rename: the enrollment, or the grant, is
+\* refused.
+RetireFirstLate(a) ==
+    /\ \/ EnrollRetiresFirst /\ a \notin reg
+       \/ GrantRetiresFirst /\ a \in reg \ may /\ epoch[a] < MaxEpoch
     /\ LockFree
-    /\ epoch[a] < MaxEpoch
     /\ qSynced
     /\ Retire(qLive, a) # qLive
     /\ Publish(Retire(qLive, a), "late")
@@ -1154,7 +1008,7 @@ EnrollRetireLate(a) ==
 \* fails leaves its change applying. It needs no keyring, so it runs in any
 \* runtime state while the store mutation lock is free: at startup before
 \* the unlock and the admin listener, at each unlock, before each approval
-\* and each agent filing, and before each import or removal by the operator
+\* and each client filing, and before each import or removal by the operator
 \* (all of them over-approximated as any time).
 ResolveRef(o) ==
     LET applying == {c \in Changes : IsRef(c) /\ qLive[c] = "applying"}
@@ -1219,9 +1073,10 @@ ResyncQueue ==
     /\ UNCHANGED <<qLive, changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 ResyncRegistry ==
-    /\ reg # regDurable
+    /\ ~RegSynced
     /\ regDurable' = reg
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, reg, epoch, passDue, rt,
+    /\ mayDurable' = may
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, reg, may, epoch, passDue, rt,
                    apprVars, historyVars, refVars>>
 
 \* A process restart with no power loss: the daemon killed or exited and
@@ -1248,10 +1103,8 @@ Restart ==
     /\ rt' = "locked"
     /\ apprC' = NoOp
     /\ apprStep' = "idle"
-    /\ apprDirect' = FALSE
-    /\ seen' = [c \in Changes |-> "none"]
-    /\ UNCHANGED <<qLive, changeVars, storeVars, reg, regDurable, epoch, historyVars,
-                   refVars, mode>>
+    /\ UNCHANGED <<qLive, changeVars, storeVars, reg, may, regDurable, mayDurable, epoch,
+                   historyVars, refVars>>
 
 \* A power loss: each file comes back as what it last held or what was last
 \* durable; the approval in flight and any revocation pass not yet run are
@@ -1263,10 +1116,12 @@ Restart ==
 \* the hold reads, and its outcome is read from the library, not the
 \* lineage.
 Crash ==
-    /\ \E q \in {qLive, qDurable}, r \in {rootLive, rootDurable}, e \in {reg, regDurable} :
+    /\ \E q \in {qLive, qDurable}, r \in {rootLive, rootDurable},
+           e \in {<<reg, may>>, <<regDurable, mayDurable>>} :
            /\ qLive' = q /\ qDurable' = q
            /\ rootLive' = r /\ rootDurable' = r
-           /\ reg' = e /\ regDurable' = e
+           /\ reg' = e[1] /\ regDurable' = e[1]
+           /\ may' = e[2] /\ mayDurable' = e[2]
            /\ base' = [c \in Changes |-> IF q[c] = "pending" THEN base[c] ELSE 0]
            /\ target' = [c \in Changes |-> IF q[c] = "pending" \/ (IsRef(c) /\ q[c] # "none")
                                             THEN target[c] ELSE PolicyKind]
@@ -1277,64 +1132,69 @@ Crash ==
     /\ rt' = "locked"
     /\ apprC' = NoOp
     /\ apprStep' = "idle"
-    /\ apprDirect' = FALSE
-    /\ seen' = [c \in Changes |-> "none"]
     /\ lib' = libDurable
     /\ UNCHANGED <<nGen, parentOf, opOf, policyOf, assetsOf, pruned, epoch, historyVars,
-                   libDurable, refWrote, mode>>
+                   libDurable, refWrote>>
 
 -----------------------------------------------------------------------------
-
-\* The steps that move neither agent_changes nor an asset filing in flight.
-\* Next keeps the order the steps had before direct mode, so every earlier
-\* configuration, which leaves direct mode out, explores its states in the
-\* same order and finds its counterexample at the same count.
-Steady(A) == A /\ UNCHANGED modeVars
 
 Next ==
     \/ \E c \in Changes, t \in Targets, o \in PubOutcomes : File(c, t, o)
     \/ \E c \in Changes, o \in PubOutcomes :
-           Steady(End(c, o)) \/ Steady(ApproveStale(c, o)) \/ Steady(ApproveDrift(c, o))
-           \/ Steady(ApproveReserve(c, o))
-    \/ \E c \in Changes : Steady(Replay(c))
-    \/ \E w \in BOOLEAN : Steady(Intent(w))
-    \/ \E o \in {"ok", "notcommitted", "uncertain"} : Steady(Commit(o))
-    \/ Steady(CommitRefused)
-    \/ \E o \in PubOutcomes : Steady(Finish(o)) \/ Steady(Release(o))
-    \/ Steady(FinishAbandon)
-    \/ Steady(LeaveUnlocked)
-    \/ Steady(Resolve)
-    \/ Steady(Unlock)
-    \/ Steady(Reconcile)
-    \/ \E p \in BOOLEAN, o \in {"ok", "uncertain"} : Steady(OperatorMint(p, o))
-    \/ \E a \in Assets, o \in {"ok", "uncertain"} : Steady(OperatorASA(a, o))
-    \/ \E g \in Gens : Steady(Prune(g))
-    \/ \E a \in Agents, o \in PubOutcomes :
-           Steady(RevokeRegistry(a, o)) \/ Steady(Enroll(a, o))
-    \/ \E a \in Agents : Steady(RevokePass(a)) \/ Steady(EnrollRetireLate(a))
-    \/ \E o \in {"ok", "late", "fail"} : Steady(ImportRef(o))
-    \/ \E o \in PubOutcomes : Steady(RefFinish(o)) \/ Steady(ResolveRef(o)) \/ Steady(AdminRemoveRef(o))
-    \/ \E e \in Envelopes, o \in PubOutcomes : Steady(AdminImportRef(e, o))
-    \/ Steady(SyncLib)
-    \/ Steady(ResyncQueue)
-    \/ Steady(ResyncRegistry)
+           End(c, o) \/ ApproveStale(c, o) \/ ApproveDrift(c, o)
+           \/ ApproveReserve(c, o)
+    \/ \E c \in Changes : Replay(c)
+    \/ \E w \in BOOLEAN : Intent(w)
+    \/ \E o \in {"ok", "notcommitted", "uncertain"} : Commit(o)
+    \/ CommitRefused
+    \/ \E o \in PubOutcomes : Finish(o) \/ Release(o)
+    \/ FinishAbandon
+    \/ LeaveUnlocked
+    \/ Resolve
+    \/ Unlock
+    \/ Reconcile
+    \/ \E p \in BOOLEAN, o \in {"ok", "uncertain"} : OperatorMint(p, o)
+    \/ \E a \in Assets, o \in {"ok", "uncertain"} : OperatorASA(a, o)
+    \/ \E g \in Gens : Prune(g)
+    \/ \E a \in Clients, o \in PubOutcomes :
+           RevokeRegistry(a, o) \/ GrantOff(a, o) \/ Enroll(a, o) \/ Grant(a, o)
+    \/ \E a \in Clients : RetirePass(a) \/ RetireFirstLate(a)
+    \/ \E o \in {"ok", "late", "fail"} : ImportRef(o)
+    \/ \E o \in PubOutcomes : RefFinish(o) \/ ResolveRef(o) \/ AdminRemoveRef(o)
+    \/ \E e \in Envelopes, o \in PubOutcomes : AdminImportRef(e, o)
+    \/ SyncLib
+    \/ ResyncQueue
+    \/ ResyncRegistry
     \/ Restart
     \/ Crash
-    \/ \E c \in Changes, t \in Targets, o \in PubOutcomes : DirectFile(c, t, o)
-    \/ \E c \in Changes : FileBegin(c) \/ FileAbandon(c)
-    \/ \E m \in Modes : SetMode(m)
 
 Spec == Init /\ [][Next]_vars
 
-\* Agents are interchangeable; a change names its agent, so a permutation
-\* of agents permutes changes with them. Assets are interchangeable too, and
+\* Clients are interchangeable; a change names its client, so a permutation
+\* of clients permutes changes with them. Assets are interchangeable too, and
 \* so are envelopes. The configurations with references, which have no
 \* assets, use RefSymmetry; those without, Symmetry.
-AgentSymmetry == Permutations(Agents)
+ClientSymmetry == Permutations(Clients)
 AssetSymmetry == Permutations(Assets)
 EnvelopeSymmetry == Permutations(Envelopes)
-Symmetry == AgentSymmetry \cup AssetSymmetry
-RefSymmetry == AgentSymmetry \cup EnvelopeSymmetry
+Symmetry == ClientSymmetry \cup AssetSymmetry
+RefSymmetry == ClientSymmetry \cup EnvelopeSymmetry
+
+\* The state without what a change that has ended no longer uses, for VIEW:
+\* its base, its filer's grant epoch, the generation it was reserved at, and
+\* which kind other than a reference it was. A step or an invariant reads
+\* those only of a change that is pending or applying, and a crash can make
+\* one so again only from the durable queue, so states equal here take the
+\* same steps, to states equal here, and keep the same invariants. A
+\* reference change keeps its envelope: its receipt is judged by it, and it
+\* can hold the name.
+InUse(c) == {qLive[c], qDurable[c]} \cap {"pending", "applying"} # {}
+UsedView ==
+    <<queueVars,
+      [c \in Changes |->
+          IF InUse(c) THEN <<base[c], target[c], filedEpoch[c], res[c]>>
+          ELSE <<0, IF IsRef(c) THEN target[c] ELSE PolicyKind, 0, NoGen>>],
+      storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* Invariants *)
@@ -1354,25 +1214,22 @@ TypeOK ==
     /\ assetsOf \in [Gens -> SUBSET Assets]
     /\ pruned \subseteq Minted
     /\ rootLive \in Minted /\ rootDurable \in Minted
-    /\ reg \subseteq Agents /\ regDurable \subseteq Agents
-    /\ epoch \in [Agents -> 1..MaxEpoch]
-    /\ passDue \subseteq Agents
+    /\ reg \subseteq Clients /\ regDurable \subseteq Clients
+    /\ may \subseteq reg /\ mayDurable \subseteq regDurable
+    /\ epoch \in [Clients -> 1..MaxEpoch]
+    /\ passDue \subseteq Clients
     /\ rt \in RuntimeStates
     /\ apprC \in Changes \cup {NoOp}
     /\ apprStep \in ApprovalSteps
     /\ (apprStep = "idle") <=> (apprC = NoOp)
     /\ unguardedMint \in BOOLEAN
     /\ offBaseMint \in BOOLEAN
-    /\ reservedOutsideEnrollment \in BOOLEAN
+    /\ reservedOutsideGrant \in BOOLEAN
+    /\ filedUngranted \in BOOLEAN
+    /\ enrolledOverPending \in BOOLEAN
     /\ answeredUndurable \in BOOLEAN
     /\ lib \in LibStates /\ libDurable \in LibStates
     /\ refWrote \in [Changes -> BOOLEAN]
-    /\ mode \in Modes
-    /\ seen \in [Changes -> SeenStates]
-    /\ apprDirect \in BOOLEAN
-    /\ apprStep = "idle" => ~apprDirect
-    /\ undelegated \in BOOLEAN
-    /\ waitedDirect \in BOOLEAN
     /\ reservedLocked \in BOOLEAN
     /\ reservedOffBase \in BOOLEAN
 
@@ -1405,16 +1262,17 @@ CQ5_FailedOnlyIfCommitDidNotLand ==
     \A c \in Changes :
         (~IsRef(c) /\ qLive[c] = "failed") => \A g \in LineageFrom(rootLive) : opOf[g] # c
 
-\* CQ6: a change is reserved, and so committed, only while its filer holds
-\* the enrollment the change was filed under.
-CQ6_ReservedOnlyUnderTheFilersEnrollment == ~reservedOutsideEnrollment
+\* CQ6: a change is reserved, and so committed, only while its filer is
+\* enrolled and holds the grant to deploy the change was filed under. A key
+\* enrolled again has no grant, so a grant is of one enrollment.
+CQ6_ReservedOnlyUnderTheFilersGrant == ~reservedOutsideGrant
 
 \* CQ7: an unlocked signer's store root is durable, so the lineage that
 \* resolution reads before an approval is one a crash cannot take back.
 CQ7_UnlockedRootIsDurable == rt = "unlocked" => rootLive = rootDurable
 
-\* CQ8: an agent is told its change is filed only once the queue holds it
-\* durably, so no crash takes back a filing the agent was told stands.
+\* CQ8: a client is told its change is filed only once the queue holds it
+\* durably, so no crash takes back a filing the client was told stands.
 CQ8_AnsweredFilingIsDurable == ~answeredUndurable
 
 \* CQ9: a reference change's receipt, live or durable, says applied only if
@@ -1435,27 +1293,22 @@ CQ9_ReferenceReceiptMatchesImport ==
 CQ10_PolicyBaseFixesASASet ==
     \A g, h \in Minted : policyOf[g] = policyOf[h] => assetsOf[g] = assetsOf[h]
 
-\* CQ11: a change applied without review, its agent the decider, was filed,
-\* reserved and committed or imported while agent_changes was direct, and
-\* an asset change's filing read direct in both its holds.
-CQ11_DirectOnlyUnderDirectMode == ~undelegated
+\* CQ11: a change is reserved only while the signer is unlocked and out of
+\* recovery. A reference change's import checks no lock, so for one the
+\* approval's admission is the only gate.
+CQ11_ReservedOnlyWhileUnlocked == ~reservedLocked
 
-\* CQ12: a change decided by its agent never waits for review: a filing is
-\* filed pending only where every read of the mode said review, an asset
-\* filing's two holds both, and a direct change the node refuses before
-\* its commit ends failed, never pending.
-CQ12_DirectChangesNeverWaitForReview == ~waitedDirect
+\* CQ12: a change is reserved only on its own kind's base, judged before its
+\* reservation, not only at its commit.
+CQ12_ReservedOnItsBase == ~reservedOffBase
 
-\* CQ13: a change is reserved only while the signer is unlocked and out of
-\* recovery: an approval's or a direct filing's. A reference change's
-\* import checks no lock, so for a direct reference filing the admission is
-\* the only gate.
-CQ13_ReservedOnlyWhileUnlocked == ~reservedLocked
+\* CQ13: a change is filed only by a client that may deploy as the registry
+\* stands when it is filed.
+CQ13_FiledOnlyUnderTheGrant == ~filedUngranted
 
-\* CQ14: a change is reserved only on its own kind's base, the one an
-\* approval reads, a direct filing's included: a direct filing is judged
-\* as an approval is before its reservation, not only at its commit.
-CQ14_ReservedOnItsBase == ~reservedOffBase
+\* CQ14: an enrollment finds none of the key's earlier changes pending, in
+\* the live queue or in the durable one.
+CQ14_EnrollsOverNothingPending == ~enrolledOverPending
 
 Safety ==
     /\ TypeOK
@@ -1464,14 +1317,14 @@ Safety ==
     /\ CQ3_CommitOnFiledBase
     /\ CQ4_AppliedOnlyIfLineageHoldsOp
     /\ CQ5_FailedOnlyIfCommitDidNotLand
-    /\ CQ6_ReservedOnlyUnderTheFilersEnrollment
+    /\ CQ6_ReservedOnlyUnderTheFilersGrant
     /\ CQ7_UnlockedRootIsDurable
     /\ CQ8_AnsweredFilingIsDurable
     /\ CQ9_ReferenceReceiptMatchesImport
     /\ CQ10_PolicyBaseFixesASASet
-    /\ CQ11_DirectOnlyUnderDirectMode
-    /\ CQ12_DirectChangesNeverWaitForReview
-    /\ CQ13_ReservedOnlyWhileUnlocked
-    /\ CQ14_ReservedOnItsBase
+    /\ CQ11_ReservedOnlyWhileUnlocked
+    /\ CQ12_ReservedOnItsBase
+    /\ CQ13_FiledOnlyUnderTheGrant
+    /\ CQ14_EnrollsOverNothingPending
 
 =============================================================================
