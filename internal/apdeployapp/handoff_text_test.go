@@ -57,7 +57,11 @@ func TestDescribeSteps(t *testing.T) {
 		{Code: StepRekey, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.k", TargetAddress: other, Refresh: []string{"network mainnet", "rekey refresh A"}},
 		{Code: StepInspect}, {Code: StepBackUp}, {Code: StepCheck}, {Code: StepTestSpend},
 	}
-	describeSteps(steps, ops, handoffs, map[string]string{"vault": "ssh://vault.example:1127", "c": "ssh://c.example:1127", "solo": "ssh://solo.example:22"})
+	describeSteps(steps, ops, handoffs, map[string]*NodeSummary{
+		"vault": {Endpoint: "main", URL: "ssh://vault.example:1127", endpointRole: "signer"},
+		"c":     {Endpoint: "co", URL: "ssh://c.example:1127", endpointRole: "cosigner"},
+		"solo":  {Endpoint: "second", URL: "ssh://solo.example:22", endpointRole: "other-signer"},
+	})
 	var got strings.Builder
 	for _, step := range steps {
 		got.WriteString(strings.Join(step.Text, "\n") + "\n\n")

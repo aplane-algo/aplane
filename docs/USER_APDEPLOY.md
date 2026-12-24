@@ -341,15 +341,23 @@ The first `permits the supplied transaction`; the second `rejects` it, citing
 The client is the `apshell` that spends. It needs the signer's address, and
 enrollment at both nodes. The status's `Spender` step gives these commands,
 at the addresses `apdeploy` uses: if the client reaches a node at another
-address, use that one. In `apshell`, add the signer by its address and ask it
-to enroll the client:
+address, use that one. In the `apshell` whose directory `apdeploy` uses, the
+endpoints and their trusted host keys are there already, so ask the signer to
+enroll the client:
 
 ```text
-endpoints create --alias vault --role signer --endpoint ssh://signer.example.com:1127
 enroll --label treasury-client
 ```
 
-`apshell` asks whether to trust the node's host key: compare it as for `apdeploy`.
+An `apshell` with a directory of its own, on another machine perhaps, needs the
+signer's endpoint first:
+
+```text
+endpoints create --alias finance-signer --role signer --endpoint ssh://signer.example.com:1127
+```
+
+That `apshell` asks whether to trust the node's host key: compare it as for
+`apdeploy`.
 A script has nobody to ask, so it trusts only a host key it is given:
 `apshell -script FILE -trust-host-key SIGNER_HOST_KEY -trust-host-key COSIGNER_HOST_KEY`,
 each fingerprint as its operator read it with `ssh-keygen -lf`. Any listed key
@@ -362,20 +370,21 @@ apadmin clients list
 apadmin clients approve CLIENT_FINGERPRINT --shown-label='treasury-client'
 ```
 
-Then, in `apshell`, connect and add the cosigner by its address:
+Then, in `apshell`, connect and set the cosigner up by its address, with the
+name its endpoint has if there is one:
 
 ```text
 connect
-endpoints add ssh://cosigner.example.com:1127 --alias control
+endpoints add ssh://cosigner.example.com:1127 --alias finance-cosigner
 ```
 
 `endpoints add` shows the connection it will make and asks to go on, then
-asks you to trust the cosigner's host key, requests enrollment there, and
-returns, saying that setup waits for the cosigner's operator. They approve it
-the same way; then run the same `endpoints add` again. It ends with:
+asks you to trust the cosigner's host key if it is not trusted yet, requests
+enrollment there, and returns, saying that setup waits for the cosigner's
+operator. They approve it the same way; then run the same `endpoints add` again. It ends with:
 
 ```text
-Connection control ready.
+Connection finance-cosigner ready.
 1 cosigner key(s) advertised.
 Cosigner routes available for 1 of 1 accounts on the connected signer.
 ```

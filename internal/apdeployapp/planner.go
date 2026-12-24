@@ -127,7 +127,7 @@ func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal st
 // readTarget reads one declared node into its summary and view.
 func (p *planner) readTarget(target planTarget) {
 	declared, _ := p.bundle.Node(target.name)
-	summary := &NodeSummary{Name: target.name, Endpoint: declared.Endpoint, URL: target.node.URL, Role: string(declared.Role)}
+	summary := &NodeSummary{Name: target.name, Endpoint: declared.Endpoint, URL: target.node.URL, endpointRole: target.node.role, Role: string(declared.Role)}
 	p.nodes[target.name] = summary
 	p.patience[target.name], p.chainReads[target.name] = target.patience, maxChainReads
 	if target.err != nil {

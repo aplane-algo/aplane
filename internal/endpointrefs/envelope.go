@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -93,6 +94,15 @@ func ParseURL(raw string) (host string, port int, err error) {
 	if host == "" {
 		return "", 0, fmt.Errorf("url host is required")
 	}
+	name := host
+	if addr, err := netip.ParseAddr(host); err == nil {
+		name = addr.Zone()
+	}
+	// A percent-encoded host may hold any text, and people paste commands
+	// that hold the URL into a shell.
+	if strings.ContainsFunc(name, notHostCharacter) {
+		return "", 0, fmt.Errorf("url host %q is neither a DNS name nor an IP address", host)
+	}
 	if parsed.Port() != "" {
 		port, err = strconv.Atoi(parsed.Port())
 		if err != nil || port <= 0 || port > 65535 {
@@ -100,4 +110,10 @@ func ParseURL(raw string) (host string, port int, err error) {
 		}
 	}
 	return host, port, nil
+}
+
+// notHostCharacter is true of what neither a DNS name nor an IPv6 zone holds.
+// '_' is no hostname character, but container and service names use it.
+func notHostCharacter(r rune) bool {
+	return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' && r != '.'
 }

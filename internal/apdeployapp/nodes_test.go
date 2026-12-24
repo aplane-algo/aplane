@@ -88,7 +88,7 @@ func TestNodesAreTheEndpoints(t *testing.T) {
 endpoints:
   vault: {role: signer, url: "ssh://signer.example"}
   Recovery.1: {role: other-signer, url: "ssh://[::1]:2222", known_hosts_path: pins}
-  control: {role: cosigner, url: "ssh://cosigner.example:2222"}
+  control: {role: cosigner, url: "ssh://[fe80::1%25eth0]:2222"}
 `)
 	nodes, err := agent.Nodes()
 	if err != nil || len(nodes) != 3 {
@@ -96,7 +96,7 @@ endpoints:
 	}
 	for i, want := range []struct{ name, url, knownHosts string }{
 		{"Recovery.1", "ssh://[::1]:2222", "pins"},
-		{"control", "ssh://cosigner.example:2222", ".ssh/known_hosts"},
+		{"control", "ssh://[fe80::1%25eth0]:2222", ".ssh/known_hosts"},
 		{"vault", "ssh://signer.example:1127", ".ssh/known_hosts"},
 	} {
 		if node := nodes[i]; node.Name != want.name || node.URL != want.url || node.ssh.KnownHostsPath != filepath.Join(agent.clientData, want.knownHosts) {
@@ -153,10 +153,15 @@ func TestDeploymentNodesAreEndpoints(t *testing.T) {
 	if got := problem(); !strings.Contains(got, "apshell has no endpoint "+aliases[1]) || !strings.Contains(got, "endpoints create") || strings.Contains(got, aliases[0]+";") {
 		t.Fatalf("with one endpoint missing: %q", got)
 	}
-	writeEndpoints(t, agent, "schema_version: 2\nendpoints:\n  "+aliases[0]+": {role: signer, url: \"ssh://signer.example\"}\n  "+
-		aliases[1]+": {role: cosigner, url: \"ssh://Signer.example:1127\"}\n")
-	if got := problem(); !strings.Contains(got, "which node "+n.bundle.Nodes[0].Name+" binds too") {
-		t.Fatalf("with two aliases of one node: %q", got)
+	for one, other := range map[string]string{
+		"ssh://signer.example": "ssh://Signer.example.:1127",
+		"ssh://[::1]":          "ssh://[0:0:0:0:0:0:0:1]:1127",
+	} {
+		writeEndpoints(t, agent, "schema_version: 2\nendpoints:\n  "+aliases[0]+": {role: signer, url: \""+one+"\"}\n  "+
+			aliases[1]+": {role: other-signer, url: \""+other+"\"}\n")
+		if got := problem(); !strings.Contains(got, "which node "+n.bundle.Nodes[0].Name+" binds too") {
+			t.Errorf("with %s and %s: %q", one, other, got)
+		}
 	}
 	addEndpoint(t, agent, aliases[1], "ssh://cosigner.example")
 	if got := problem(); got != "" {

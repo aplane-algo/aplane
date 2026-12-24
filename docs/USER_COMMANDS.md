@@ -1146,7 +1146,8 @@ known-hosts flow.
 
 `endpoints discover-cosigners` is a read-only diagnostic. It queries configured
 cosigner endpoints over SSH with the client's enrolled key, validates the advertised
-Witness Key IDs, and prints live results. It does not update `endpoints.yaml`
+Witness Key IDs, and prints live results. An endpoint that is unavailable, locked,
+or has not enrolled this client's key is reported and skipped. It does not update `endpoints.yaml`
 or the connected signer's generation catalog. Cosigned and bounded-cosigner
 operations perform this discovery automatically for the keys they require.
 

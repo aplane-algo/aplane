@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +25,8 @@ type Node struct {
 	Name string `json:"name"`
 	// URL is ssh://host:port, the port always given.
 	URL string `json:"url"`
+	// role is the endpoint's in apshell; the node says its own.
+	role string
 	// ssh is the endpoint's transport. Its identity file is apshell's key,
 	// which apdeploy never uses.
 	ssh config.ClientEndpointSSH
@@ -30,6 +34,16 @@ type Node struct {
 
 // address is the host and port the node's SSH server is dialed and pinned at.
 func (n Node) address() string { return net.JoinHostPort(n.ssh.Host, strconv.Itoa(n.ssh.Port)) }
+
+// place is address in one form for each host, so two spellings of one
+// compare equal: an IP address's own, or a DNS name in lower case without a final dot.
+func (n Node) place() string {
+	host := strings.TrimSuffix(strings.ToLower(n.ssh.Host), ".")
+	if addr, err := netip.ParseAddr(host); err == nil {
+		host = addr.String()
+	}
+	return net.JoinHostPort(host, strconv.Itoa(n.ssh.Port))
+}
 
 // Nodes returns the endpoints of the client data directory, by name.
 func (a *Agent) Nodes() ([]Node, error) {
@@ -43,8 +57,8 @@ func (a *Agent) Nodes() ([]Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", alias, err)
 		}
-		node := Node{Name: alias, ssh: transport}
-		node.URL = "ssh://" + node.address()
+		node := Node{Name: alias, role: endpoint.Role, ssh: transport}
+		node.URL = (&url.URL{Scheme: "ssh", Host: node.address()}).String()
 		nodes = append(nodes, node)
 	}
 	slices.SortFunc(nodes, func(x, y Node) int { return strings.Compare(x.Name, y.Name) })

@@ -114,6 +114,11 @@ func PlanStoredClientEndpointUpsert(dataDir, alias string, endpoint ClientEndpoi
 	if exists && existing.Role == ClientEndpointRoleSigner && normalized.Role != ClientEndpointRoleSigner {
 		return StoredClientEndpointUpsertPlan{}, fmt.Errorf("endpoint alias %q is the signer endpoint; it cannot become a %s endpoint", alias, normalized.Role)
 	}
+	// Nor does an alias change from another signer to a cosigner, or back: a
+	// deployment file names the node by it.
+	if exists && (existing.Role == ClientEndpointRoleCosigner) != (normalized.Role == ClientEndpointRoleCosigner) {
+		return StoredClientEndpointUpsertPlan{}, fmt.Errorf("endpoint alias %q has the role %s; it cannot become %s", alias, existing.Role, normalized.Role)
+	}
 	plan := StoredClientEndpointUpsertPlan{Alias: alias}
 	plan.DestinationChanged = exists && existing.URL != normalized.URL
 	registry.Endpoints[alias] = normalized

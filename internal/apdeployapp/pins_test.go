@@ -188,3 +188,16 @@ func TestPinnedFingerprints(t *testing.T) {
 		t.Fatalf("with a broken known_hosts: %v", prints)
 	}
 }
+
+// A host key pinned stays pinned when the enrollment request then fails, and
+// the result says so with the error.
+func TestEnrollReportsAPinWhenTheRequestFails(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, true)
+	addEndpoint(t, agent, "vault", node.URL)
+	yes := &approvals{approve: true}
+	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: strings.Repeat("x", 500)}, yes.handler)
+	if err == nil || result.PinnedHostKey != hostFingerprint(node) || result.Fingerprint != "" {
+		t.Fatalf("Enroll() = %+v, %v; want the pin and an error", result, err)
+	}
+}

@@ -40,6 +40,15 @@ func TestOtherSignerEndpoints(t *testing.T) {
 	if err := add("main", ClientEndpointRoleOtherSigner, "ssh://a:1127"); err == nil || !strings.Contains(err.Error(), "is the signer endpoint") {
 		t.Fatalf("making the signer endpoint another signer error = %v", err)
 	}
+	if err := add("recovery", ClientEndpointRoleCosigner, "ssh://e:1127"); err == nil || !strings.Contains(err.Error(), "it cannot become cosigner") {
+		t.Fatalf("making another signer a cosigner error = %v", err)
+	}
+	if err := add("control", ClientEndpointRoleCosigner, "ssh://f:1127"); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("control", ClientEndpointRoleOtherSigner, "ssh://f:1127"); err == nil || !strings.Contains(err.Error(), "it cannot become other-signer") {
+		t.Fatalf("making a cosigner another signer error = %v", err)
+	}
 	if registry, err = LoadClientEndpointRegistry(dir); err != nil {
 		t.Fatal(err)
 	}

@@ -370,7 +370,7 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            file there, but a resolved manifest. WORKSPACE and DIR may not
            be inside one another.
   chat     talk with a model about the nodes, in a chat window, through the
-           first model provider plugin CLIENT's plugins.yaml enables. The
+           first model provider plugin DIR's plugins.yaml enables. The
            model has the tools --mcp serves, over WORKSPACE, and no
            plugin's commands: it acts as this agent and never signs. You
            agree first to what leaves this machine: everything the model
@@ -450,11 +450,12 @@ func runEnroll(ctx context.Context, dir, name, label string, stdin io.Reader, st
 		return fail(stderr, err)
 	}
 	result, err := agent.Enroll(ctx, apdeployapp.EnrollRequest{Node: name, Label: label}, hostKeyPrompt(stdin, stderr))
-	if err != nil {
-		return fail(stderr, err)
-	}
+	// A host key pinned stays pinned when the request then fails.
 	if result.PinnedHostKey != "" {
 		writef(stdout, "Pinned its host key %s\n", result.PinnedHostKey)
+	}
+	if err != nil {
+		return fail(stderr, err)
 	}
 	if !result.Pending {
 		writef(stdout, "enrolled %s\n", result.Fingerprint)
@@ -531,11 +532,10 @@ func statusProblem(node apdeployapp.NodeStatus) string {
 	return termsafe.Line(node.Detail)
 }
 
-// fail reports err and returns its exit code: a node name or URL the
-// caller gave that is refused, a change ID that is none, a deployment file
-// that is invalid, a path outside its workspace, and a policy command's
-// arguments that are refused are usage errors. A
-// deployment's problems are listed one a line.
+// fail reports err and returns its exit code: a change ID that is none, a
+// deployment file that is invalid, a path outside its workspace, and a policy
+// command's arguments that are refused are usage errors. A deployment's
+// problems are listed one a line.
 func fail(stderr io.Writer, err error) int {
 	var invalid *deployment.Error
 	if errors.As(err, &invalid) {

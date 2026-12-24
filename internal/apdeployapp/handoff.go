@@ -243,10 +243,6 @@ func (p *planner) humanSteps(handoffs []NodeHandoff) []HumanStep {
 		last.Code = StepTestSpend
 	}
 	steps = append(append(steps, rekeys...), last)
-	urls := map[string]string{}
-	for name, node := range p.nodes {
-		urls[name] = node.URL
-	}
-	describeSteps(steps, p.ops, handoffs, urls)
+	describeSteps(steps, p.ops, handoffs, p.nodes)
 	return steps
 }

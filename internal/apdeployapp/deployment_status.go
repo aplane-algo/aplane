@@ -130,9 +130,9 @@ func (a *Agent) deploymentStatus(ctx context.Context, ws *workspace, name, resol
 	}
 	status := p.status()
 	for i := range status.Handoff {
-		if status.Handoff[i].HostKeys, err = pinnedFingerprints(targets[i].node); err != nil {
-			return DeploymentStatus{}, err
-		}
+		// A node whose pins cannot be read was not connected to either, and
+		// the status says why.
+		status.Handoff[i].HostKeys, _ = pinnedFingerprints(targets[i].node)
 	}
 	if resolved == "" {
 		return status, nil

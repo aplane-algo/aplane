@@ -55,11 +55,11 @@ Human steps, in this order
     vault's operator exports its endpoint, at the URL apdeploy uses: give the client's own if it reaches the node otherwise.
         apadmin endpoint export --url ssh://vault:PORT --out vault.endpoint.json
     In apshell, with that file:
-        endpoints import --alias vault --role signer vault.endpoint.json
-        enroll
+        endpoints import --alias vault --role other-signer vault.endpoint.json
+        enroll --endpoint vault
     vault's operator approves the client in apadmin.
     Then, in that apshell:
-        connect
+        connect vault
         endpoints add ssh://control:PORT --alias control
     Each cosigner's operator approves the client the same way; then run its endpoints add again.
  4  Test        Fund each account with a small amount, and spend from it, before anything larger.

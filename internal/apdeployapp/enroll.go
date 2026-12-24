@@ -71,7 +71,7 @@ func (a *Agent) Enroll(ctx context.Context, req EnrollRequest, approve sshtunnel
 	defer cancel()
 	answer, err := a.tunnel(node).RequestEnrollment(ctx, auth.RoleAgent, label)
 	if err != nil {
-		return EnrollResult{}, fmt.Errorf("enroll at %s: %w", node.Name, a.connectError(node, err))
+		return result, fmt.Errorf("enroll at %s: %w", node.Name, a.connectError(node, err))
 	}
 	result.Fingerprint, result.Pending = answer.Fingerprint, answer.Pending
 	return result, nil

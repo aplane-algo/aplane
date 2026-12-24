@@ -2416,8 +2416,10 @@ credential: apdeploy's key is its own.
   `endpoints.yaml` (`config.LoadClientEndpointRegistry`; see
   [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#endpoint-registry)), whatever their
   role: a node's name is its alias, and the node says its own role. apdeploy
-  reads the file and never writes it: a person adds and removes an endpoint in
-  apshell. A signer other than the client's default has the role
+  reads the file and never writes it: a person adds a node in apshell. (An
+  assistant over apshell's own MCP can still create and delete cosigner
+  endpoints and delete an `other-signer`; a node at a new address stays refused
+  until a person runs `enroll`.) A signer other than the client's default has the role
   `other-signer`. An endpoint's `known_hosts_path` applies to apdeploy; its
   `identity_file` is apshell's key and does not. No node state is cached: a
   command reads the node.
@@ -2911,7 +2913,8 @@ access token, no balance, and not whether an account can spend.
   and at most 12 cosigners; its text gives the operator's `apadmin endpoint
   export`, then `endpoints import` and `enroll` in apshell, then `connect` and
   an `endpoints add` for each cosigner, at the URL apdeploy reaches each node
-  at, the alias its name in the file; past 12 cosigners, the `endpoints add`
+  at, under its endpoint's alias and role, so they also serve the apshell that
+  shares those endpoints; past 12 cosigners, the `endpoints add`
   lines come in groups of 12, one apshell each, every one enrolled with the
   signer); then `fund` for every account still to be rekeyed,
   before `rekey` for any; then `check`, or `test_spend` once converged. Each

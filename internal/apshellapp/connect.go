@@ -33,6 +33,8 @@ func isAuthenticationFailure(err error) bool {
 
 // ConnectRequest establishes an SSH tunnel to the signer.
 type ConnectRequest struct {
+	// Alias is the endpoint's.
+	Alias           string
 	Host            string
 	SSHPort         int
 	IdentityFile    string
@@ -58,7 +60,7 @@ func (a *App) Connect(ctx context.Context, req ConnectRequest) (*ConnectResult, 
 	)
 	if err != nil {
 		if isAuthenticationFailure(err) {
-			return nil, fmt.Errorf("authentication failed: this client's SSH key (%s) is not enrolled at the signer, or was revoked.\nRun 'enroll' and have the operator approve it", req.IdentityFile)
+			return nil, fmt.Errorf("authentication failed: this client's SSH key (%s) is not enrolled at the signer, or was revoked.\nRun '%s' and have the operator approve it", req.IdentityFile, a.forEndpoint("enroll", " --endpoint ", req.Alias))
 		}
 		return nil, err
 	}
@@ -89,11 +91,11 @@ func (a *App) Connect(ctx context.Context, req ConnectRequest) (*ConnectResult, 
 // ConnectConfigured establishes an SSH tunnel using the configured default endpoint.
 func (a *App) ConnectConfigured(ctx context.Context, hostKeyApproval sshtunnel.HostKeyApprovalHandler, onDisconnect func()) (*ConnectResult, error) {
 	registry := a.Config.ClientEndpointsOrDefault()
-	_, endpoint, ok := registry.SignerEndpoint()
+	alias, endpoint, ok := registry.SignerEndpoint()
 	if !ok {
 		return nil, fmt.Errorf("no default signer endpoint in endpoints.yaml")
 	}
-	return a.connectEndpoint(ctx, endpoint, hostKeyApproval, onDisconnect)
+	return a.connectEndpoint(ctx, alias, endpoint, hostKeyApproval, onDisconnect)
 }
 
 // ConnectEndpointAlias establishes an SSH tunnel to a configured endpoint alias.
@@ -102,7 +104,7 @@ func (a *App) ConnectEndpointAlias(ctx context.Context, alias string, hostKeyApp
 	if err != nil {
 		return nil, err
 	}
-	return a.connectEndpoint(ctx, endpoint, hostKeyApproval, onDisconnect)
+	return a.connectEndpoint(ctx, alias, endpoint, hostKeyApproval, onDisconnect)
 }
 
 // SetIdentityCreatedHandler sets what happens when connecting generates a new SSH
@@ -117,6 +119,15 @@ func (a *App) SetProgressOutput(w io.Writer) {
 	a.eng.Connection.SetProgressOutput(w)
 }
 
+// forEndpoint is the command that acts on endpoint alias: verb alone acts on
+// the default signer endpoint, and any other is named.
+func (a *App) forEndpoint(verb, option, alias string) string {
+	if signerAlias, _, _ := a.Config.ClientEndpointsOrDefault().SignerEndpoint(); alias == signerAlias {
+		return verb
+	}
+	return verb + option + alias
+}
+
 func (a *App) configuredEndpoint(alias string) (config.ClientEndpointConfig, error) {
 	endpoint, ok := a.Config.ClientEndpointsOrDefault().Endpoint(alias)
 	if !ok {
@@ -125,12 +136,13 @@ func (a *App) configuredEndpoint(alias string) (config.ClientEndpointConfig, err
 	return endpoint, nil
 }
 
-func (a *App) connectEndpoint(ctx context.Context, endpoint config.ClientEndpointConfig, hostKeyApproval sshtunnel.HostKeyApprovalHandler, onDisconnect func()) (*ConnectResult, error) {
+func (a *App) connectEndpoint(ctx context.Context, alias string, endpoint config.ClientEndpointConfig, hostKeyApproval sshtunnel.HostKeyApprovalHandler, onDisconnect func()) (*ConnectResult, error) {
 	endpointSSH, err := config.ResolveClientEndpointSSH(endpoint)
 	if err != nil {
 		return nil, err
 	}
 	return a.Connect(ctx, ConnectRequest{
+		Alias:           alias,
 		Host:            endpointSSH.Host,
 		SSHPort:         endpointSSH.Port,
 		IdentityFile:    endpointSSH.IdentityFile,
@@ -206,7 +218,10 @@ func (a *App) RequestEnrollmentEndpointAlias(ctx context.Context, alias, label s
 		requestResult.Summary = Summary{Message: fmt.Sprintf("Enrollment request for client key %s is waiting for the operator at endpoint %s", result.Fingerprint, result.Alias)}
 		requestResult.RenderLines = []string{
 			fmt.Sprintf("✓ %s", requestResult.Summary.Message),
-			"The operator approves it in apadmin (Enrolled Clients). Run 'connect' once it is approved.",
+			"The operator approves it in apadmin (Enrolled Clients).",
+		}
+		if endpoint.Role != config.ClientEndpointRoleCosigner {
+			requestResult.RenderLines[1] += fmt.Sprintf(" Run '%s' once it is approved.", a.forEndpoint("connect", " ", alias))
 		}
 		return requestResult, nil
 	}

@@ -426,7 +426,7 @@ gofmt -s -w .         # Format code
 See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md` for where each compatibility contract lives.
 
 ### Environment Variables
-- `APCLIENT_DATA`: Data directory for apshell (config, plugins) and apdeploy (its SSH key, pinned node host keys and nodes, in `apdeploy/`)
+- `APCLIENT_DATA`: Data directory for apshell (config, plugins) and apdeploy, which share its endpoints and pinned host keys; apdeploy's own SSH key is in `apdeploy/`
 - `APSIGNER_DATA`: Data directory for apsigner (config, keys, IPC socket)
 - `TEST_PASSPHRASE`: Passphrase for testing (auto-unlocks apsigner)
 - `TEST_FUNDING_MNEMONIC`: Funding account for integration tests

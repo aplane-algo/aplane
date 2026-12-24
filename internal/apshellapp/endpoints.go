@@ -251,7 +251,9 @@ func (a *App) discoverEndpointCosigners(ctx context.Context) (*EndpointDiscoverC
 		keys, err := a.eng.DiscoverCosignerComponentKeys(ctx, endpoint)
 		if err != nil {
 			if !errors.Is(err, engine.ErrCosignerDiscoveryUnavailable) &&
-				!errors.Is(err, engine.ErrCosignerDiscoveryLocked) {
+				!errors.Is(err, engine.ErrCosignerDiscoveryLocked) &&
+				// Not enrolled there: the endpoint may be apdeploy's alone.
+				!errors.Is(err, engine.ErrCosignerDiscoveryAuth) {
 				return nil, fmt.Errorf("endpoint %q discovery failed: %w", alias, err)
 			}
 			discoveries = append(discoveries, EndpointCosignerDiscovery{
