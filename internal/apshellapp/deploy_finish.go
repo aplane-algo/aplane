@@ -153,8 +153,11 @@ func deployRekeys(status deployapp.Status) []DeployRekey {
 			continue
 		}
 		rekey := DeployRekey{Op: op, State: DeployRekeyLeft, Detail: op.Detail}
-		if op.Status == deployapp.StatusMatched {
+		switch {
+		case op.Status == deployapp.StatusMatched:
 			rekey.State = DeployRekeyDone
+		case op.Code == deployapp.CodeRekeyPending:
+			rekey.Detail = fmt.Sprintf("it answers to %s, and finish makes only the rekeys that an account's own key signs on %s", op.Authorizer.Address, op.Node)
 		}
 		i := slices.IndexFunc(status.HumanSteps, func(step deployapp.HumanStep) bool {
 			return step.Code == deployapp.StepRekey && step.Finish && step.Op == op.ID

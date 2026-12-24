@@ -109,11 +109,12 @@ type HumanStep struct {
 	Target        string
 	TargetAddress string
 	// Commands are typed into apshell, connecting to Node first; there are none
-	// when deploy finish makes the rekey or no node is known to sign. Those for an account that is rekeyed
-	// already have apshell read its authorizer first. Refresh are typed into
-	// any other apshell that spends from the account: it keeps the authorizer
-	// it last read. They hold network names and addresses alone, each checked
-	// to be one, so nothing a node or a file says can add to them.
+	// when deploy finish makes the rekey or no node is known to sign. Those for
+	// an account that is rekeyed already have apshell read its authorizer
+	// first. Refresh are typed into any other apshell that spends from the
+	// account: it keeps the authorizer it last read. They hold network names
+	// and addresses alone, each checked to be one, so nothing a node or a file
+	// says can add to them.
 	Commands []string
 	Refresh  []string
 	// Effect is what a rekey leads to, in words, a line each: how the signer

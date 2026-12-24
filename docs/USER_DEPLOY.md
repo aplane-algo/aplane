@@ -404,8 +404,11 @@ control allows a to be rekeyed to cold
 ```
 
 Apply again, and only the cosigner's policy changes. Its operator sees exactly
-what opens. Once `a` has gone to `cold`, `status` shows it as `recovered`. To
-close the exit, remove the line and apply.
+what opens. To close the exit, remove the line and apply.
+
+Once `a` has gone to `cold`, `status` shows it as `recovered`. Keep the line for
+as long as `a` stays there: without it, `status` takes `a` for an account that
+someone else rekeyed.
 
 ## 4. The language
 
