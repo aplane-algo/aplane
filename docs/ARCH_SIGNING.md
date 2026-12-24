@@ -1490,10 +1490,10 @@ not an oversight; a client able to plan a rekey can find the list's members.
 
 This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and external SDK clients in the `aplane-algo/aplanesdk` repo (Go, TypeScript, Python). It documents the request/response wire format, status codes, fixed runtime binding, the `/sign/cancel` lifecycle, the error model, and the SDK contracts.
 The SDKs are for spender clients: they cover transaction signing and account
-inventory, not the agent-only routes (`/cosigners`, `/policy/...`,
+inventory, not the deployment routes (`/cosigners`, `/policy/...`,
 `/assets/lookup`, `/accounts/authorizers`, `/changes`, `/admin/generate/compare`). Their one consumer is apdeploy, which ships from this
 repository and calls them through `internal/signerclient` with the DTOs of
-`pkg/signerapi`; their fixtures are in `test/contracts/agentapi/`.
+`pkg/signerapi`; their fixtures are in `test/contracts/deployapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
 callers import directly.
 
@@ -1505,11 +1505,7 @@ receive `404` and must be upgraded with apsigner.
 
 The product-facing HTTP API is a single-signer API. A request is authenticated
 by the SSH connection it arrived on: the enrolled key that authenticated
-that connection becomes the request's `client:<fingerprint>` principal (or
-`agent:<fingerprint>` for an agent's key, which reaches only `/status`,
-`/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
-`/admin/generate/prepare`, `/admin/generate/compare`, the policy reads under `/policy/`,
-`/assets/lookup`, `/accounts/authorizers` and its changes under `/changes`), and
+that connection becomes the request's `client:<fingerprint>` principal, and
 every authenticated handler uses the process-owned product runtime. HTTP requests and authorization
 resources carry no runtime or store selector. Status and audit fields identify
 request state and principals without a runtime ID.
@@ -1522,16 +1518,16 @@ request state and principals without a runtime ID.
 | `GET` | `/status` | yes | no |
 | `GET` | `/keys` | yes | yes |
 | `GET` | `/keytypes` | yes | no (while locked, the built-in key types only; see below) |
-| `GET` | `/cosigners` | yes (agents only) | yes |
-| `GET` | `/policy/context` | yes (agents only) | yes |
-| `GET` | `/policy/default` | yes (agents only) | yes |
-| `GET` | `/policy/keys/{selector}` | yes (agents only) | yes |
-| `POST` | `/assets/lookup` | yes (agents only) | yes |
-| `POST` | `/accounts/authorizers` | yes (agents only) | yes |
-| `POST` | `/changes` | yes (agents only) | yes |
-| `GET` | `/changes` | yes (agents only) | yes |
-| `GET` | `/changes/{id}` | yes (agents only) | yes |
-| `DELETE` | `/changes/{id}` | yes (agents only) | yes |
+| `GET` | `/cosigners` | yes (may deploy) | yes |
+| `GET` | `/policy/context` | yes (may deploy) | yes |
+| `GET` | `/policy/default` | yes (may deploy) | yes |
+| `GET` | `/policy/keys/{selector}` | yes (may deploy) | yes |
+| `POST` | `/assets/lookup` | yes (may deploy) | yes |
+| `POST` | `/accounts/authorizers` | yes (may deploy) | yes |
+| `POST` | `/changes` | yes (may deploy) | yes |
+| `GET` | `/changes` | yes (may deploy) | yes |
+| `GET` | `/changes/{id}` | yes (may deploy) | yes |
+| `DELETE` | `/changes/{id}` | yes (may deploy) | yes |
 | `POST` | `/sign` | yes | yes |
 | `POST` | `/sign/component` | yes | yes |
 | `POST` | `/sign/assemble` | yes | yes |
@@ -1541,7 +1537,7 @@ request state and principals without a runtime ID.
 | `POST` | `/plan` | yes | yes |
 | `POST` | `/admin/generate` | yes | yes |
 | `POST` | `/admin/generate/prepare` | yes | yes |
-| `POST` | `/admin/generate/compare` | yes (agents only) | yes |
+| `POST` | `/admin/generate/compare` | yes (may deploy) | yes |
 | `DELETE` | `/admin/keys` | yes | yes |
 
 Method enforcement: every endpoint answers only the methods the table above
@@ -1593,16 +1589,16 @@ The stable wire-contract `code` values that clients branch on are defined in
 | `label_in_use` | a generation, or its preparation, whose label another aplane key on the node holds; a generation whose reply was lost may hold it, so read `/keys` before choosing another label | `409` |
 | `key_delete_refused` | a client's deletion of a key not generated over the same SSH connection, or with a policy or source tokens of its own since, or of a generic LogicSig whose file has been written again since; the message says which, and an operator can delete the key | `403` |
 | `deleted_archive_full` | a client's deletion the signer's deleted archive has no room for, beside the part kept for the operator; nothing was deleted, and it can succeed once an operator prunes the archive | `409` |
+| `deploy_not_allowed` | a deployment route asked by a client whose key the operator has not let deploy; the message names the key's fingerprint, and the operator allows it in apadmin | `403` |
 | `policy_snapshot_changed` | a policy read pinned to a `snapshot` the node's policy has moved on from; read `/policy/context` again | `409` |
 | `policy_invalid` | a proposed change whose documents the node's admission refuses; the message names up to 8 problems | `422` |
 | `no_change` | a proposed change that leaves the node's policy as it is, or a proposed reference the node already holds, under its name or another | `409` |
-| `change_conflict` | a request ID used before for a different change, or a key, an asset or a reference name a pending change of the same agent already names | `409` |
+| `change_conflict` | a request ID used before for a different change, or a key, an asset or a reference name a pending change of the same client already names | `409` |
 | `reference_in_use` | a proposed cosigner reference whose name the node already uses, for another reference or an entry that is not a valid one | `409` |
-| `agent_changes_changed` | an asset change during whose filing the node's `agent_changes` mode changed, either way; nothing was filed: read `/status` and submit again | `409` |
 | `change_not_pending` | a withdrawal of a change that is no longer pending | `409` |
-| `change_queue_full` | the agent has 16 changes or 8 MiB of documents open, or the node 64 or 32 MiB; withdraw one or wait for review | `429` |
+| `change_queue_full` | the client has 16 changes or 8 MiB of documents open, or the node 64 or 32 MiB; withdraw one or wait for review | `429` |
 | `asset_in_set` | an asset lookup or asset change for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
-| `rate_limited` | the caller is past a budget: 20 chain reads (an asset lookup is one, an authorizer read one for each account), or 30 change filings and withdrawals, a minute, an asset change counting against both, or under `agent_changes: direct` 60 policies or asset changes filed an hour, each of which copies the node's store (a window held in memory, which a restart resets); try again when the window is over | `429` |
+| `rate_limited` | the caller is past a budget: 20 chain reads (an asset lookup is one, an authorizer read one for each account), or 30 change filings and withdrawals, a minute, an asset change counting against both (a window held in memory, which a restart resets); try again when the window is over | `429` |
 | `rotating_window_not_current` | the rotating spend's validity window is not acceptable at the round the signer read (`first_valid` more than 2 rounds ahead, or fewer than 10 rounds before `last_valid`); this attempt released no signature, rebuild the validity rounds and prepare again | `409` |
 
 An empty `code` means the failure had no specific classification. New codes
@@ -1610,14 +1606,15 @@ may be added; existing values must not change meaning.
 
 Each code belongs to one of two sets, each pinned by its own `error_codes.json`
 and `error_code_classifications.json`. The shared set, the codes any route may
-answer, is in `test/contracts/signerapi/` and the SDKs mirror it. The agent
-set, the codes only the agent-only routes answer (`policy_snapshot_changed`,
+answer, is in `test/contracts/signerapi/` and the SDKs mirror it. The
+deployment set, the codes only the deployment routes answer
+(`deploy_not_allowed`, `policy_snapshot_changed`,
 `asset_in_set`, `rate_limited`, `policy_invalid`, `no_change`,
-`change_conflict`, `change_queue_full`, `change_not_pending`,
-`reference_in_use` and `agent_changes_changed` today), is in
-`test/contracts/agentapi/` and is not part of the SDKs: a client is refused `403 forbidden` at those routes
-before any of them can arise. A new code that only agent routes answer joins
-the agent set. The contract tests require every constant in
+`change_conflict`, `change_queue_full`, `change_not_pending` and
+`reference_in_use` today), is in
+`test/contracts/deployapi/` and is not part of the SDKs, which cover none of
+those routes. A new code that only deployment routes answer joins
+the deployment set. The contract tests require every constant in
 `pkg/signerapi/error_codes.go` to be in exactly one set, with its
 classification.
 
@@ -1639,7 +1636,7 @@ Timeout behavior:
   keep every slot busy with keep-alive requests.
 - the repo-owned `internal/signerclient` uses per-request default deadlines:
   `/health` 3 seconds, `/status` 5 seconds, inventory requests 30 seconds
-  (the agent reads `/cosigners`, `/policy/...`, `/assets/lookup`,
+  (the deployment reads `/cosigners`, `/policy/...`, `/assets/lookup`,
   `/accounts/authorizers`, `GET /changes` and `GET /changes/{id}` among
   them), mutations 60 seconds
   (`/admin/generate`, and `/admin/generate/prepare` and
@@ -1669,7 +1666,7 @@ Timeout behavior:
 Fixed runtime binding:
 
 - HTTP auth resolves the enrolled key of the request's SSH connection to a
-  `client:<fingerprint>` or `agent:<fingerprint>` principal; requests carry no
+  `client:<fingerprint>` principal, and to whether it may deploy; requests carry no
   credential, and the
   loopback listener answers only `/health`.
 - authenticated handlers use the process-owned product runtime; requests carry
@@ -2346,7 +2343,7 @@ look up. The worker logs one info line per lookup.
 An operator can grant a search with their own budget, through the
 `rotating_recover` admin message over IPC ([ARCH_ADMIN.md](ARCH_ADMIN.md);
 action `keys.recover`, resource `key`), which `apadmin rotate recover` sends.
-No HTTP route starts or cancels one, and neither clients nor agents hold the
+No HTTP route starts or cancels one, and no client holds the
 action. The request is `account`, `action` (`start` or `cancel`), and for a
 start the optional `stage` hint, `window` (probe radius, default 64, at most
 4,096), `max_stages` (default 4,096) and `timeout_seconds` (default 300). A
@@ -2558,13 +2555,7 @@ stored provenance was available. These fields do not change `/sign` behavior.
 `/status` response:
 
 - `node_role`: optional signer node role (`signer` or `cosigner`); omitted when unset
-- `role`: the caller's role, the role its SSH key is enrolled in (`client` or
-  `agent`)
-- `agent_changes`: the node's `agent_changes` setting (`review` or
-  `direct`), how a change an enrolled agent files takes effect: held for the
-  operator's review, or applied at once by its filing. It is a setting, not
-  policy, so it is reported while the signer is locked too. A filing reads
-  the mode again under the store mutation lock and acts on that read
+- `role`: the caller's role, the role its SSH key is enrolled in (`client`)
 - `build_version`: apsigner build string for skew diagnosis
 - `state`: runtime state (`locked`, `unlocked`, `recovery`, or `unknown`)
 - `signer_locked`: false exactly when the signer can sign
@@ -2676,20 +2667,8 @@ stored metadata resolve the provider and any composed template's base primitive.
   key holds it). The key records the label and the caller's principal
   (`generated_by`), which `/keys` reports
 - no `name` field
-- an agent's request follows the agent rules (`400` `bad_request` otherwise):
-  - it gives a `label`
-  - it names a cosigner only by the Witness Key ID of an imported reference,
-    in the `cosigner` parameter. A `cosigner_public_key`, or a reference
-    name, is refused. A `cosigner_key_type` that contradicts the reference
-    is refused, as it is for any caller
-  - the signer resolves the ID against its references under the store's
-    mutation lock, which reference changes also take, and refuses the
-    request unless the account resolution chose embeds that reference's key
-    and type, and no other cosigner
-  - a `cosigner` on a key type that takes none is refused, not ignored
-  - when no valid reference has the ID and some reference files are not
-    valid, an agent is told so, not which files or why: `/cosigners` leaves
-    them out
+- a cosigner is named by one of `cosigner_public_key` and `cosigner`; the
+  latter takes an imported reference's Witness Key ID or name
 - a parameter the key type does not take is `400` `bad_request` naming it,
   for any caller, never dropped: a native or witness key type takes none, a
   rotating one only `network`, and a LogicSig key type those it declares
@@ -2722,8 +2701,8 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 `/admin/generate/prepare`:
 
-- request is `/admin/generate`'s, judged under the same rules for the caller's
-  role, the agent rules and the label check included. The parameters are
+- request is `/admin/generate`'s, judged under the same rules, the label
+  check included. The parameters are
   checked by the check generation runs, a generic LogicSig's provider or
   every other key type's generator, so a parameter the key type does not
   take is refused here as there, and a key type no LogicSig provider
@@ -2736,22 +2715,19 @@ stored metadata resolve the provider and any composed template's base primitive.
   Witness Key ID, and fields set only from the final program are absent), and
   optional `warnings`. No address: it depends on a spending key that does not
   exist yet
-- open to clients and agents (`keys.generate`)
+- open to every client (`keys.generate`)
 
 `/admin/generate/compare`:
 
-- `POST`; agents only (`keys.compare`, which the product admin's allowlist
-  also holds), `403` for a client; a locked signer answers `403 locked`
-- request is `/admin/generate`'s with `address`, a key the caller generated.
-  It tells apdeploy whether a key it already holds under a deployment's label
+- `POST`; clients that may deploy (`keys.compare`, which the product admin's
+  allowlist also holds), `403 deploy_not_allowed` for any other; a locked signer answers `403 locked`
+- request is `/admin/generate`'s with `address`, a key the node holds.
+  It tells apdeploy whether the key already held under a deployment's label
   is the one the deployment would create. `address` names the key as the
   node names its keys, in canonical form: an Algorand address on a signer, a
-  Witness Key ID on a cosigner, where an agent compares the witness keys it
-  generated; any other value, none included, is `400 bad_request`
-- an agent compares only the keys whose `generated_by` is its own principal,
-  as it reads only their policies; a caller of any other role compares any
-  key. A key the node does not hold is `404 not_found`, and a client's,
-  another agent's, or one that records no generator is `403 forbidden`
+  Witness Key ID on a cosigner; any other value, none included, is `400 bad_request`
+- a key the node does not hold is `404 not_found`. Any held key may be
+  compared, whoever generated it
 - the key is read from the store, under the store's mutation lock, which
   every key write takes, never from the key index the signer serves, which
   a reload that failed after a key change leaves behind the store: a key
@@ -2760,8 +2736,8 @@ stored metadata resolve the provider and any composed template's base primitive.
   and key type included. An entry in the keys directory that does not read,
   a damaged key file or one that is no aplane key, leaves the store
   defective (the next reload enters recovery) and what it records unknown,
-  so the comparison refuses with `500 internal` whichever key it names, as
-  an agent's enrollment approval does; a retry does not help until the
+  so the comparison refuses with `500 internal` whichever key it names; a
+  retry does not help until the
   operator repairs the store
 - the request is prepared as `/admin/generate/prepare` prepares it, with
   every check generation makes before it builds the key, so a request
@@ -2816,11 +2792,11 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 `/cosigners`:
 
-- `GET`; agents only (`cosigners.view`), `403` for a client
+- `GET`; clients that may deploy (`cosigners.view`), `403
+  deploy_not_allowed` for any other
 - response has `cosigners`: every valid cosigner reference on the node,
-  whether the operator imported it or an agent's reference change did
-  (approved, or applied by its filing under `agent_changes: direct`), and
-  whether or not an account uses it, each with `name`,
+  whether the operator imported it or approved a client's reference change,
+  and whether or not an account uses it, each with `name`,
   `component_key_type` and `component_key_id` (its Witness Key ID, as
   `host.cosigner.component_key_id` carries it for an account that embeds
   the key). A reference file that is not valid is left out
@@ -2828,11 +2804,12 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 `/policy/context`, `/policy/default`, `/policy/keys/{selector}`:
 
-- `GET`; agents only (`policy.view`), `403` for a client; a locked signer
-  answers `403 locked`. They let an agent see what a policy change it
+- `GET`; clients that may deploy (`policy.view`), `403 deploy_not_allowed`
+  for any other; a locked signer
+  answers `403 locked`. They let a client see what a policy change it
   proposes would be judged against. They give no source token or token
   binding, no file path, and no warning about another key; the default and
-  a key's document are given whole, so on a cosigner an agent sees each
+  a key's document are given whole, so on a cosigner a client sees each
   external source's `base_url`, check paths and token header, but never a
   token. Error messages are fixed text, without store detail
 - `/policy/context` has `node_role`, `rules_version`, `networks[]` (each
@@ -2854,33 +2831,30 @@ stored metadata resolve the provider and any composed template's base primitive.
   can name the same base
 - `/policy/keys/{selector}` names a key the node holds (an address on a
   signer, a Witness Key ID on a cosigner), otherwise `404 not_found`
-  (`default` included: the default has its own route). An agent reads only
-  the keys whose `generated_by` is its own principal; any other, a client's
-  or another agent's, is `403 forbidden`. `/keys` already names each key's
-  generator, so the refusal reveals nothing
+  (`default` included: the default has its own route). Any held key's
+  policy may be read, whoever generated it
 
 `/changes`, `/changes/{id}`:
 
-- agents only (`changes.propose`), `403` for a client; a locked signer
-  answers `403 locked`. An agent proposes a policy change, an asset to
+- clients that may deploy (`changes.propose`), `403 deploy_not_allowed` for
+  any other; a locked signer
+  answers `403 locked`. A client proposes a policy change, an asset to
   add to the ASA set, or a cosigner reference to import, and reads and
-  withdraws its own. It never sees another agent's change: one names as `404
-  not_found`. Under `agent_changes: review` a proposal is applied only when
+  withdraws its own. It never sees another client's change: one names as `404
+  not_found`. A proposal is applied only when
   the operator approves it (see `approve_change` in
-  [ARCH_ADMIN.md](ARCH_ADMIN.md)); under `direct` the filing applies it at
-  once (below)
+  [ARCH_ADMIN.md](ARCH_ADMIN.md)), and in no other way
 - `POST /changes` files a change. The request has `request_id` (optional,
   at most 128 of `A-Z a-z 0-9 . _ : -`), `kind` (`policies`, `asset` or
   `reference`), and exactly the content its kind names (`400 bad_request` otherwise). For
   kind `policies`, `policies`: `base_policy_set_sha256` and
-  `base_snapshot_sha256`, the base the agent read from `/policy/context`,
+  `base_snapshot_sha256`, the base the client read from `/policy/context`,
   and `documents[]`, 1 to 64, each with `selector` (`default`, or a key the
-  agent generated) and `document`, the whole new text. Filing admits the
+  node holds) and `document`, the whole new text. Filing admits the
   connection under the store mutation lock (not revoked, the key still
-  enrolled, the signer unlocked and not in recovery; `401 unauthorized` for
+  enrolled and still allowed to deploy, `403 deploy_not_allowed`, the signer unlocked and not in recovery; `401 unauthorized` for
   a revoked key) and judges the proposal there: every selector the default
-  or a key the agent generated (`403 forbidden`; `404 not_found` for a key
-  the node does not hold), the base the node's current one (`409
+  or a key the node holds (`404 not_found`), the base the node's current one (`409
   policy_snapshot_changed`), the documents valid as the node would admit
   them, the policy set they leave within its size limit included (`422
   policy_invalid`), and a change (`409 no_change`). Answers `201` with the
@@ -2888,15 +2862,14 @@ stored metadata resolve the provider and any composed template's base primitive.
   `200` with the change it filed and `replayed: true`, whatever the node's
   policy is by then, and with other content `409 change_conflict`. A filing
   written but not durable answers `503 unavailable`; a retry with the same
-  `request_id` returns the change once the queue is durable. An agent has
+  `request_id` returns the change once the queue is durable. A client has
   at most 16 changes and 8 MiB of documents open (`429 change_queue_full`),
   and the node 64 and 32 MiB. Filing first marks stale every pending change
-  whose base the node has moved from. Send a `request_id`: under `direct`
-  it is how a filing whose answer was lost, or that answered `503`, learns
-  what became of its change
+  whose base the node has moved from. Send a `request_id`: it is how a
+  filing whose answer was lost, or that answered `503`, finds its change
 - for kind `asset`, `asset`: `network` and `asset_id`, checked as
   `/assets/lookup` checks them; the node never takes an observation from
-  an agent, and a request carrying one is `400 bad_request`. Under the
+  a client, and a request carrying one is `400 bad_request`. Under the
   store mutation lock the filing admits the connection, resolves the
   network to its chain (`400 bad_request` for one the node does not know)
   and answers a repeated `request_id` from the change it filed, matched on
@@ -2906,11 +2879,8 @@ stored metadata resolve the provider and any composed template's base primitive.
   asset_in_set`, `404 not_found`, `503 unavailable`. Under the lock again
   it checks the network still names the chain (`409
   policy_snapshot_changed` otherwise) and the asset is still addable, and
-  files what it read. Each hold reads the node's `agent_changes` mode, and
-  a mode that changed between them, either way, refuses the filing with
-  `409 agent_changes_changed`, nothing filed: read `/status` and submit
-  again. An agent proposes an asset once at a time (`409
-  change_conflict`); other agents may propose it as well. Approving an
+  files what it read. A client proposes an asset once at a time (`409
+  change_conflict`); other clients may propose it as well. Approving an
   asset changes the ASA set, which the snapshot of every pending policy
   change digests, so each of those reads `stale` once it is applied
 - for kind `reference`, `reference`: `name`, 1 to 64 characters, and
@@ -2925,10 +2895,10 @@ stored metadata resolve the provider and any composed template's base primitive.
   connection, answers a repeated `request_id` by its content digest, and
   judges the proposal against the node's cosigner references: the same
   key already under the name, or the key under another name, is `409
-  no_change` (an agent names a cosigner by its Witness Key ID, which
+  no_change` (a client names a cosigner by its Witness Key ID, which
   `GET /cosigners` lists); anything else under the name, an entry that is
   not a valid reference included, is `409 reference_in_use`; references
-  that cannot be read are `503 unavailable`. An agent proposes a name once
+  that cannot be read are `503 unavailable`. A client proposes a name once
   at a time (`409 change_conflict`). An approval imports the reference and
   mints no generation; it makes no policy or asset change stale, nor they
   it. A reference change is stale once its name is used, or its Witness
@@ -2951,16 +2921,15 @@ stored metadata resolve the provider and any composed template's base primitive.
   included), and its content while it is open on `GET /changes/{id}` only:
   `policies`, the asset's `observed_at` and `observation` (the
   `/assets/lookup` shape, `total` a decimal string), what an approval
-  reads again and must find unchanged (a direct filing reads the asset
-  once, so its observation is that read), or the reference's
+  reads again and must find unchanged, or the reference's
   `public_key_hex`.
   States: `pending`, `applying`, `applied`, `failed`, `unknown` (the
-  store's lineage cannot tell whether an interrupted application's commit,
-  an approval's or a direct filing's, landed), `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its
-  agent's key was revoked). A change that ends drops its documents,
+  store's lineage cannot tell whether an interrupted approval's commit
+  landed), `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its
+  client's key was revoked, or may no longer deploy). A change that ends drops its documents,
   observation or public key; the node keeps its receipt 7 days, at most 128 of each
-  agent's and 1,024 in all, the oldest dropped first
-- `GET /changes` lists the agent's changes newest first, `limit` 1 to 100
+  client's and 1,024 in all, the oldest dropped first
+- `GET /changes` lists the client's changes newest first, `limit` 1 to 100
   (50 by default) and `cursor` the `next_cursor` a page gave; `GET
   /changes/{id}` reads one; `DELETE /changes/{id}` withdraws a pending one
   (`409 change_not_pending` once it is not) and answers its receipt; a
@@ -2969,62 +2938,14 @@ stored metadata resolve the provider and any composed template's base primitive.
 - each principal makes at most 30 filings and withdrawals a minute,
   counted as chain reads are; past that `POST` and `DELETE` answer `429
   rate_limited` without taking the store mutation lock. An asset filing,
-  which may read the network, also counts one chain read. Under
-  `direct` a policies or asset change, each of which mints a generation
-  that copies the node's store, also counts against at most 60 direct
-  changes an hour per agent. It is charged under the store mutation lock
-  once the filing is judged, and refunded when the queue then files
-  nothing (a conflict, or a publish that fails outright), so what is
-  counted is each direct change the queue filed, whatever became of it, a
-  failed one included. Past that the filing answers `429 rate_limited`,
-  saying each such change copies the store, nothing filed. The limit
-  bounds the store's growth, not what the agent may change; a reference
-  change mints no generation and is not counted. The count is held in the
-  daemon's memory, in a fixed window per agent that starts at its first
-  charge, so a restart resets it
-- under `agent_changes: direct` (`internal/signerapp/admin/changes_direct.go`)
-  `POST /changes` applies the change as an approval would, in the same
-  hold of the store mutation lock that admitted the agent and read the
-  mode, the agent recorded as the one who decided it. Judged as above, it
-  is checked as an approval checks it, but for an asset change, whose
-  filing's own read, seconds old, is the only one: no second read is made.
-  For a reference change the name must not be held by another reference
-  change (`503 unavailable`, from `reference_name_held`, retry shortly)
-  and the reference directory is synced before it is read (`503
-  unavailable` if it cannot be). The daemon needs its audit log: without
-  one, because it could not be opened at startup, the filing answers `503
-  unavailable` ("try again later"), but no retry succeeds until the
-  operator repairs the audit log and restarts the daemon. It is then
-  filed already `applying`, committed or imported, and its outcome
-  recorded. Every outcome the queue holds durably answers `201` with the
-  change, its state saying what became of it: `applied` with
-  `generation_id` (none for a reference), `failed` with `reason` (the node
-  refused it after filing it, before any commit, or the commit did not
-  land; a failed change is not returned to review), or `applying` while
-  its outcome is still being read (an uncertain commit or import, or an
-  outcome the queue could not record). `GET /changes/{id}` only reads the
-  change: one left `applying` because the queue could not record its
-  outcome is resolved, from the store's lineage or the name's file, by the
-  next hold that files a change, which resolves changes left applying
-  before it answers a retry, so by its agent's retry with the same
-  `request_id` or any agent's new filing, under either mode, or by the
-  operator's next approval or the next unlock; a reference change's also
-  by the operator's next cosigner reference import or removal, or a
-  restart. An uncertain commit is resolved by the store's reconcile. An
-  application whose reservation the queue may not hold durably, and
-  whose outcome it could not record either, answers `503 unavailable`; a
-  retry with the same `request_id` returns the change once the queue is
-  durable. A refusal before the change is filed answers as under `review`
-  and files nothing. Changes filed under `review` stay pending after a
-  switch to `direct`. A switch to `direct` is published only once it is
-  saved, so a filing never acts on a `direct` that a restart would not
-  keep
+  which may read the network, also counts one chain read.
 - the queue is `identities/default/pending_changes.json`, outside the
   generation tree and never in a backup (see [ARCH_STORE.md](ARCH_STORE.md))
 
 `/assets/lookup`:
 
-- `POST`; agents only (`policy.view`), `403` for a client; a locked signer
+- `POST`; clients that may deploy (`policy.view`), `403 deploy_not_allowed`
+  for any other; a locked signer
   answers `403 locked` and reads nothing
 - request has `network` and `asset_id`, both required (`400 bad_request`);
   a network the node has no genesis hash for is `400 bad_request`
@@ -3038,8 +2959,8 @@ stored metadata resolve the provider and any composed template's base primitive.
   read; one the algod answers it does not have is `404 not_found`; any other
   failed read, a network with no algod configured included, is `503
   unavailable` with a fixed message that names nothing of the node's algod.
-  The node keeps nothing: the observation is the agent's to show, and the
-  node never takes one back from an agent
+  The node keeps nothing: the observation is the client's to show, and the
+  node never takes one back from a client
 - each lookup counts one against the principal's 20 chain reads a minute,
   which `/accounts/authorizers` shares, counted from its first in the
   window; every lookup that passes the request checks counts, one the
@@ -3049,15 +2970,13 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 `/accounts/authorizers`:
 
-- `POST`; agents only (`policy.view`), `403` for a client; a locked signer
+- `POST`; clients that may deploy (`policy.view`), `403 deploy_not_allowed`
+  for any other; a locked signer
   answers `403 locked` and reads nothing. apdeploy asks it whether a
   deployment's declared rekeys happened
 - request has `network`, `key` and `accounts`. `key` names an aplane key
-  the agent generated, as the node names its keys, and admits the agent as
-  it does for a key's policy read: a key the node does not hold is `404
-  not_found`, a client's, another agent's or one that records no generator
-  `403 forbidden`. It does not scope the accounts: an agent with one key may
-  read any account's authorizer, which is public chain data. `accounts` are
+  the node holds, as the node names its keys (`404 not_found` otherwise). It
+  does not scope the accounts, whose authorizers are public chain data. `accounts` are
   1 to 16 distinct Algorand addresses, each in its canonical form. A missing
   `network` or `key`, any other `accounts`, or a network the node has no
   genesis hash for is `400 bad_request`
@@ -3236,7 +3155,7 @@ owned by the separate `aplane-algo/aplanesdk` repository.
 The SDKs are for spender clients. They cover transaction signing (`/plan`,
 `/sign`, the component, assembly and rotating requests, `/sign/cancel`) and
 account inventory (`/status`, `/keys`, `/keytypes`); they also still expose key
-generation and deletion. The agent-only routes (`/cosigners`, `/policy/context`,
+generation and deletion. The deployment routes (`/cosigners`, `/policy/context`,
 `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
 `/accounts/authorizers`, `/changes`, `/admin/generate/compare`) and the error
 codes only they answer are not part of the SDKs: their one consumer is
@@ -3415,7 +3334,7 @@ directories, and both round-trip through the public DTO structs in
 - `test/contracts/signerapi/` is the SDK contract: signing and account
   inventory, and the shared error codes. The external SDK repository mirrors
   it byte for byte.
-- `test/contracts/agentapi/` is the agent-only routes' contract, with the
+- `test/contracts/deployapi/` is the deployment routes' contract, with the
   error codes only they answer. It is tested in this repository only and never
   copied to the SDK repository.
 

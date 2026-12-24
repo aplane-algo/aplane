@@ -217,7 +217,7 @@ func TestDeploymentStatusExitCodes(t *testing.T) {
 		t.Fatalf("a locked node = %+v", got)
 	}
 	vault.SetLocked(false)
-	vault.AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
+	vault.AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
 	if got := runApdeploy(t, "", "-d", dir, "status", file); got.code != exitFailed || !strings.HasPrefix(got.stdout, "CONFLICT") || strings.Contains(got.stdout, "Run apply, for") {
 		t.Fatalf("a conflict = %+v", got)
 	}

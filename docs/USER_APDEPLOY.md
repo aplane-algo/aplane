@@ -19,7 +19,7 @@ Three kinds of people take part. One person may be all of them.
 | Who | Does |
 |---|---|
 | You, with `apdeploy` | Write the files, plan, apply, read the status |
-| A node's operator, with `apadmin` | Enrolls your agent key, reviews your changes, approves signings |
+| A node's operator, with `apadmin` | Enrolls your agent key and lets it deploy, reviews your changes, approves signings |
 | An account's holder, with `apshell` | Funds, rekeys and spends |
 
 Placeholders are in capitals, such as `TREASURY_ADDRESS` or `CHANGE_ID`.
@@ -92,10 +92,12 @@ apadmin clients list
 ```
 
 The operator compares the whole fingerprint with the one `init` printed, and
-approves it with the line `list` prints:
+approves it with the line `list` prints. An enrolled key may not deploy until
+the operator lets it, which `apadmin` asks to confirm:
 
 ```bash
 apadmin clients approve AGENT_FINGERPRINT --shown-label='LABEL'
+apadmin clients deploy on AGENT_FINGERPRINT
 ```
 
 ### Status
@@ -109,6 +111,9 @@ NODE              STATUS  NODE ROLE  STATE
 finance-cosigner  ok      cosigner   unlocked
 finance-signer    ok      signer     unlocked
 ```
+
+`ok` says the node holds your key, not that it may deploy there: a plan says
+`deploy_not_allowed` for a node whose operator has not let it.
 
 Each change you file waits until the node's operator approves it in `apadmin`.
 Keys you generate exist at once. A cosigner's policy is the only thing that
@@ -942,10 +947,11 @@ account, and never deletes a key. It never approves its own changes, and it is
 no admin: it reaches a node only over SSH with its agent key. People do the
 rest, as the status says.
 
-While a node enrolls the agent, it can propose changes there.
-When the work is over, each operator revokes it:
+While a node lets the agent's key deploy, it can propose changes there.
+When the work is over, each operator takes that away, or revokes the key:
 
 ```bash
+apadmin clients deploy off AGENT_FINGERPRINT
 apadmin clients revoke AGENT_FINGERPRINT
 ```
 

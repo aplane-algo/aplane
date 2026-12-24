@@ -529,45 +529,6 @@ preview` shows each key's label and marks one that another key holds, on this
 node or in the archive (`label: cold, also held by ADDRESS`); restore a
 selection without it, or first delete the key that holds the label.
 
-#### Keys a restore gives to agents
-
-An agent manages the keys whose `generated_by` names it. A key an agent
-generated keeps that provenance in a backup, so restoring it on a node where
-the agent is enrolled gives the agent the key, unless this node already
-holds the key recorded as the agent's. Restoring a key over your own copy of
-it is one way that happens. `restore preview` marks each such key
-(`given to agent SHA256:...`), and for the selection you name with
-`--address` (every key without it) prints the node's `agent_changes` mode
-and the digest that confirms them:
-
-```bash
-./apadmin restore preview aplane-backup.tar.gz --address ADDRESS
-./apadmin restore apply aplane-backup.tar.gz --address ADDRESS --delegation-digest HEX
-```
-
-A restore that gives keys to agents is refused without the digest of its own
-selection, and so is one whose agents or mode changed after the preview: an
-agent enrolled since, or `agent_changes` switched. Preview again and use the
-new digest. A restore that gives no key to an agent needs no digest.
-
-A restore that gives keys to agents is also refused (`agent_changes_unsaved`)
-while `agent_changes` is in effect but not saved, as after a switch to
-`review` whose save failed: a restart would put the keys under the saved
-mode, not the one you confirmed. `restore preview` warns that the signer
-refuses the restore until it is saved, and apadmin's Backups page marks the
-mode "not saved; save it in Settings first". Set `agent_changes` again in
-Settings to save it, then send the same digest again.
-
-In recovery apadmin does not open Settings. Restart the daemon instead: it
-starts under the saved mode, so preview again, check the mode it now shows,
-and restore with the new digest. Or restore without the agents' keys
-(`--address` with the others, or unselect them in apadmin), if the repair
-does not need them.
-
-apadmin's Backups page confirms the same way: the preview flags each such
-key `agent`, names the agent of the highlighted one, and counts the selected
-ones with the mode beside the Restore button.
-
 The core ownership rule is:
 
 > Backup restores credential authority. A key brings its own policy if it has
@@ -630,11 +591,11 @@ no audit record, so keep the terminal output. Start and unlock the daemon
 again; the selector's sources refuse with `token_not_set` until you set their
 tokens again.
 
-The agents' change queue (`identities/default/pending_changes.json`) is not
+The change queue (`identities/default/pending_changes.json`) is not
 part of the store's generations: a queue the daemon cannot read does not stop
-it starting, but every agent's change and every change review is refused
-with `change_queue_unavailable`, and no agent key can be enrolled, until it
-is gone. Stop the daemon and discard it:
+it starting, but every client's change and every change review is refused
+with `change_queue_unavailable`, and no key can be enrolled or let deploy,
+until it is gone. Stop the daemon and discard it:
 
 ```bash
 ./apstore changes discard
@@ -642,7 +603,7 @@ is gone. Stop the daemon and discard it:
 
 It deletes the queue without reading it and asks first (`--yes` answers for
 unattended runs). Every change waiting for review and every receipt is lost,
-and agents file their changes again; an approval whose commit landed stands,
+and clients file their changes again; an approval whose commit landed stands,
 since the generation it minted records the change's operation ID.
 
 A reload failure after restore publication enters recovery mode and blocks
@@ -665,17 +626,6 @@ restores credentials, key types, and the per-key policies the restore
 installed; the node default stays in effect. A restore
 performed from recovery mode is not rollback-eligible because its damaged
 parent must not be promoted back into service.
-
-A rollback that gives keys back to agents enrolled on the node, such as one
-undoing a restore that replaced an agent's key with your own copy, is
-confirmed like a restore that gives them (see
-[Keys a restore gives to agents](#keys-a-restore-gives-to-agents)). It has
-no preview, so the first attempt is refused: it names the keys, the agents
-and the `agent_changes` mode, and prints the digest that confirms them. Run
-`restore rollback --delegation-digest HEX` with it to proceed. apadmin's undo
-asks you to confirm the same keys. While `agent_changes` is not saved such a
-rollback is refused as a restore is, and its refusal says what to do: save
-the mode in Settings, or in recovery restart the daemon and roll back again.
 
 **Note:** `apadmin restore` operates on archives in the managed backup locker;
 it does not restore directly from extracted directories. The export passphrase
@@ -709,11 +659,8 @@ decryptable.
 Every policy apply or removal that changes the policy set (`apadmin policy
 apply|remove`, online or rescue) also commits a new generation, so each policy change leaves a retained
 prior generation until explicit generation pruning. So does an offline
-`apstore template repair`, an approved agent change to the policy or the
-ASA set, and, under `agent_changes: direct`, each such change an agent
-files, which applies at once: an agent may file at most 60 an hour, each
-a full copy of the store (the count is kept in the daemon's memory, so a
-restart resets it), so prune more often on a node that runs `direct`. Key mutations do not mint generations.
+`apstore template repair`, and an approved change to the policy or the
+ASA set. Key mutations do not mint generations.
 
 Inspect generations through the running daemon; stop the daemon only for
 destructive pruning:
@@ -945,7 +892,7 @@ From the key list:
 | `enter` | Show key details |
 | `↑/↓` (or `k/j`) | Navigate key list |
 | `/` | Filter key list |
-| `v` | Inspect what the node serves for an agent's keys or those listed (see [apadmin inspect](USER_COMMANDS.md#apadmin-inspect)) |
+| `v` | Inspect what the node serves for a client's keys or those listed (see [apadmin inspect](USER_COMMANDS.md#apadmin-inspect)) |
 | `q` | Quit |
 
 On the **Backups** page, press `n` to create a backup or select an archive
@@ -979,8 +926,8 @@ From the key details view:
 
 # Restore keys
 ./apadmin restore preview <backup-id|name> [--address ADDRESS ...]
-./apadmin restore apply <backup-id|name> [--address ADDRESS ...] [--replace-existing] [--delegation-digest HEX]
-./apadmin restore rollback [--delegation-digest HEX]
+./apadmin restore apply <backup-id|name> [--address ADDRESS ...] [--replace-existing]
+./apadmin restore rollback
 ./apadmin restore reconcile
 
 # Rescue rebuild when no product keystore exists

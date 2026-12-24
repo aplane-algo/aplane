@@ -154,20 +154,23 @@ Clients should:
 - `GET /status` - Return signer status, keyset revision, and approval timing metadata
 - `GET /keys` - List available signing keys
 - `GET /keytypes` - List available key types and creation parameters
-- `GET /cosigners` - List the imported cosigner references (agents only)
-- `GET /policy/context` - The node's policy context and digests (agents only)
-- `GET /policy/default` - The node default policy document (agents only)
-- `GET /policy/keys/{selector}` - The document governing a key the agent generated (agents only)
-- `POST /assets/lookup` - Observe an asset the node's ASA set could add, rate-bounded (agents only)
-- `POST /accounts/authorizers` - Read accounts' authorizers, naming a key the agent generated, rate-bounded (agents only)
-- `POST /changes` - File a policy change, an asset or a cosigner reference for the operator's review (agents only)
-- `GET /changes` - List the agent's own changes (agents only)
-- `GET /changes/{id}` - Read one of the agent's own changes (agents only)
-- `DELETE /changes/{id}` - Withdraw one of the agent's own open changes (agents only)
+- `GET /cosigners` - List the imported cosigner references (may deploy)
+- `GET /policy/context` - The node's policy context and digests (may deploy)
+- `GET /policy/default` - The node default policy document (may deploy)
+- `GET /policy/keys/{selector}` - The document governing a key the node holds (may deploy)
+- `POST /assets/lookup` - Observe an asset the node's ASA set could add, rate-bounded (may deploy)
+- `POST /accounts/authorizers` - Read accounts' authorizers, naming a key the node holds, rate-bounded (may deploy)
+- `POST /changes` - File a policy change, an asset or a cosigner reference for the operator's review (may deploy)
+- `GET /changes` - List the client's own changes (may deploy)
+- `GET /changes/{id}` - Read one of the client's own changes (may deploy)
+- `DELETE /changes/{id}` - Withdraw one of the client's own open changes (may deploy)
 - `POST /admin/generate` - Generate new keys
 - `POST /admin/generate/prepare` - Preview a generation without generating
-- `POST /admin/generate/compare` - Compare a key the agent generated with a generation request, without generating (agents only)
-- `DELETE /admin/keys` - Delete a key the same connection generated (clients only)
+- `POST /admin/generate/compare` - Compare a key the node holds with a generation request, without generating (may deploy)
+- `DELETE /admin/keys` - Delete a key the same connection generated
+
+The routes marked "may deploy" answer only a key the operator lets deploy
+([May Deploy](#may-deploy)); any other client gets 403 `deploy_not_allowed`.
 
 **Request Size Limits:**
 - JSON POST endpoints (`/sign`, `/sign/component`, `/sign/assemble`,
@@ -187,7 +190,7 @@ same policy, approval, signing, and audit behavior as submission, releases an
 executable group, and cannot know whether the client later simulates or submits
 it.
 
-> **Note on admin endpoints:** The `/admin/*` endpoints are authenticated like `/sign` and `/keys`: by the enrolled client key on the connection. An enrolled client may generate keys, and delete one only over the connection that generated it ([Client Key Deletion](#client-key-deletion)); an agent deletes none. Neither receives administrative actions (unlock, policy, settings, enrollment, revocation), which exist only on the admin protocol over local IPC.
+> **Note on admin endpoints:** The `/admin/*` endpoints are authenticated like `/sign` and `/keys`: by the enrolled client key on the connection. An enrolled client may generate keys, and delete one only over the connection that generated it ([Client Key Deletion](#client-key-deletion)). It never receives administrative actions (unlock, policy, settings, enrollment, revocation), which exist only on the admin protocol over local IPC.
 
 **Unprotected Endpoints:**
 - `GET /health` - Health check (no sensitive data)
@@ -304,10 +307,10 @@ Every apshell connection to an apsigner, local or remote, is an SSH tunnel:
 
 SSH public-key authentication is the whole client authentication model. The
 normal SSH username is the fixed non-secret value `aplane`; the server accepts
-the connection only if the presented key is enrolled in one of the node's
-registries, one per role: `authorized_keys` for clients and `agent_keys` for
-agents. A key holds at most one role, and the registry that holds it decides
-it; nothing the client sends names a role.
+the connection only if the presented key is enrolled, in the registry of a
+role. The one role is the client's, and its registry is `authorized_keys`.
+The registry that holds a key decides its role; nothing the client sends
+names one.
 
 **Authentication flow:**
 
@@ -331,8 +334,8 @@ Client                                               Server
   │     handlers                                          │
 ```
 
-Keys are enrolled only by the operator: by approving a queued `enroll` or
-`enroll-agent` request, or by importing a client's public key directly.
+Keys are enrolled only by the operator: by approving a queued `enroll`
+request, or by importing a client's public key directly.
 
 **Key points:**
 - A key that is not enrolled fails the handshake with the standard SSH
@@ -417,13 +420,12 @@ Logged information:
   `enroll` connection, so an `ssh-enroll` entry identifies no authenticated
   client and leaves `principal` and `requester_principal` empty
 - `ssh_fingerprint`: the SHA256 fingerprint of the client key that opened the
-  connection, the same form `client:<fingerprint>` and `agent:<fingerprint>`
-  principals and the enrollment and revocation events use. Enrolled
-  connections carry their role's principal, `client:<fingerprint>` or
-  `agent:<fingerprint>`, in `principal` and `requester_principal`, and the
-  role in `role`; `enroll` connections record only `ssh_fingerprint` and
+  connection, the same form `client:<fingerprint>` principals
+  and the enrollment and revocation events use. Enrolled
+  connections carry that principal in `principal` and `requester_principal`,
+  and the role in `role`; `enroll` connections record only `ssh_fingerprint` and
   omit the principal fields (`CLIENT_ENROLLMENT_REQUESTED` still names the
-  key's principal for the role it asks for when a new request is queued)
+  key's principal when a new request is queued)
 
 **Note:** The SSH username is the fixed non-secret value `aplane`. The SSH auth-log
 callback records only remote address, authentication method, and outcome; it
@@ -506,9 +508,8 @@ the server has started.
 
 ### Client Enrollment via SSH
 
-A key that is not yet enrolled asks the node to enroll it, in a role: the
-`enroll` command asks for the client role (apshell's `enroll`), and
-`enroll-agent` for the agent role. The request is queued for the operator and
+A key that is not yet enrolled asks the node to enroll it with the `enroll`
+command (apshell's `enroll`), which asks for the client role. The request is queued for the operator and
 answered at once; the key learns the outcome by connecting. Together with
 operator import of a client's public key (below), this is the whole
 bootstrap.
@@ -517,7 +518,7 @@ The client side is `sshtunnel.Client.RequestEnrollment`, which takes the role
 to ask for and sends that role's verb from the table the server reads the
 command with (`enrollVerbs`, one verb per role), so client and server cannot
 disagree on a verb. A role with no verb is refused before anything is
-connected or created. apshell always asks for the client role.
+connected or created.
 
 ```
 ┌──────────┐                                          ┌────────────┐
@@ -528,8 +529,7 @@ connected or created. apshell always asks for the client role.
      │     any supported key)                               │
      │─────────────────────────────────────────────────────>│
      │                                                      │
-     │  2. exec "enroll [<label>]" (client role) or         │
-     │     "enroll-agent [<label>]" (agent role)            │
+     │  2. exec "enroll [<label>]"                          │
      │─────────────────────────────────────────────────────>│
      │                                                      │
      │  3. Request written to the pending queue             │
@@ -559,7 +559,7 @@ connected or created. apshell always asks for the client role.
   information the client asked for, never authority. The operator may
   replace it when approving
 - The operator still recognises who asks by the label, and a key that asks
-  again may change it, so an approval of either role names the label it was
+  again may change it, so an approval names the label it was
   shown and is refused with `enrollment_label_changed` unless the request
   carries it at that moment, whether or not the operator replaces it. The
   refusal reports the request as it waits, to decide again. It is compared
@@ -574,42 +574,19 @@ connected or created. apshell always asks for the client role.
   request for one role waits cannot ask for another until that request is
   answered or lapses
 - While the signer is unlocked, a request shows how many aplane keys on the
-  node the key generated in the role it asks for (`generated_by`), so an
-  operator approving a returning key sees what it made before; for an
-  agent, these are the keys its approval gives, listed below
-- Approving an agent enrolls it under the `agent_changes` mode, which decides
-  whether its changes wait for the operator's review, and gives it management
-  of every aplane key on the node that records it as the generator. The
-  approval is bound to what the operator saw: an agent's request lists those
-  keys, none included, and the mode with their delegation digest, and its
-  approval must send that digest back. Under the store mutation lock, before
-  it writes anything, the server reads the generation the store root selects
-  and refuses any other digest with `enrollment_delegation_mismatch`,
-  reporting what the approval gives now; a key generated or restored, or the
-  mode changed, after the listing therefore needs a fresh confirmation. The
-  enrolled agent's management is read from the published key index, so while
-  that index lists other keys than the store (after a failed reload) the
-  approval is refused with `key_index_stale` and gives neither. An agent that
-  no key records still has a digest, over the mode and an empty key list, so
-  its approval is refused too if the mode changed since the listing, either
-  way; a switch to `direct` would otherwise let changes from an agent the
-  operator approved under `review` apply without review. In the same hold
-  an agent's approval is refused while the mode in effect is not saved
-  (`agent_changes_unsaved`): a restart would load the saved mode, under
-  which no approval was confirmed, so the operator saves the setting first.
-  A client's approval gives nothing, needs no digest, and is not refused
-  for the mode. A restore or rollback that gives keys to enrolled agents
-  is refused the same way, after its digest check
-  ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)). An agent's approval is refused while the
-  signer is locked or in recovery, since its keys cannot then be read; a
-  client's is not
+  node the key generated (`generated_by`), so an
+  operator approving a returning key sees what it made before
+- A key is enrolled without the grant to deploy, whatever it had before, and
+  a request cannot ask for it ([May Deploy](#may-deploy))
+- Before a key is enrolled, by approval or import, any change it filed under
+  an earlier enrollment is ended, durably and under the store mutation lock;
+  an enrollment that cannot is refused
 - The reply names the fingerprint of the key the server recorded; the client
   checks it against the key it authenticated with. `enrolled <fingerprint>`
   (exit 0) is answered instead when the key is already in the registry
 - Key enrollment is product-scoped under `identities/default/.ssh/`:
-  `authorized_keys` for clients and `agent_keys` for agents; the queue sits
-  beside them in `pending_enrollments.json`, and all three are written only
-  by the daemon
+  the registry is `authorized_keys`, the queue sits beside it in
+  `pending_enrollments.json`, and both are written only by the daemon
 - Audit: `CLIENT_ENROLLMENT_REQUESTED` when a new request is queued,
   `CLIENT_ENROLLED` or `CLIENT_ENROLLMENT_REJECTED` with the admin session's
   attribution when the operator answers; each names the role in `role`
@@ -620,9 +597,6 @@ connected or created. apshell always asks for the client role.
   reject it, or wait for it to lapse`, `this key is enrolled in another role;
   ask the operator to revoke it first`, or `failed to record enrollment
   request` when the queue cannot be written
-- apapprover answers client requests only. It shows an agent's request as a
-  line saying it waits in apadmin, where the operator sees the role and the
-  key's generated count
 - Nothing is stored on the client: its key is its credential, and the node
   records the request and then the enrollment. A rejected or lapsed request
   is simply gone; the client's next `connect` is refused and it may request
@@ -632,9 +606,8 @@ connected or created. apshell always asks for the client role.
 
 1. client connects as `enroll` with any supported key
 2. server rejects every other username before SSH auth succeeds
-3. the exec request `enroll`, `enroll <label>`, `enroll-agent` or
-   `enroll-agent <label>` is accepted on that connection, the verb naming
-   the role, and any other command is refused: the exec request is
+3. the exec request `enroll` or `enroll <label>` is accepted on that
+   connection, the verb naming the role, and any other command is refused: the exec request is
    answered false and `ERROR: unknown command` is written, with no exit
    status. The label is optional; a label given must be, once trimmed, 1 to
    64 bytes of printable ASCII, 0x20 to 0x7E (`termsafe.PrintableASCII`).
@@ -676,10 +649,8 @@ connected or created. apshell always asks for the client role.
    is stored on the client
 7. later, an admin session approves (`approve_enrollment`, which names the
    role and is refused with `invalid_request` unless it is the request's,
-   names the label the operator was shown and is refused with
-   `enrollment_label_changed` unless it is the request's,
-   and for an agent carries the delegation digest of the keys it gives,
-   refused with `enrollment_delegation_mismatch` unless it is theirs:
+   and names the label the operator was shown and is refused with
+   `enrollment_label_changed` unless it is the request's:
    the key and label are added to that role's registry under the
    publication rule, the entry is removed, `CLIENT_ENROLLED` is audited) or
    rejects (`reject_enrollment`:
@@ -699,7 +670,9 @@ connected or created. apshell always asks for the client role.
 8. the client learns the outcome by connecting: an enrolled key is accepted,
    anything else is refused at the handshake
 
-**One role per key.** No key is in two registries. A publish that adds a
+**One role per key.** The registries are a table with a row per role, and it
+has one row today. The rules between roles are kept for the next one: no key
+is in two registries. A publish that adds a
 key to one role's registry, an approval or an import, first makes every other
 registry durable and then refuses a key another registry holds. Making the
 others durable first matters after a revocation from another role that
@@ -715,9 +688,7 @@ request from the client: the Enrolled Clients screen's import form and
 OpenSSH public-key line (its comment is the label unless one is given). The
 operator must verify the key's fingerprint with the client's owner through a
 channel they trust; the public key itself is not secret. A waiting request
-for the same key, for either role, is cleared by the import. Agents have no
-import: an agent key is enrolled only by approving its `enroll-agent`
-request.
+for the same key is cleared by the import.
 
 During enrollment, apshell displays the complete SHA256 fingerprint
 of the key that signed SSH authentication, including agent-selected keys.
@@ -727,7 +698,7 @@ the server host key, or a Witness Key ID.
 
 The admin protocol message is `import_client_key` (one OpenSSH
 public-key line; its comment is the label unless one is given). Imports reject
-authorized_keys options, including reserved `aplane-` options, and trailing key
+authorized_keys options, `aplane-deploy` included, and trailing key
 lines with `invalid_request`; unsupported restrictions are never silently
 discarded. The key type check is the same as for `enroll`, the
 write follows the publication rule and the one-role rule, a waiting request
@@ -744,7 +715,7 @@ modeled in [`formal/enrollment_queue.tla`](formal/enrollment_queue.tla); see
 queue file the daemon cannot read completely refuses to serve. Waiting requests
 survive a daemon restart.
 The queue document has `schema_version: 2` and a `requests` array. Each request
-stores `public_key` (an OpenSSH line), `role` (`client` or `agent`), optional
+stores `public_key` (an OpenSSH line), `role` (`client`), optional
 `label` and `remote_addr`, and `requested_at` (a JSON timestamp). The parser and publication owner is
 `internal/signerapp/enrollqueue`; the product runtime serializes queue and
 registry mutations under the same lock.
@@ -832,12 +803,12 @@ neither. The key is archived, but no command takes it back out of the archive.
 
 ### Client Key Revocation
 
-The operator revokes an enrolled key, client or agent, from the apadmin TUI
+The operator revokes an enrolled key from the apadmin TUI
 Enrolled Clients screen (opened with `c` from the key list) or with
-`apadmin clients revoke`. The screen lists every enrolled key under a heading
-for its role, with its fingerprint, label, key type, and whether it is
+`apadmin clients revoke`. The screen lists every enrolled key with its
+fingerprint, label, key type, whether it may deploy, and whether it is
 connected right now, and offers per-key revocation or, as the emergency
-lever, revocation of every key of every role.
+lever, revocation of every key.
 
 ```
 ┌──────────┐      ┌──────────┐                     ┌────────────┐
@@ -903,7 +874,7 @@ pass and the admission under the lock are machine-checked in
 and `CloseAllClientConnections(reason)` close connections by key.
 
 **Client re-authorization:**
-- The client must run `enroll` again (same flow as initial enrollment), or the operator re-imports its public key; an agent runs `enroll-agent` again. A revoked key may ask for either role
+- The client must run `enroll` again (same flow as initial enrollment), or the operator re-imports its public key; it starts without the grant to deploy
 - The operator approves the new request from the apadmin TUI or `apadmin clients approve`, at any later time
 - If a client runs `enroll` while still connected to that node, the session is disconnected first
 - Once re-enrolled, the client can `connect` normally with the same key
@@ -1017,19 +988,11 @@ SHA256 fingerprint, with the role of the registry that holds it:
 
 ```text
 client:SHA256:<fingerprint>   (authorized_keys, role client)
-agent:SHA256:<fingerprint>    (agent_keys, role agent)
 ```
 
 The role table (`internal/auth/roles.go`) lists each role with its principal
 prefix; a further role is a row there and one in each table keyed by role:
 the registries, the enroll verbs and the authorizer's allowlists.
-
-An agent is a delegate acting for the node's operator. Its authority is
-delegated and bounded: it reads public inventory, generates keys under the
-agent rules and files changes. Every change it files waits for the operator's
-review, unless the operator sets the node's `agent_changes` to `direct`. It
-never signs or administers. A person or a program may hold the role;
-`apdeploy` is the client built for it.
 
 `default` is not a principal. It names the product signing store directory in
 durable paths.
@@ -1041,8 +1004,7 @@ The one product store owns signer state:
 - encrypted key files
 - keystore metadata
 - product runtime config
-- enrolled-key registries, one per role (`.ssh/authorized_keys` for
-  clients, `.ssh/agent_keys` for agents)
+- the enrolled-key registry (`.ssh/authorized_keys`)
 - pending enrollment queue (`.ssh/pending_enrollments.json`)
 - approval coordinator
 - runtime lock/unlock state
@@ -1062,6 +1024,7 @@ sign.request
 keys.generate
 policy.update
 clients.revoke
+clients.deploy
 ```
 
 #### Resource
@@ -1089,12 +1052,13 @@ The product mode is:
 ```text
 mode: product_single
 admin principal: system:product-admin
-enrolled-key principals: client:<fingerprint> (role client),
-                         agent:<fingerprint> (role agent)
-authorization source: closed action allowlists (product admin, one per role)
-identity/principal/group/grant management: no mutable management graph
-enrollment UI: pending/enrolled lists by role, approve, reject, import
-               (clients), revoke
+enrolled-key principals: client:<fingerprint> (role client)
+authorization source: closed action allowlists (product admin, one per role,
+                      and the deployment actions of a key that may deploy)
+identity/principal/group/grant management: no mutable management graph; one
+               flag per enrolled key, "may deploy"
+enrollment UI: pending/enrolled lists, approve, reject, import, may deploy,
+               revoke
 ```
 
 The authorization path is:
@@ -1104,9 +1068,9 @@ credential
   -> authenticated product session or tunneled API connection
   -> system:product-admin, or <role>:<fingerprint> with the role of the
      registry that holds the key
-  -> explicit ProductAllowedActions, ClientAllowedActions or
-     AgentAllowedActions membership (resource type and ID are recorded for
-     attribution only)
+  -> explicit ProductAllowedActions or ClientAllowedActions membership, or
+     DeploymentActions for a client key that may deploy (resource type and ID
+     are recorded for attribution only)
 ```
 
 Important implications:
@@ -1125,93 +1089,83 @@ Important implications:
   own connection generated ([Client Key Deletion](#client-key-deletion)).
   A client sees a rotating account's stage recovery in `/status` but cannot
   start or cancel one: `keys.recover` is the operator's.
-- `AgentAllowedActions` grants `identity.view`, `keys.view`,
-  `keytypes.view`, `cosigners.view`, `keys.generate`, `keys.compare`,
-  `policy.view` and `changes.propose`: an
-  agent reads public inventory, the cosigner references by name included
-  (`/cosigners`, which a client is refused; a client still sees Witness Key
-  IDs among a cosigned key type's `/keytypes` choices), generates aplane
-  keys, recorded as its own (`generated_by`), compares a key it generated
-  with a generation request (`/admin/generate/compare`, which a client is
-  refused; the answer names facts, never the key's values, though it tells
-  the agent whether each value its own key records, a rekey-to list's
-  entries as one list included, equals the request's, and any other key is
-  refused before the request is prepared), and reads policy: the node's
-  policy context, the default, and the governing document of each key it
-  generated (`/policy/...`), observes assets the ASA set could add
-  (`/assets/lookup`), and reads who authorizes accounts, naming a key it
-  generated, which admits it but does not scope the accounts: an
-  authorizer is public chain data (`/accounts/authorizers`, up to 16
-  accounts, no balance). The two chain reads share a budget of 20 a minute
-  per principal, an asset lookup counting one and an authorizer read one
-  for each account, since each may read the network. A key read or an authorizer read checks the
-  key's recorded `generated_by` against the agent's principal
-  (`internal/signerapp/rest`, `policy.go`); a client holds no
-  `policy.view` over HTTP. It proposes policy changes for the
-  default and the keys it generated, assets for the ASA set, and, on a
-  signer node, cosigner references (`/changes`), which under
-  `agent_changes: review` take effect only when the operator approves them
-  over the admin protocol (`approve_change`, which for a reference also
-  takes `cosigners.manage`), and under `direct` when the agent files them,
-  the filing standing in for the approval; filing admits the connection under the store
-  mutation lock, so a revocation's flags and its retirement of the agent's
-  pending changes land under the same hold, and a change never outlives
-  its agent's enrollment (see the agent change review messages in
-  [ARCH_ADMIN.md](ARCH_ADMIN.md)).
-  An agent never signs, deletes, starts a recovery, decides another's
-  change or any enrollment, or administers; under `direct` its filing is
-  the approval of its own change, and nothing more. Every other route
-  answers an agent 403.
-- An agent's generation and its preparation follow the agent rules
-  (`internal/signerapp/keyadmin`, `agent.go`), read from the role the
-  trusted authentication path assigned, not from the transport: it gives a
-  label, and it names a cosigner only by the Witness Key ID of a reference
-  on the node, never by a public key or a reference name. Under
-  the mutation lock the ID resolves to the reference, and the account
-  resolution chose must embed that reference's key and type and no other
-  cosigner, whatever the provider did with the parameters. A cosigner named
-  on a key type that takes none is refused, not ignored, and an agent is not
-  told which reference files are not valid. Under `agent_changes: review` a
-  reference enters the node only by the operator's import or approval, so
-  the operator's reference review covers every cosigner an agent's account
-  embeds. Under `direct` an agent's reference change is imported by its
-  filing, with no review, and the agent can then generate an account naming
-  that Witness Key ID; the reference stays after a switch back to `review`.
-  The switch to `direct` delegates cosigner references, as its confirmation
-  says.
-- A restore or rollback gives an enrolled agent a key only with the
-  operator's confirmation: one that writes a credential recording an
-  enrolled agent, over none recording it, needs the delegation digest of
-  what it gives, which covers those keys and the `agent_changes` mode; a
-  restore takes it from its preview, a rollback from its own refusal.
-  Keys that come to record an agent while it is not enrolled need no
-  restore digest; its enrollment approval gives them, and is bound to them
-  in turn: its request lists them with the `agent_changes` mode and their
-  delegation digest, and the approval is refused unless it sends that
-  digest, which the server checks against the generation the store root
-  selects, under the store mutation lock
-  ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)). `agent_changes`
-  (`review` by default, or `direct`) says how a change an agent files takes
-  effect; switching to `direct` is a permissive setting change, audited
-  before it is saved and in effect only once saved, and apadmin shows the
-  enrolled agents and the keys following the node default before it sends
-  it. Under `direct` the agent's filing is the approval: the filing reads
-  the mode under the store mutation lock, which every `agent_changes`
-  update takes, in the same hold that admits the agent, judges the change
-  and reserves it, so a change applies without review only under a mode
-  the operator set and saved, and an asset filing, which reads the network
-  between two holds, is refused if the mode differs between them. The
-  decider recorded is the connection's principal, the filer; the change's
-  audit events name it (`approver_principal`) and the mode
-  (`agent_changes`). A direct filing is not authorized for a reference's
-  `cosigners.manage`, which the operator's approval of a reference change
-  asks: the switch to `direct` delegates cosigner references, as its
-  confirmation says. Each policy or asset change applied this way copies
-  the store into a new generation, so each agent may file at most 60 an
-  hour, counted in the daemon's memory, a restart resetting it: a resource
-  limit beside the change-write budget, not a limit on its authority.
+- `DeploymentActions` are the client's only if the operator lets its key
+  deploy ([May Deploy](#may-deploy)). They grant no administrative action
+  either: a client decides no change, its own included.
 - A known action is not automatically allowed. It must also appear in the
   explicit allowlist for that principal kind.
+
+### May Deploy
+
+Each enrolled key has one flag, "may deploy", off by default. With it a client
+may build a deployment on the node. The four actions it adds are one group
+(`authz.DeploymentActions`), had whole or not at all:
+
+- `cosigners.view`: the imported cosigner references, by name
+  (`GET /cosigners`). Any client still sees Witness Key IDs among a cosigned
+  key type's `/keytypes` choices.
+- `keys.compare`: a comparison of a key the node holds with a generation
+  request (`POST /admin/generate/compare`). The answer names facts, never the
+  key's values, though it tells the client whether each value the key
+  records, a rekey-to list's entries as one list included, equals the
+  request's.
+- `policy.view`: the node's policy context, its default, and the document
+  governing any key it holds (`/policy/...`); an asset the ASA set could add
+  (`/assets/lookup`); and who authorizes up to 16 accounts, no balance
+  (`/accounts/authorizers`). The two chain reads share a budget of 20 a minute
+  per principal, an asset lookup counting one and an authorizer read one for
+  each account, since each may read the network.
+- `changes.propose`: filing a change to the default policy or any held key's,
+  an asset for the ASA set or, on a signer node, a cosigner reference, and
+  listing, reading and withdrawing its own (`/changes`). A change does nothing
+  until the operator approves it over the admin protocol (`approve_change`,
+  which for a reference also takes `cosigners.manage`); there is no other way
+  for one to apply. A principal may file or withdraw 30 times a minute, and
+  the queue caps what one client and the node have open
+  ([ARCH_STORE.md](ARCH_STORE.md)).
+
+So a stolen key that may deploy can read every policy on the node and propose
+a wider one; the operator's review is what stands between it and that policy.
+A key that only signs never needs the flag.
+
+**The flag's rules:**
+
+- **Stored with the key.** It is the option `aplane-deploy` on the key's
+  `authorized_keys` line, the one option the parser accepts, once. Any other
+  option refuses the whole file. The label never grants anything. The flag is
+  per node: a cosigner has its own registry.
+- **Given only by the operator, after enrollment.** Every enrollment, by
+  approval or import, first or again, starts without it, and an enrollment
+  request cannot ask for it. Approving or importing a key already enrolled
+  changes nothing, the flag included. The operator sets it with
+  `set_client_deploy` (`clients.deploy`): `d` on the Enrolled Clients screen, or
+  `apadmin clients deploy on|off <fingerprint>`. Turning it on asks first and
+  says what it allows; turning it off does not.
+- **Read for each request.** `productAuthenticator` reads it from the registry
+  with the key's enrollment, so an open connection has it, or loses it, at its
+  next request. A filing reads it again under the store mutation lock, before
+  it files.
+- **Refusal.** A deployment route answers a client without it 403 with code
+  `deploy_not_allowed` and the key's fingerprint, and the refusal is audited
+  as an authorization failure. No other route answers that code.
+- **Turning it on** holds the store mutation lock: a durable audit intent
+  (`CLIENT_DEPLOY_INTENT`), then any earlier change of the key's still pending
+  ended, durably, then the registry publish. If one fails, those after it do
+  not run and the key may not deploy.
+- **Turning it off** publishes the registry first, without that lock, as a
+  revocation does, then ends the key's pending changes under it. A change whose
+  ending fails is still never approved: an approval refuses a change whose
+  filer may not deploy (`deploy_not_allowed`), and turning the flag on again
+  ends it first. Turning it off for a key that already may not deploy runs the
+  ending again.
+- **A registry write that fails** follows the rule every enrollment and
+  revocation does. One that fails before its rename changes nothing: for
+  "off", the key may still deploy, and the answer says so. One that fails after
+  it is in effect, reported as applied but not durable, and published again by
+  the next registry operation; until then a crash can take it back.
+
+The grant and its removal are modeled in
+[`formal/change_queue.tla`](formal/change_queue.tla) (CQ6, CQ13).
 
 ### Authorization Flow
 
@@ -1226,8 +1180,9 @@ SSH handshake with enrolled key
      attached to the connection context
   -> productAuthenticator looks the fingerprint up in the registry of the
      connection's role and refuses a flagged connection
-  -> <role>:<fingerprint> (role client or agent)
-  -> ProductAuthorizer (ClientAllowedActions or AgentAllowedActions)
+  -> client:<fingerprint>, with whether the registry lets the key deploy
+  -> ProductAuthorizer (ClientAllowedActions, and DeploymentActions for a key
+     that may deploy)
   -> process-owned product runtime
   -> handler
 ```
@@ -1301,13 +1256,13 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `sign.approve` | Approve or reject signing request | `sign_request` | No |
 | `keys.view` | List keys or view key details | `keys`, `key` | Yes for key list/details |
 | `keys.generate` | Generate a key | `key` | Yes |
-| `keys.compare` | Over HTTP only, an agent's comparison of a key it generated with a generation request (`POST /admin/generate/compare`); it creates nothing | `key` | Yes |
+| `keys.compare` | Over HTTP only, for a client that may deploy, a comparison of a key the node holds with a generation request (`POST /admin/generate/compare`); it creates nothing | `key` | Yes |
 | `keys.import` | Import a key | `key` | Yes |
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
 | `keys.delete` | Delete a key, in the TUI or with `apadmin key delete`; over HTTP, only a key the same connection generated (see [Client Key Deletion](#client-key-deletion)) | `key` | Yes |
 | `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over IPC only, as `apadmin rotate recover`; its own action because, unlike a view of the status, a start schedules seed-derived computation | `key` | Yes to start; a cancel answers while locked |
-| `cosigners.view` | List/show public cosigner references and export public witness metadata, and see the references an agent's reference change's review names; over HTTP, an agent's `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
-| `cosigners.manage` | Import or remove signer-owned public cosigner references, and, with `policy.update`, approve an agent's reference change | `cosigner_reference` | Yes |
+| `cosigners.view` | List/show public cosigner references and export public witness metadata, and see the references a client's reference change's review names; over HTTP, for a client that may deploy, `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
+| `cosigners.manage` | Import or remove signer-owned public cosigner references, and, with `policy.update`, approve a client's reference change | `cosigner_reference` | Yes |
 | `generations.view` | Inspect current/retained generations, quarantine, and selected deleted-archive usage | `generations`, `deleted_archive` | No; runtime must be unlocked or authenticated recovery |
 | `identity.generation.quarantine.prune` | Irreversibly delete explicitly selected non-authoritative quarantined generation publications after durable audit | `generation_quarantine` | Yes; recovery-admin state is allowed |
 | `identity.generation.abandoned.discard` | Irreversibly delete explicitly selected in-place abandoned publications that reconciliation cannot safely quarantine | `generation_abandoned` | Yes; recovery-admin state is allowed |
@@ -1318,14 +1273,15 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.view` | List template library | `templates` | Yes |
 | `templates.install` | Install a template | `template` | Yes |
 | `templates.remove` | Remove an installed template | `template` | Yes |
-| `policy.view` | View signer policy and the changes agents filed, and, with `keys.view`, inspect what the node enforces for its keys (`inspect_deployment`); over HTTP, an agent's `/policy/...` reads, `POST /assets/lookup` and `POST /accounts/authorizers` | `policy`, `asa_set`, `policy_presets`, `asset`, `account`, `change` | No |
-| `policy.update` | Update signer policy, the ASA set and the policy presets, and approve or reject an agent's change; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy` and `get_change_review`) | `policy`, `asa_set`, `policy_presets`, `source_tokens`, `change` | No |
-| `changes.propose` | Over HTTP only, an agent's own changes: file one for review, or under `agent_changes: direct` apply it at once, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
+| `policy.view` | View signer policy and the changes clients filed, and, with `keys.view`, inspect what the node enforces for its keys (`inspect_deployment`); over HTTP, for a client that may deploy, the `/policy/...` reads, `POST /assets/lookup` and `POST /accounts/authorizers` | `policy`, `asa_set`, `policy_presets`, `asset`, `account`, `change` | No |
+| `policy.update` | Update signer policy, the ASA set and the policy presets, and approve or reject a client's change; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy` and `get_change_review`) | `policy`, `asa_set`, `policy_presets`, `source_tokens`, `change` | No |
+| `changes.propose` | Over HTTP only, for a client that may deploy, its own changes: file one for review, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
 | `settings.view` | View admin settings | `settings` | No |
 | `settings.update` | Update admin settings | `settings` | No |
-| `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval; also, with `keys.view` and `policy.view`, list the agents a deployment inspection can name and inspect one's keys | `clients`, `client_enrollment` | No |
+| `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval; also, with `keys.view` and `policy.view`, list the clients a deployment inspection can name and inspect one's keys | `clients`, `client_enrollment` | No |
 | `clients.enroll` | Approve or reject a queued client enrollment request, or import a client public key directly | `client_enrollment`, `client` | No |
 | `clients.revoke` | Revoke one enrolled client key, or every key, closing its connections | `client`, `clients` | No |
+| `clients.deploy` | Let an enrolled client key deploy, or stop it | `client` | No |
 | `health.get` | Reserved action name; `/health` is unauthenticated and does not call the authorizer | `system` | No |
 
 New sensitive operations must either use an existing action with the same
@@ -1460,8 +1416,8 @@ type Authenticator interface {
 }
 
 type Identity struct {
-    ID             string            // "client:<fingerprint>", "agent:<fingerprint>" or "system:product-admin"
-    Type           string            // "client", "agent" or "system"
+    ID             string            // "client:<fingerprint>" or "system:product-admin"
+    Type           string            // "client" or "system"
     Method         string            // "ssh-key" or "ipc-passphrase"
     Role           Role              // assigned by the trusted auth path; selects permissions
     KeyFingerprint string            // SHA256 fingerprint of the enrolled key
@@ -1486,8 +1442,8 @@ type Identity struct {
 The authorization model separates the actor principal from the resource being
 acted on. Admin sessions over IPC authenticate the reserved
 `system:product-admin` principal; tunneled HTTP connections authenticate a
-`client:<fingerprint>` or `agent:<fingerprint>` principal whose role grants
-only that role's action set.
+`client:<fingerprint>` principal, whose role grants only that role's action
+set, and the deployment actions if its key may deploy.
 
 ```go
 // internal/auth/authorizer.go
@@ -1590,34 +1546,9 @@ Audit entries carry attribution fields:
 - `skipped_keys`: the archived keys a restore, its preview, or an import
   names as skipped because the node cannot admit them, selectors only and
   bounded like the other lists (`skipped_keys_omitted` counts the rest)
-- `delegated_keys`: on a credential restore or `CREDENTIAL_RESTORE_ROLLBACK`
-  outcome, each key it gives to an agent enrolled on the node, as
-  `<selector> agent:<fingerprint>`
-  ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)): given on success
-  and on `result_code` `recovery_blocked`, perhaps given on
-  `restore_rollback_failed` (the commit is uncertain, or landed and its
-  reload failed), not given on any other refusal. On `CLIENT_ENROLLED`,
-  each key the agent's enrollment gives it. Bounded the same way
-  (`delegated_keys_omitted`)
-- `agent_changes`: on an agent's `CLIENT_ENROLLED`, the `agent_changes`
-  mode the approval's delegation digest confirmed and the agent was
-  enrolled under, with or without keys; on an entry of a decided agent
-  change (`CHANGE_REJECTED`, `CHANGE_APPLY_INTENT`, `CHANGE_APPLIED`,
-  `CHANGE_APPLY_FAILED`, `CHANGE_APPLY_UNKNOWN`), the
-  mode it was decided under, as the change queue records it with the
-  change (its entry's `direct` mark, set when a filing under `direct`
-  files it): `direct` for a change its agent's filing applied, `review` for
-  one the operator decided. Such an entry's `approver_principal` is the
-  decider, the agent's own principal for a direct change. A direct change
-  is filed already reserved, so it has no `CHANGE_FILED`: its entries are
-  `CHANGE_APPLY_INTENT` and then its outcome; `CHANGE_APPLY_FAILED` alone
-  when the node refused it before the intent was written (the audit write
-  failed, or its reservation was not durable). When the queue cannot
-  record its outcome, that entry, or for a refusal before the intent the
-  change's only entry, is written once a later filing, approval or unlock
-  records the outcome. A failed direct
-  change's detail, which its agent does not read, is also written to the
-  daemon log, which still has it when the audit log is what failed
+- `approver_principal`: on an entry of a decided change (`CHANGE_REJECTED`,
+  `CHANGE_APPLY_INTENT`, `CHANGE_APPLIED`, `CHANGE_APPLY_FAILED`,
+  `CHANGE_APPLY_UNKNOWN`), the admin session's principal that decided it
 - `witness_key_id`: public witness authority affected by a cosigner-reference mutation
 - `client_label`: display label of the key in enrollment and revocation events
 - `closed_connections`: live connections closed by a key revocation
@@ -1931,8 +1862,7 @@ Backup-audit semantics:
   first generation-store write. It records the operation ID, the archive
   (`archive`) and `replace_existing`; durable-write failure aborts with no store mutation.
 - `CREDENTIAL_RESTORE_SUCCEEDED` and `CREDENTIAL_RESTORE_FAILED` carry the
-  available archive SHA-256, operation ID, replacement option, and key count,
-  and name the keys the restore gives to enrolled agents (`delegated_keys`);
+  available archive SHA-256, operation ID, replacement option, and key count;
   a failure carries its `result_code`.
 - `CREDENTIAL_RESTORE_COMMIT_UNCERTAIN` distinguishes a store-root
   replacement that may have landed but could not be confirmed (visible but
@@ -1993,7 +1923,7 @@ Store-management audit semantics:
   their direction (see [Writable Settings](ARCH_ADMIN.md#writable-settings)):
   - a non-restrictive update (turning `user_auto_approve` on, turning
     `require_contained`, `require_cosigner`, or `lock_on_disconnect` off,
-    setting `agent_changes` to `direct`, changing `passphrase_timeout` or
+    changing `passphrase_timeout` or
     `theme`, or re-saving an unchanged value) writes a durable `SETTING_CHANGE_INTENT` (`outcome:"requested"`,
     with `setting`, `old_value` and `new_value`) after validation and before
     touching the file or memory. A missing audit log refuses the update with
@@ -2001,7 +1931,7 @@ Store-management audit semantics:
     `audit_write_failed`
   - a restrictive update (`user_auto_approve` turned off,
     `require_contained`, `require_cosigner`, or `lock_on_disconnect` turned
-    on, `agent_changes` set to `review`, or retrying an unsaved restrictive
+    on, or retrying an unsaved restrictive
     value) publishes and saves without
     waiting on the audit log, so an audit failure never blocks locking down
   - every saved update, either direction, emits a best-effort
@@ -2094,9 +2024,11 @@ Store-management audit semantics:
   one oversized entry cannot hide rotating releases at unlock.
   Offline rescue, `apstore policy sign` and `apstore template repair` are
   not audited.
-- `CLIENT_ENROLLMENT_REQUESTED` is emitted when a new `enroll` or `enroll-agent` request is queued (a repeat that refreshes an existing entry is not audited again); its principal and requester are the key's principal for the role asked, `client:<fingerprint>` or `agent:<fingerprint>`, and it carries the `role`, the remote address and `client_label`
-- `CLIENT_ENROLLED` is emitted when an admin session enrolls a key, by approving its queued request or by importing the public key; it carries the key fingerprint, the `role`, the `client_label` recorded, the request's remote address (empty for an import), the admin session attribution, and for an agent `agent_changes`, the mode the operator confirmed it is enrolled under, and `delegated_keys`, the keys its enrollment gives it, if any
+- `CLIENT_ENROLLMENT_REQUESTED` is emitted when a new `enroll` request is queued (a repeat that refreshes an existing entry is not audited again); its principal and requester are the key's principal, `client:<fingerprint>`, and it carries the `role`, the remote address and `client_label`
+- `CLIENT_ENROLLED` is emitted when an admin session enrolls a key, by approving its queued request or by importing the public key; it carries the key fingerprint, the `role`, the `client_label` recorded, the request's remote address (empty for an import), and the admin session attribution
 - `CLIENT_ENROLLMENT_REJECTED` is emitted when an admin session rejects a queued request; it carries the fingerprint, the request's `role`, `client_label`, and admin session attribution
+- `CLIENT_DEPLOY_INTENT` (`outcome:"requested"`) is written durably before an admin session lets an enrolled key deploy; without an audit log, or when the write fails, the key is not let
+- `CLIENT_DEPLOY_CHANGED` is emitted once an admin session let a key deploy (`outcome:"allowed"`) or stopped it (`outcome:"removed"`); both carry the fingerprint, the `role`, `client_label`, and admin session attribution
 - `CLIENT_KEY_REVOKED` is emitted when an admin session revokes one enrolled key or every key; it carries the fingerprint, the `role` it held, `client_label`, closed-connection count (single-key revocation only; revoke-all entries carry no count), and admin session attribution
 
 ### Auth Pipeline in Server
@@ -2185,7 +2117,7 @@ This pipeline keeps handler code behind the `Authorizer` interface.
 |----------|----------------|
 | Credential | Client SSH private key (Ed25519 or ECDSA for apshell; the node also accepts hardware-backed `sk-`); never transmitted |
 | Identity | SHA256 key fingerprint, attached to the API connection by the SSH server |
-| Registry | `identities/default/.ssh/authorized_keys` (clients) and `agent_keys` (agents), daemon-written, strict parser, atomic publication, no key in two |
+| Registry | `identities/default/.ssh/authorized_keys`, daemon-written, strict parser, atomic publication; `aplane-deploy` marks a key that may deploy |
 | Transport security | Loopback REST listener answers only `/health`; every authenticated request arrives through an SSH tunnel |
 
 ### Passphrase Authentication (Admin Protocol)
@@ -2824,7 +2756,7 @@ spending key, and an account may declare no rekey operation at all. See
 The signer reads the chain itself in two places, both through
 `internal/signerapp/chainread`: its own algod, for a rotating account's
 authorizer, for an asset an operator confirms into the ASA set, and for the
-accounts' authorizers an agent reads (`/accounts/authorizers`); and, only
+accounts' authorizers a client that may deploy reads (`/accounts/authorizers`); and, only
 when `networks.<token>.indexer` is configured, an Indexer, for the stage a
 rotating recovery search tries first. Both are chosen from the key's genesis
 hash and are file settings, not admin settings.

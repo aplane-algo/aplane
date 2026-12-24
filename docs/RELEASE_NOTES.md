@@ -2,7 +2,7 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v18; they are not current setup
+enrolled-key model and current admin protocol v19; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
@@ -37,10 +37,7 @@ before it was renamed `enroll`.
   other. There is no `APDEPLOY_DATA`, `-d` no longer names the credential
   directory itself, and `chat` takes no `-client-data`. `apdeploy node` and
   `nodes.yaml` are gone: add a node in apshell with `endpoints create`, and
-  `apdeploy enroll` shows and pins a host key neither tool has seen. To keep
-  an agent's key, move its `id_ed25519` and `id_ed25519.pub` into
-  `$APCLIENT_DATA/apdeploy`, and give each endpoint the name your deployment
-  files use.
+  `apdeploy enroll` shows and pins a host key neither tool has seen.
 
 - **Describe a network in a few lines.** `apdeploy` reads a file ending in
   `.net` that says in one-line statements which accounts to make on a signer
@@ -91,7 +88,7 @@ before it was renamed `enroll`.
   `--plain` line by line. The model writes a network file. Before it is applied,
   `apdeploy` itself shows the file whole, what it means and the plan, and goes on
   only at the person's `y`; it asks the same before anything else the model
-  would write on a node. The model acts as the agent and never signs; it
+  would write on a node. The model acts with apdeploy's own key and never signs; it
   is offered no plugin's commands, and apdeploy runs no plugin but the
   provider. The person agrees first to what leaves the machine, and again
   when the provider's settings or the nodes change. What its turns spend
@@ -195,10 +192,7 @@ before it was renamed `enroll`.
   `apdeploy-<hostname>`, the MCP server's name, the guides
   [USER_APDEPLOY.md](USER_APDEPLOY.md) and
   [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md), and the hash
-  domain of a change's request ID, so the same change gets a new ID. Nothing
-  else changes: the agent role, `enroll-agent`, the `agent:` principal,
-  `agent_changes` and the node's routes keep their names, and the admin
-  protocol stays at v18. Entries below name the tool as it was then.
+  domain of a change's request ID, so the same change gets a new ID. Entries below name the tool as it was then.
 
 - **apadmin has batch commands for its settings and its lock.** `apadmin
   settings show` prints the settings `set` takes, then the node's role,
@@ -209,9 +203,8 @@ before it was renamed `enroll`.
   `SSH host key`. `apadmin settings set SETTING VALUE` changes one setting as
   the screen does, through a login that owns the signer, and warns when that
   login had to unlock a locked signer, which locks again on exit unless
-  `lock_on_disconnect` is false. `agent_changes direct` and
-  `user_auto_approve true` are shown on the terminal first, `direct` with the
-  screen's whole confirmation, and sent only if the answer typed there is yes;
+  `lock_on_disconnect` is false. `user_auto_approve true` is
+  shown on the terminal first, and sent only if the answer typed there is yes;
   stdin cannot answer. The Settings screen now asks too before it turns User
   Auto-Approve on, in the same words; turning it off is immediate. `apadmin lock` locks the signer
   from an `auth_only` session, which may now send `lock_identity`, so it
@@ -375,14 +368,14 @@ before it was renamed `enroll`.
 - **`apagent`, a new client, builds signer and cosigner networks from empty
   nodes.** A person runs it from the command line, or an assistant through its
   MCP tools. It reaches a node over SSH alone, with a key of its own that the
-  node's operator enrolls in the agent role: it is never an admin, sees no
-  private key, and signs and sends nothing. Like the agent role, it is
-  experimental.
+  node's operator enrolls and lets deploy: it is never an admin, sees no
+  private key, and signs and sends nothing. It is experimental.
   - **Setting it up:** `apagent init` makes its credential directory (`-d DIR`
     or `APAGENT_DATA`, no default) and SSH key. `apagent node add NAME URL`
     adds a node once its host key is compared and approved, the only way one is
     trusted; `node remove` forgets both. `apagent enroll NAME` asks the node to
-    enroll the key, and its operator approves that in `apadmin`. `apagent
+    enroll the key, and its operator approves that in `apadmin` and turns on
+    "may deploy" for it. `apagent
     status` says whether each node is ready.
   - **A deployment is one file** (`aplane.deployment.v1`): the nodes, the keys on
     them with their parameters and policy files, the cosigner references, the
@@ -393,9 +386,8 @@ before it was renamed `enroll`.
     is in place, what would be written, what waits, and what is blocked or in
     conflict, each with a stable code. It writes nothing.
   - **`deployment apply FILE`** generates the missing keys and files references,
-    assets and policies as changes, in order. Under `agent_changes: review` the
-    nodes' operators approve them and apply is run again; under `direct` one
-    run does it. apagent keeps no state, so a run after any failure goes on
+    assets and policies as changes, in order. The nodes' operators
+    approve them and apply is run again. apagent keeps no state, so a run after any failure goes on
     from what the nodes hold, and nothing is written while something is in
     conflict. A plan warns of a key whose policy refuses the rekey its own
     program keeps for recovery, and of a document it files again that an
@@ -406,7 +398,7 @@ before it was renamed `enroll`.
     commands for each rekey. apagent never rekeys an account: it reads who
     authorizes it from the node's algod. `--write-resolved` writes the file
     with every key pinned, once it is converged.
-  - **`change withdraw NODE ID`** ends a pending change of the agent's own.
+  - **`change withdraw NODE ID`** ends a pending change apagent filed.
   - **`apagent --mcp --workspace DIR`** gives an assistant 21 tools over MCP on
     stdin and stdout: the node's public state, the deployment commands, with
     the results `--json` prints, single changes and keys, offline policy
@@ -419,8 +411,7 @@ before it was renamed `enroll`.
     reads ([USER_AGENT_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md)), with an example of
     accounts that can pay only each other. No tool makes the key,
     adds or removes a node, trusts a host key or enrolls, and none waits for
-    an operator. What an assistant writes to a node in `direct` mode takes
-    effect with nobody's review. Before funding or rekeying an account, a person
+    an operator. Before funding or rekeying an account, a person
     runs `apagent deployment status FILE` in their own terminal and follows that,
     not the assistant's copy.
   - **It ships in the release archives** for Linux and macOS, the full and the
@@ -430,18 +421,18 @@ before it was renamed `enroll`.
 - **`appolicy try` says when it assumed the network.** Without `--network` it
   still tries the transaction on testnet, and `assumes` (`assumed:` in the text)
   now lists that.
-- **A read-only view of what an agent built.** `v` on apadmin's key list, and
+- **A read-only view of what a client built.** `v` on apadmin's key list, and
   `apadmin inspect`, show what the node serves and enforces now for the keys
-  one agent made, or for the keys listed or named: each key's contract, with
+  one client made, or for the keys listed or named: each key's contract, with
   the count and digest of the recipient list its program enforces, its
   cosigner's whole Witness Key ID and the library names holding it, and the
   digest of the policy that governs it, its own or the node default, with the
-  node's role, generation and `agent_changes` mode. Everything shown is of one
+  node's role and generation. Everything shown is of one
   state: a long inspection begins again if the node changes while it is read.
   It claims nothing the node does not record (who wrote a policy or imported a
   reference) and does not read the chain. `apadmin inspect` exits with 1 when
-  the node does not serve a key named or has no trace of the agent. New admin
-  messages: `list_deployment_agents` and `inspect_deployment`, and the code
+  the node does not serve a key named or has no trace of the client. New admin
+  messages: `list_deployment_clients` and `inspect_deployment`, and the code
   `inspection_moved`.
 - **The recipients shown are those of the list the program enforces.** A
   template can keep its recipient list under any parameter name. The review of
@@ -453,7 +444,7 @@ before it was renamed `enroll`.
   registered as it was when the account was made, apadmin says so and `/keys`
   leaves the list out. `apshell generate`'s summary and the deployment planner
   no longer take a template's own parameter named `rekey_to` or the like for
-  the account's setting. Admin protocol v18: a host account's `bounds` and
+  the account's setting. In the admin protocol, a host account's `bounds` and
   `key_details` carry `recipients_parameter`, and where a recipient list is
   enforced without it the list is unknown.
 
@@ -462,21 +453,19 @@ before it was renamed `enroll`.
   so a label could change between the operator's listing and their approval,
   which enrolled the key under one they never saw. The label carries no
   authority and the fingerprint was already bound, but the operator
-  recognises who is asking by it. Admin protocol v17: `approve_enrollment`
+  recognises who is asking by it. In the admin protocol, `approve_enrollment`
   carries `shown_label`, required for a request that has a label.
-  - An approval of a client or an agent is refused with the new code
+  - An approval is refused with the new code
     `enrollment_label_changed`, and the request left waiting, unless
     `shown_label` is the label the request carries as the key is enrolled,
     also when `label` replaces it. The result's `waiting` carries the
     request's label, address and time now. Rejecting names no label.
-  - apadmin's popup for a client comes back with the label and address the
-    request has now, and an agent's confirmation stays open with the new
-    label; each says why, shows the label whole, and waits a second before
-    it takes an approval. `apapprover` shows the request again under a new
+  - apadmin's popup comes back with the label and address the request has
+    now, says why, shows the label whole, and waits a second before it takes
+    an approval. `apapprover` shows the request again under a new
     code.
-  - On the Enrolled Clients screen `a` on a client's request opens that
-    popup; it used to approve at once. An agent's still opens its
-    confirmation.
+  - On the Enrolled Clients screen `a` on a request opens that
+    popup; it used to approve at once.
   - `apadmin clients approve` takes `--shown-label`, which a request that
     has a label now needs; `clients list` prints the argument to add, quoted
     for the shell, and a refusal prints the label and origin now with the
@@ -485,94 +474,12 @@ before it was renamed `enroll`.
 - **A policy's own text can't pass for Explain's.** Explain, in apadmin,
   apagent and appolicy, printed descriptions, external checks' JSON Pointers
   and assets' unit names as written, so a line break in one added a line that
-  read as Explain's own, such as a false fee cap. Agents write policy
+  read as Explain's own, such as a false fee cap. Clients that may deploy propose policy
   documents, and Explain is where an operator checks what one means. Every
   line now escapes non-printing characters; a description is labelled and
   quoted in ASCII, as a change review quotes it; and a pointer or a check's
   request that is not one word is quoted. What the signer enforces is
   unchanged.
-
-- **`agent_changes: direct` applies an agent's changes at once.** Under
-  `direct`, `POST /changes` checks a change as an approval does and applies
-  it in the same request, the agent recorded as the one who decided it. An
-  asset is read once, by the filing, not again as an approval reads it.
-  Admin protocol v16, additions only.
-  - **Answers:** `201` with the change `applied` (with `generation_id`,
-    none for a reference), `failed` (with `reason`; a refusal after the
-    change was filed, before any commit, ends it failed, as no review
-    follows), or `applying` while its outcome is read (an uncertain commit
-    or import, or an outcome the queue could not record): poll
-    `GET /changes/{id}`. A repeated `request_id` returns the receipt. An
-    application the queue may not hold durably, with no outcome recorded,
-    answers `503 unavailable`; retry with the same `request_id`. A change
-    left `applying` is resolved by the next filing hold (a retry or any new
-    filing, under either mode), the next approval or the next unlock;
-    `GET /changes` and `GET /changes/{id}` only read.
-  - **The mode** is read under the store mutation lock, which every
-    `agent_changes` update takes, in the hold that admits the agent and
-    files the change. An asset filing reads it again after its network
-    read; a mode that changed between the two, either way, is refused with
-    the new agent code `agent_changes_changed` (`409`), nothing filed.
-    Changes filed under `review` stay pending after a switch to `direct`.
-  - **Budget:** each policy or asset change applied this way mints a
-    generation that copies the node's store, and generations are pruned
-    only offline, so each agent may file at most 60 an hour (`429
-    rate_limited`, saying so; admin code `direct_change_limit`). Every such
-    change the queue files is counted, a failed one included; a filing
-    that files nothing (a conflict, or a publish that fails outright) is
-    refunded. The count is held in the daemon's memory, in a fixed hour per
-    agent from its first charge, and a restart resets it. Each filing also
-    counts against the change-write budget of 30 a minute. Reference
-    changes mint no generation and are not charged.
-  - **Codes a direct filing reaches** now have HTTP mappings:
-    `reference_name_held`, `import_failed` and `audit_unavailable` answer
-    `503 unavailable`. A daemon that could not open its audit log at
-    startup refuses every direct filing so until the operator repairs the
-    log and restarts the daemon; a retry alone does not clear it.
-  - **Deciders:** a direct change is filed marked `direct` in the queue
-    (`pending_changes.json`'s `direct`), and both `decided_by` and the
-    audit's mode are read from that mark. Change summaries carry
-    `decided_by: agent` for such a change; apadmin's Changes pane and
-    `apadmin changes list` print "decided by its agent (direct)". Change
-    audit entries of a decided change name the decider
-    (`approver_principal`, the agent's own principal under `direct`) and
-    the mode (`agent_changes`). A direct change has no `CHANGE_FILED`: its
-    entries are `CHANGE_APPLY_INTENT` and then its outcome, or
-    `CHANGE_APPLY_FAILED` alone when it is refused before the intent; an
-    outcome the queue could not record is entered once a later filing,
-    approval or unlock records it. A direct change that failed, or that
-    stays `applying`, is also warned in the daemon log with its code and
-    cause, and with the receipt's failure when the queue could not record
-    it.
-  - **While `agent_changes` is not saved** (a switch to `review` whose
-    save failed, reported unsaved; `direct` is published only once saved),
-    the node acts only on the mode a restart keeps: an agent's enrollment
-    approval, and a restore or rollback that gives keys to enrolled
-    agents, are refused with the new admin code `agent_changes_unsaved`
-    until the operator sets the mode again to save it. A restore or
-    rollback checks its delegation digest first, and is refused so once
-    the digest matches. A request's listing, the restore preview and a
-    rollback's refusal carry `agent_changes_unsaved`; apadmin's enrollment
-    popup marks the mode "(not saved)", its confirmation and the Backups
-    page's restore and rollback confirmations say "not saved; save it in
-    Settings first" as a warning, and `apadmin clients list` and
-    `apadmin restore preview` (and a refused rollback) print a line saying
-    the signer refuses until it is saved. In recovery, where apadmin opens
-    no Settings, the refusal and the confirmations say to restart the
-    daemon, which starts under the saved mode, or for a restore to leave
-    the agents' keys out. Clients' approvals, and restores that give
-    agents nothing, are unaffected.
-  - **Formal models:** `change_queue.tla` gains the direct path
-    (`CQ11_DirectOnlyUnderDirectMode`, with three negative controls on the
-    mode's reads and its lock; `CQ12_DirectChangesNeverWaitForReview`,
-    `CQ13_ReservedOnlyWhileUnlocked` and `CQ14_ReservedOnItsBase`, with
-    the negative controls `change_queue_negative_directrelease.cfg` and
-    `change_queue_negative_admitlocked.cfg`) and the direct
-    configurations, `change_queue_direct_gen2.cfg` among them;
-    `recovery_binding.tla` gains `RB7_AgentsGivenOnlyUnderSavedMode`, over
-    enrollment approvals and restores, with the negative controls
-    `recovery_binding_negative_unsaved.cfg` and
-    `recovery_binding_negative_restoreunsaved.cfg`.
 
 - **Generation refuses a parameter it would drop.** A key type takes only
   the creation parameters it declares, and any other is now refused as
@@ -600,92 +507,41 @@ before it was renamed `enroll`.
   refuses both (`composeddsa.GeneratedParameterError`), whatever the
   template's schema or mode. A template already in a store still loads.
 
-- **Agents read who authorizes an account.** `POST /accounts/authorizers`,
-  for agents only (`policy.view`, which clients do not hold), reads accounts'
+- **Clients that may deploy read who authorizes an account.**
+  `POST /accounts/authorizers` (`policy.view`) reads accounts'
   authorizers through the node's own algod, so apagent can check that a
   deployment's declared rekeys happened. It writes nothing.
-  - The request names a `network`, a `key` the agent generated, which admits
-    the agent as it does for a key's policy read (404 `not_found` for a key
-    the node does not hold, 403 `forbidden` for a client's, another agent's
-    or one that records no generator), and 1 to 16 distinct Algorand
-    `accounts`. The key does not scope the accounts: an agent may read any
-    account's authorizer, which is public chain data. Any other `accounts`,
-    a missing `network` or `key`, or a network the node does not map is 400
-    `bad_request`.
-  - The policy reads' 403 message for a key the agent did not generate is
-    now "an agent may name only keys it generated", the authorizer read's
-    too; the code is still `forbidden`.
+  - The request names a `network`, a `key` the node holds (404 `not_found`
+    for any other), and 1 to 16 distinct Algorand `accounts`. The key does
+    not scope the accounts, whose authorizers are public chain data. Any
+    other `accounts`, a missing `network` or `key`, or a network the node
+    does not map is 400 `bad_request`.
   - The answer has `network`, `genesis_hash`, `round` (the earliest read),
     `accounts[]` with each read account's `address` and `authorizer` (its
     auth address, or the account itself when it has none), and `unread[]`,
     the accounts whose own read failed. It carries no balance. The read
     lasts at most 15 seconds; when no account is read, the answer is 503
     `unavailable` with a fixed message, as for asset lookups.
-  - Asset lookups' budget of 20 a minute per principal is now the chain-read
-    budget: an asset lookup counts one, an authorizer read one for each
-    account. An authorizer read counts once it passes its checks, the
-    network's mapping and the key's included, so an unmapped network counts
-    nothing. A read the budget has no room for is 429 `rate_limited` and
-    counts nothing. The `rate_limited` message names chain reads.
-  - Its fixtures are in `test/contracts/agentapi/`; the SDK contract is
-    unchanged. `internal/signerclient` adds `AccountAuthorizers`.
+  - Asset lookups and authorizer reads share one budget of 20 chain reads a
+    minute for each client: an asset lookup counts one, an authorizer read one
+    for each account. An authorizer read counts once it passes its checks. A
+    read the budget has no room for is 429 `rate_limited` and counts nothing.
 
-- **Every agent's enrollment approval is bound to the `agent_changes`
-  mode, a no-key agent included.** Approving an agent enrolls it under the
-  node's mode, which decides whether its changes wait for the operator's
-  review. An approval that gave no key took no digest, so a switch to
-  `direct` after the operator saw an agent's request under `review` let the
-  agent's changes apply without review, unconfirmed. Admin protocol v16:
-  `approve_enrollment`'s `delegation_digest` is now required for every
-  agent, and an agent's listing always carries one.
-  - An agent's request, in `pending_enrollments_list` and
-    `client_enrollment_request`, carries `agent_changes` and
-    `delegation_digest` whether or not any key records the agent; with none
-    the digest (`adminproto.ModeAndKeysDigest`) is over the mode and an
-    empty key list, `"delegations":[]`, in the `aplane.delegation.v1`
-    encoding. A client's request carries neither.
-  - The approval of an agent that no key records refuses a missing digest,
-    or one taken under the other mode, with
-    `enrollment_delegation_mismatch`, reporting the mode and the digest to
-    send back. The check runs under the store mutation lock, which every
-    `agent_changes` update takes, so no switch lands between it and the
-    publish. A client's approval is unchanged and still refuses a digest.
-  - apadmin's TUI confirmation shows the mode on the role row with what it
-    does with the agent's changes: "Role: agent, changes held for your
-    review (agent_changes review)", or under `direct` "changes applied
-    without your review", drawn as a warning. It still fits 80x24 under the
-    tallest status bar with a label, a refusal and a key. The enrollment
-    popup's row shows the mode beside the key count, "no aplane key"
-    included. `apadmin clients list` prints the mode and its effect, and
-    the digest to approve with, for every agent, and `clients approve
-    --role agent` needs `--delegation-digest` for one given no key too.
-  - An agent's `CLIENT_ENROLLED` audit record carries the new field
-    `agent_changes`: the mode the approval's digest confirmed and the
-    agent was enrolled under, with or without keys. A client's carries
-    none.
-  - `recovery_binding.tla` models the no-key approval's digest
-    (`NoKeyApprovalBindsMode`); its negative control,
-    `recovery_binding_negative_nokey.cfg`, the code before this change,
-    violates `RB6_EnrollmentGivesOnlyWhatWasConfirmed`.
-
-- **Agents compare a key they hold with a generation request.**
-  `POST /admin/generate/compare`, for agents only (the new action
-  `keys.compare`, which the product admin's allowlist also holds and
-  clients do not), takes `/admin/generate`'s request and the `address` of a
-  key the agent generated, so apagent can tell whether the key it holds
+- **Clients that may deploy compare a held key with a generation request.**
+  `POST /admin/generate/compare` (`keys.compare`) takes
+  `/admin/generate`'s request and the `address` of a
+  key the node holds, so apagent can tell whether the key
   under a deployment's label is the one the deployment would create. It
   creates nothing.
   - `address` names the key as the node does, in canonical form: an
     Algorand address on a signer, a Witness Key ID on a cosigner. Any other
     value is 400 `bad_request`. A key the node does not hold is 404
-    `not_found`; a client's, another agent's, or one that records no
-    generator is 403 `forbidden`, as for the policy reads.
+    `not_found`.
   - The key is read from the store under the mutation lock, never from the
     key index the signer serves, which a reload that failed after a key
     change leaves behind the store. A keys directory with an entry that
     does not read, a damaged key file or a file that is no aplane key, is
-    refused with 500 `internal`, as an agent's enrollment approval refuses
-    it: what the store records is not known.
+    refused with 500 `internal`: what the store records is not known.
   - The request is prepared as `/admin/generate/prepare` prepares it, with
     every check generation makes before it builds the key, so a request
     generation would refuse is refused rather than compared, unless only
@@ -705,95 +561,16 @@ before it was renamed `enroll`.
     the answer is `unverifiable`. A rotating request always is: the network
     it must name is kept only in the key's encrypted payload. A native or
     witness request with a parameter is refused, as its generation is.
-  - The answer names facts, never the key's values, but it tells the agent
-    whether each value its own key records equals the request's, those
+  - The answer names facts, never the key's values, but it tells the client
+    whether each value the key records equals the request's, those
     `/keys` does not list and a rekey-to list's entries, as one list,
-    included. Any other key is refused before the request is prepared.
+    included.
   - `/admin/generate/prepare` now refuses, as generation does, a key type
     with neither a LogicSig provider nor a generator, and checks a rotating
     key type's network: a request generation would refuse, one with no
     network or an unknown one, is refused there too.
-  - Its fixtures are in `test/contracts/agentapi/`; the SDK contract is
-    unchanged. `internal/signerclient` adds `CompareGeneration`.
 
-- **apadmin says what switching `agent_changes` to `direct` delegates, and
-  change summaries name who decided.** The admin protocol stays at v15,
-  additions only.
-  - The Settings panel's confirmation of the switch to `direct` now says
-    what it delegates: every agent enrolled now or later; the node default,
-    which governs every key without its own policy, other agents', restored
-    and future keys included; assets added to the ASA set; cosigner
-    references imported; and that an agent can remove a policy check, or
-    add an external lookup that sends transaction facts to a server it
-    names, while a source token goes only where the operator set it for.
-    Its lists of the enrolled agents and of the keys following the node
-    default show as many as the window leaves room for, at least one of
-    each with the rest counted. At 80x24 under a status bar of one row the
-    effects, the buttons and at least one of each list fit without
-    scrolling; under a taller status bar the popup scrolls, as before, and
-    each opening starts at its title and effects.
-  - A change summary, in `changes_list`, `change_review`,
-    `approve_change_result` and `reject_change_result`, carries `decided_by`
-    once the change was approved or rejected: `operator`. The node derives
-    it when it reads the queue, so the queue file is unchanged. The Changes
-    pane's details show it on the row of when the change ended ("Ended:
-    <time>, decided by the operator"), and `apadmin changes list` and
-    `show` print it.
-
-- **An agent's enrollment approval is bound to the keys it gives.**
-  Approving an agent gives it management of every aplane key on the node
-  that records it as the generator (`generated_by` `agent:<fingerprint>`):
-  a re-enrolled agent's own keys, and any restored while its request
-  waited. The operator now confirms them. Admin protocol v15, additions
-  only.
-  - An agent's request, in `pending_enrollments_list` and
-    `client_enrollment_request`, lists those keys in `delegated[]` (selector,
-    key type and label, at most 64, with `delegated_omitted` counting the
-    rest), the node's `agent_changes` mode, and `delegation_digest` over
-    both, read from the published key index while the signer is unlocked.
-  - `approve_enrollment` takes an optional `delegation_digest`. Under the
-    store mutation lock, before it ends the agent's earlier changes or
-    enrolls it, the signer reads the generation the store root selects and
-    refuses a missing or different digest with the new code
-    `enrollment_delegation_mismatch`, reporting the keys, the mode and the
-    digest to send back. Every agent's approval takes a digest, one given no
-    key included (over the mode and no key, as the entry above describes); a
-    client's takes none. While the published key index, from which the
-    agent's management of the keys is read, lists other keys than the store
-    (a reload that failed after a key change), the approval is refused with
-    the new code `key_index_stale` until a reload catches up. The request
-    and its role are checked first, in the queue the signer stands committed
-    to (after a queue write that failed and left the file unreadable, the
-    queue that write intended, which `list_pending_enrollments` now lists
-    too), so an approval with no waiting request, or for another role, is
-    `invalid_request` whatever else is wrong. An agent's approval is refused
-    with `signer_locked` while the signer is locked and `recovery_blocked`
-    in recovery; a client's is unchanged. `approve_enrollment_result` lists
-    the keys, and the agent's `CLIENT_ENROLLED` record names them in
-    `delegated_keys`.
-  - The digest is shared with restore and rollback as
-    `adminproto.DelegationDigest`, version `aplane.delegation.v1` (it was
-    `aplane.restore-delegation.v1`), so a restore digest taken before this
-    release no longer matches.
-  - apadmin's TUI confirms every agent approval on its own screen, from the
-    popup's APPROVE and from `a` in the Clients pane: the full fingerprint,
-    the role and the keys it gives, with Cancel focused, armed as the popups
-    are (a key that confirms waits a second after what it shows came into
-    view); a refusal for what it gives shows what it gives now, to confirm
-    again. It sits over the screen it was opened from as the popups do:
-    results that arrive meanwhile update that screen, and closing it shows
-    them. One confirmation is open at a time: other requests, signing ones
-    included, wait behind it; once its approval is sent, Esc leaves it and
-    the reply is reported wherever the operator is. Every enrollment answer
-    is settled only by the reply, the untyped error or the failed send that
-    names its request ID, and is then reported. `apadmin clients list` prints the keys and the digest under an
-    agent's request in place of its generated count, and
-    `apadmin clients approve` takes `--delegation-digest`; a refusal prints
-    the digest to add. Every key label shown is escaped.
-  - `recovery_binding.tla` checks this as RB6, with a negative control that
-    skips the digest check.
-
-- **Agents propose cosigner references.** `POST /changes` takes kind
+- **Clients that may deploy propose cosigner references.** `POST /changes` takes kind
   `reference`, on a signer node only; a cosigner node answers 403.
   - **What it carries:** a `name` and the cosigner's public witness
     document (`aplane.witness-key-public.v1`), as `apadmin cosigner import`
@@ -801,8 +578,8 @@ before it was renamed `enroll`.
     most 64 characters.
   - **Filing refusals:**
     - The same key already under the name, or under another name, is
-      `409 no_change`. An agent names a cosigner it already has by its
-      Witness Key ID.
+      `409 no_change`. A client names a cosigner the node already has
+      by its Witness Key ID.
     - Anything else under the name is `409` with the new code
       `reference_in_use`.
   - **Staleness:** a reference change goes stale only against its own name
@@ -832,15 +609,15 @@ before it was renamed `enroll`.
     (reference receipts agree with the file) and CQ10 (an approved asset
     stales every pending policy change), with negative controls.
 
-- **Agents propose assets for the ASA set.** `POST /changes` takes kind
-  `asset`: a `network` and an `asset_id`, and nothing the agent observed.
+- **Clients that may deploy propose assets for the ASA set.** `POST /changes` takes kind
+  `asset`: a `network` and an `asset_id`, and nothing the client observed.
   - **Filing:** the node reads the asset from its own algod, outside the
     store mutation lock, and files what it read. The change's content
     digest covers the observation.
     - **Refusals:** an asset already in the set is `409 asset_in_set`.
       One the algod lacks is `404 not_found`. A network remapped while the
       asset was being read is `409 policy_snapshot_changed`.
-    - **Limits:** an agent proposes a given asset once at a time
+    - **Limits:** a client proposes a given asset once at a time
       (`409 change_conflict`), and an asset filing counts against both
       the filing and the asset-lookup budgets.
   - **Approval:** the node reads the asset again first.
@@ -861,19 +638,19 @@ before it was renamed `enroll`.
     and its new negative control drops an asset change's own base check.
 
 - **apadmin has a Changes pane.** `a` on the key list opens it.
-  - **Layout:** changes are grouped by agent, with its full fingerprint
+  - **Layout:** changes are grouped by client, with its full fingerprint
     and label, open changes first and ended ones as dimmed receipts.
     The review is the text `apadmin changes show` prints.
   - **Approve:** the operator confirms the change ID and its whole content
     digest. Each approval is its own commit, and at most two changes are
     approved in one run, stopping at the first that is not applied.
   - **Reject:** takes an optional reason of up to 256 bytes, which the
-    agent reads.
+    client reads.
   - **`changes_changed`:** a new content-free admin notification, sent to
     the owner session whenever the queue changes, keeps the pane current.
     Batch login now skips notifications that arrive before the status.
   - **Escaping:** a change review is ASCII-only in the TUI and in batch
-    output, with every agent- or node-supplied string escaped.
+    output, with every client- or node-supplied string escaped.
     - The policy pagers hard-wrap long words and start continuation rows
       with `| `.
     - Policy diffs (`apadmin policy apply/diff`, the TUI's apply review
@@ -882,183 +659,124 @@ before it was renamed `enroll`.
   - `apadmin changes show` fails, with no approve line, when it cannot
     compare the documents with the node's policy.
 
-- **Agents file policy changes for the operator's review.**
-  - **Agent routes:** `POST /changes`, `GET /changes`,
-    `GET /changes/{id}` and `DELETE /changes/{id}`, for agents only
-    (`changes.propose`).
-  - **What a change is:** documents for the node default or for keys the
-    agent generated, filed against the policy base the agent read from
+- **Clients that may deploy file changes for the operator's review.**
+  - **Routes:** `POST /changes`, `GET /changes`,
+    `GET /changes/{id}` and `DELETE /changes/{id}` (`changes.propose`).
+  - **What a policy change is:** documents for the node default or for keys the
+    node holds, filed against the policy base the client read from
     `/policy/context`. A base the node has moved from makes the change
     `stale`.
-  - **Effect:** none until the operator approves it, under
-    `agent_changes: review`; under `direct` the filing applies it (the
-    first entry above). A repeated `request_id` replays the change it
-    filed.
-  - **New codes:** `policy_invalid`, `no_change`, `change_conflict`,
-    `change_queue_full` and `change_not_pending`, in
-    `test/contracts/agentapi/`.
+  - **Effect:** none until the operator approves it. No change applies any
+    other way, and no client decides one. A repeated `request_id` replays the
+    change it filed.
+  - **Codes:** `policy_invalid`, `no_change`, `change_conflict`,
+    `change_queue_full` and `change_not_pending`.
   - **The queue** is `identities/default/pending_changes.json`, outside the
     generation tree and never in a backup.
-    - **Limits:** 16 changes and 8 MiB open per agent, and 64 and 32 MiB
+    - **Limits:** 16 changes and 8 MiB open per client, and 64 and 32 MiB
       per node.
-    - **Rate:** 30 filings and withdrawals a minute per agent.
+    - **Rate:** 30 filings and withdrawals a minute per client.
     - **Lapse:** pending changes and receipts lapse after 7 days.
     - **States:** `pending`, `applying`, `applied`, `failed`, `unknown`,
       `rejected`, `withdrawn`, `expired`, `stale` and `revoked`.
   - **Operator commands:** the new admin messages `list_changes`,
     `get_change_review`, `get_change_document`, `approve_change` and
-    `reject_change` back `apadmin changes list|show|approve|reject`. The
-    admin protocol stays at v15, additions only.
+    `reject_change` back `apadmin changes list|show|approve|reject`.
   - **Approval** runs under the store mutation lock. It checks the content
-    digest, the agent's enrollment and key ownership, and the base. It then
+    digest, that the client is enrolled and may deploy, that the node holds
+    each key named, and the base. It then
     reserves the change durably, writes a durable audit intent, and
     commits a generation carrying the operation ID `change-<id>`.
     - Every unlock resolves a change an interrupted approval left
       `applying`, from the store's lineage.
-  - **Revocation:** revoking an agent retires its pending changes, and an
-    agent key's enrollment approval first retires any left from a lost
-    retirement.
-  - **An unreadable queue:** it refuses every change request, and every
-    agent enrollment, until `apstore changes discard` removes it with the
-    daemon stopped. Signing never depends on the queue.
-  - `change_queue.tla` models the queue, with eight invariants and their
-    negative controls.
+  - **Revocation:** revoking a client, or taking "may deploy" from it, ends its
+    pending changes. Enrolling a key, by approval or import, and letting it
+    deploy each first end any a lost retirement left.
+  - **An unreadable queue:** it refuses every change request, every
+    enrollment and every grant, until `apstore changes discard` removes it
+    with the daemon stopped. Signing never depends on the queue.
+  - `change_queue.tla` models the queue and the grant, each guard with a
+    negative control.
 
 - **The SDKs are for spender clients: signing and account inventory.** The
-  agent-only routes (`/cosigners`, `/policy/context`, `/policy/default`,
-  `/policy/keys/{selector}`, `/assets/lookup`) leave the Go, Python and
-  TypeScript SDKs, with the error codes only they answer
-  (`policy_snapshot_changed`, `asset_in_set`, `rate_limited`). Their one
+  deployment routes and the error codes only they answer are not in the Go,
+  Python and TypeScript SDKs. Their one
   consumer is apagent, which ships from this repository and uses
-  `pkg/signerapi` directly. Their contract fixtures and error codes move to
-  `test/contracts/agentapi/`, which is tested here and never copied to the
-  SDK repository; `test/contracts/signerapi/` stays the contract the SDKs
-  mirror. No wire behavior changes.
+  `pkg/signerapi` directly. Their contract fixtures and error codes are in
+  `test/contracts/deployapi/`, which is tested here and never copied to the
+  SDK repository; `test/contracts/signerapi/` is the contract the SDKs
+  mirror.
 
-- **Agents read policy.** Four routes, open to agents only
-  (`policy.view`, which clients do not hold over HTTP):
+- **Clients that may deploy read policy.** Four routes (`policy.view`):
   - `GET /policy/context`: the node role, rules version, networks, ASA
     table, and the context, policy-set and snapshot digests.
   - `GET /policy/default` and `GET /policy/keys/{selector}`: the governing
     document, its `source` (`own` or `default`) and digest. A `snapshot`
     query parameter pins the read; a moved snapshot is refused with 409 and
-    the new code `policy_snapshot_changed`. An agent reads the policy only of
-    keys it generated: any other is 403 `forbidden`.
+    the new code `policy_snapshot_changed`.
   - `POST /assets/lookup`: one observation of an asset the node's ASA set
     could add, through the node's algod, its `total` a decimal string. An
     asset the set already has is refused with 409 and the new code
     `asset_in_set`, one the algod does not have with 404 `not_found`. Each
     principal makes at most 20 lookups a minute, refused ones included;
     past that, 429 and the new code `rate_limited`.
-  - `/status` reports the node's `agent_changes` mode.
   - The admin protocol's `lookup_asa` answers `not_found` for an asset the
     node's algod does not have (it was `lookup_failed`), and its read ends
     with the admin session.
 
-- **A restore that gives keys to agents needs the operator's confirmation,
-  and the new `agent_changes` setting says how agents' changes take
-  effect.** Admin protocol v15.
-  - A restore gives a key to an agent when the credential it writes records
-    an agent enrolled on the node (`generated_by` `agent:<fingerprint>`) and
-    the node has no readable credential for the key recording the same
-    agent. `restore_preview` marks each such key (`delegates_to`) and reports
-    the node's `agent_changes` mode; `restore_backup` must then carry the
-    preview's `delegation_digest`, over those keys and the mode. The signer
-    checks it under the store mutation lock before it writes anything and
-    refuses a missing or different digest with the new code
-    `restore_delegation_mismatch`, naming the keys in `delegated[]`. Every
-    outcome after the check, and the restore audit record
-    (`delegated_keys`), name the keys.
-  - `rollback_restore` is checked the same way, since undoing a restore can
-    give a key back to an agent. It takes an optional `delegation_digest`;
-    with no preview, its refusal reports the keys, the mode
-    (`agent_changes`) and the digest to send back (`delegation_digest`).
-    `apadmin restore rollback --delegation-digest`, and the TUI's undo asks
-    to confirm them.
-  - `apadmin restore preview` takes `--address` and prints the digest of
-    that selection; `apadmin restore apply` takes `--delegation-digest`. The
-    Backups page flags each such key and confirms them beside the Restore
-    button.
-  - `agent_changes` (`review` by default, or `direct`) is a writable admin
-    setting, saved in `identities/default/config.yaml` and reported in
-    `admin_settings`. `review` is the restrictive value. apadmin's Settings
-    panel lists the enrolled agents and the keys following the node default
-    before it switches to `direct`. Agents cannot file changes yet; the mode
-    is in place for when they can.
-  - An enrollment approval now publishes under the store mutation lock, so
-    no agent appears between a restore's check and its commit, and the
-    daemon loads the enrollment registries and queue before its admin
-    listener starts. The check counts what the agent registry stands
-    committed to, including a failed write's intended registry. The formal
-    model `recovery_binding.tla` checks this as RB5, with a negative control
-    for each of the three guards.
-
-- **Agents generate under their own rules, and two routes are new.**
-  - An agent's `POST /admin/generate` needs a `label`, and names a cosigner
-    only by the Witness Key ID of a reference on the node, in the
-    `cosigner` parameter: a `cosigner_public_key` or a reference name is
-    refused with 400 `bad_request`. Under the store's mutation lock the ID
-    resolves to the reference, and the account must embed that reference's
-    key and type and no other cosigner, so under `agent_changes: review`
-    the operator's reference review covers every cosigner an agent's
-    account embeds; under `direct` an agent's own reference change can
-    import one. A `cosigner` on a key
-    type that takes none is refused, not ignored.
-  - Any caller's generation may give a `label`; one another aplane key on
+- **A generation may be previewed, and may carry a label.**
+  - `POST /admin/generate` takes a `label`; one another aplane key on
     the node holds is refused with 409 and the new code `label_in_use`.
-  - `POST /admin/generate/prepare` previews a generation for clients and
-    agents: the normalized parameters, the host contract with a cosigner's
-    Witness Key ID, and the warnings, under the caller's rules. It creates
-    nothing.
-  - `GET /cosigners`, for agents only (`cosigners.view`), lists the imported
-    cosigner references by name, type and Witness Key ID, used or not.
-  - `/status` carries `role`, the caller's (`client` or `agent`).
+  - `POST /admin/generate/prepare` previews a generation for any client: the
+    normalized parameters, the host contract with a cosigner's Witness Key
+    ID, and the warnings. It creates nothing.
+  - `GET /cosigners` (`cosigners.view`), for clients that may deploy, lists
+    the imported cosigner references by name, type and Witness Key ID, used
+    or not.
   - The SDKs follow in Go, Python and TypeScript: `label` on generation, its
     preparation, the key's `label` and `generated_by`, the status `role` and
     the `label_in_use` code.
-- **Breaking: an enrolled key has a role, client or agent.** A key now asks
-  to be enrolled in a role, and the registry that holds it decides what it may
-  do. Clients are as before, in `authorized_keys`. Agents are new, in
-  `agent_keys` beside it: an agent's key reads the node's public inventory
-  (`/status`, `/keys`, `/keytypes`, `/cosigners`) and generates aplane keys, recorded as its
-  own (`generated_by` `agent:SHA256:…`), and every other route answers it 403.
-  An agent never signs, deletes, starts a recovery or administers.
-  - A key asks for the agent role with the SSH exec command `enroll-agent
-    [<label>]`; apshell's `enroll` asks for the client role, as before. A key
-    holds one role at a time: a key another role holds is refused until the
-    operator revokes it, and a key whose request for one role waits is refused
-    for the other until that request is answered or lapses. No key is in both
-    registries, and a start whose registries share a key refuses to serve.
-  - The admin protocol is version 14. `approve_enrollment` requires `role`,
-    the role the operator approved, and is refused unless it is the request's,
-    so an approval never applies to a request that changed since the operator
-    saw it. Enrollment requests and enrolled keys carry `role`, and a request
-    carries `generated_keys`, how many aplane keys the key has generated on
-    the node, absent while the signer is locked.
+- **The operator says which enrolled keys may deploy.** Building a deployment
+  on a node takes four actions beyond signing and key generation: reading the
+  cosigner references, comparing a held key with a generation request, reading
+  every policy, asset and account authorizer the node can, and filing changes
+  for the operator's review. An enrolled key has them only once the operator
+  turns on "may deploy" for it; every other client does what clients did
+  before. Admin protocol v19.
+  - **Off by default:** a key enrolled, imported or enrolled again starts
+    without it, and an enrollment request cannot ask for it. It holds on one
+    node only.
+  - **In apadmin:** the Enrolled Clients screen shows "may deploy" beside a
+    key, and `d` turns it on, after a confirmation that says what it allows, or
+    off at once. `apadmin clients deploy on|off FINGERPRINT` does the same,
+    `on` asking on the terminal, and `apadmin clients list` shows it.
+  - **Stored** as the option `aplane-deploy` on the key's `authorized_keys`
+    line, the one option the file may carry. It is read for each request, so
+    open connections follow a change at once.
+  - **Turning it off** also ends the key's pending changes. A change filed
+    before is never approved after, also once the key may deploy again.
+  - **Refusal:** the deployment routes answer 403 with the new code
+    `deploy_not_allowed`, naming the key's fingerprint.
+  - The audit log records `CLIENT_DEPLOY_INTENT` before a key is let deploy,
+    and `CLIENT_DEPLOY_CHANGED` for each change.
+- **An enrolled key has a role.** The one role is `client`. `/status` carries
+  the caller's `role`, and so do enrollment requests, enrolled keys,
+  `approve_enrollment`, which is refused unless its role is the request's, and
+  the audit's enrollment, rejection, revocation and SSH session records.
   - `pending_enrollments.json` is `schema_version: 2`, with a `role` per
     request; a version 1 queue fails to load.
-  - apadmin's Enrolled Clients screen lists requests and keys under a heading
-    per role, approves a row in its role, and shows a request's generated
-    count; an agent's popup says it is one. `apadmin clients approve` takes
-    `--role client|agent` (`client` when not given), and `clients list` prints
-    each row's role and a request's generated count. apapprover answers client
-    requests only and shows an agent's as a line pointing to apadmin.
-  - Revocation covers every role, and now also sets a flag on each of the
+  - An enrollment request carries `generated_keys`, how many aplane keys the
+    key has generated on the node, absent while the signer is locked.
+  - An enrollment, by approval or import, publishes under the store mutation
+    lock, and the daemon loads the enrollment registry and queue before its
+    admin listener starts.
+  - Revocation now also sets a flag on each of the
     key's connections, under the lock key generation and deletion admit
     under: a generation or deletion admitted after the revocation is refused
     with 401 `unauthorized`, even if the key was enrolled again meanwhile.
     A connection is flagged too when it ends, so a generation or deletion
     still in flight when its client disconnects is refused rather than
-    completed.
-    The audit records each enrollment, rejection, revocation and SSH session
-    with its `role`, and the agent's principal is `agent:SHA256:…`.
-  - Fixed while modeling the roles: an enrollment checked against another
-    role's registry as it stood, not as it was durable, so after a revocation
-    from that role that applied but did not sync, a crash could leave both
-    registries holding the key. An enrollment now waits for the other
-    registries to sync. The enrollment model (`enrollment_queue.tla`) covers
-    roles, and a new one, `connection_revocation.tla`, covers what a
-    revocation does to live connections.
+    completed. A new formal model, `connection_revocation.tla`, covers it.
 - **Breaking: every new key records who wrote it, and may carry a label.**
   An aplane key now holds its provenance: `generated_by`, the principal that
   generated or imported it (`system:product-admin` for the admin,
@@ -1081,7 +799,7 @@ before it was renamed `enroll`.
     parameters), is refused with `invalid_request`, and the key keeps its
     record. Before, either rewrote the key file. Delete the key first to
     write it again.
-  - The admin protocol is version 13: `generate_key` takes `label` in place
+  - In the admin protocol, `generate_key` takes `label` in place
     of the unused `name`, `import_key` takes `label`, and the key list
     carries `label` and `generated_by` in place of `name`.
   - apadmin takes a label: Tab on the Generate form reaches a label field,

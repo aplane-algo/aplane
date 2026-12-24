@@ -60,11 +60,11 @@ func ClientAllowedActions() []auth.Action {
 }
 
 // DeploymentActions returns what a client key the operator lets deploy
-// (auth.Identity.MayDeploy) may do besides ClientAllowedActions. It is what building a deployment on the node takes beyond
-// signing and key generation: reading the cosigner references, comparing a
-// held key with a generation request, reading every policy, asset and
-// account authorizer the node can, and filing changes, which wait for the
-// operator's review. A key has it whole or not at all.
+// (auth.Identity.MayDeploy) may do besides ClientAllowedActions: what building
+// a deployment on the node takes beyond signing and key generation. It reads
+// the cosigner references and every policy, asset and account authorizer the
+// node can, compares a held key with a generation request, and files changes,
+// which wait for the operator's review. A key has it whole or not at all.
 func DeploymentActions() []auth.Action {
 	return []auth.Action{
 		auth.ActionCosignersView,

@@ -420,7 +420,7 @@ keys:
 	vault.AddKey(testPrincipal, req("a"))
 	vault.AddKey(testPrincipal, req("b"))
 	vault.AddKey(testPrincipal, req("b"))
-	vault.AddKey("agent:SHA256:someone-else", req("c"))
+	vault.AddKey("client:SHA256:someone-else", req("c"))
 	d := vault.AddKey(testPrincipal, req("d"))
 	vault.SetComparison(d.Address, signerapi.AdminGenerateCompareResponse{Result: signerapi.ComparisonDiffers,
 		Differences: []signerapi.ComparisonDifference{{Fact: signerapi.ComparisonFactParameter, Name: "recipients"}}})
@@ -969,7 +969,7 @@ func TestPlanPolicyStates(t *testing.T) {
 
 	// A label held by another agent: its policy is not this agent's.
 	n = newTestNet(t, planExample, planExampleFiles(t))
-	n.nodes["vault"].AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
+	n.nodes["vault"].AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
 	requireOp(t, n.plan(), "pol:vault", StatusConflict, CodeKeyNotOwned)
 
 	// Nor is it known which of two keys with the label the document is for.

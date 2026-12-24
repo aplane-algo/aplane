@@ -58,7 +58,7 @@ func TestDeploymentApplyExitCodes(t *testing.T) {
 	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitFailed || !strings.Contains(got.stdout, "agent_revoked") || !strings.Contains(got.stdout, "vault's operator acts on") {
 		t.Fatalf("revoked = %+v", got)
 	}
-	vault.AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
+	vault.AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
 	if got := runApdeploy(t, "", "-d", dir, "apply", file, "--json"); got.code != exitFailed || !strings.Contains(got.stdout, `"code": "resolve_conflict"`) || !strings.Contains(got.stdout, `"writes": []`) {
 		t.Fatalf("conflict = %+v", got)
 	}

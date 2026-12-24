@@ -161,7 +161,7 @@ func TestDeploymentPlan(t *testing.T) {
 	}
 
 	// A conflict exits 1.
-	vault.AddKey("agent:SHA256:someone-else", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
+	vault.AddKey("client:SHA256:someone-else", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
 	if got := runApdeploy(t, "", "-d", dir, "plan", file); got.code != exitFailed || !strings.Contains(got.stdout, "label_held_by_other") {
 		t.Fatalf("deployment plan with a conflict = %+v", got)
 	}

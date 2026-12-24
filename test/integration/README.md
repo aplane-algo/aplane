@@ -203,10 +203,9 @@ logs. For a refused one, the test names the node that refuses, finds nothing of
 it on the chain, and has the other node sign it alone. The helpers are in
 `acceptance_spend_test.go`:
 
-- `TestAcceptancePairUnderReview`: a signer and a cosigner whose operators
+- `TestAcceptancePair`: a signer and a cosigner whose operators
   approve each change with `apadmin`; a payment the cosigner refuses, and one
   the signer refuses
-- `TestAcceptancePairDirect`: the same deployment under `agent_changes: direct`
 - `TestAcceptanceTwoSignersTwoCosigners`: each account spends with its own
   cosigner, and another cosigner's signature does not stand in for it
 - `TestAcceptanceAccountsWithAHistory`: accounts that were rekeyed before, whose
@@ -225,7 +224,7 @@ Plans a deployment with `apdeploy`'s workflows against two running nodes, a
 signer and a cosigner:
 
 - `TestApdeployPlansAgainstRealNodes`: from empty nodes to a converged plan,
-  each step the one the plan names, done through an agent's routes and approved
+  each step the one the plan names, done through the deployment routes and approved
   by the operator; then files that differ from what the nodes hold, open, stale
   and rejected changes, and a locked node. `internal/apdeployapp/fakenode` stands in
   for these nodes in the unit tests, so a difference found here is fixed there

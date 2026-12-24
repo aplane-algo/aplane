@@ -306,7 +306,7 @@ func authorizersCase(name, fixture string) deployRouteCase {
 // sends the method, path, query and body the route takes, accepts the
 // route's success status, and decodes the answer into its DTO without
 // dropping or renaming a field. Every deployapi fixture is served or sent.
-func TestSignerAPIContractAgentRoutesThroughClient(t *testing.T) {
+func TestSignerAPIContractDeployRoutesThroughClient(t *testing.T) {
 	used := map[string]bool{}
 	for _, tc := range deployRouteCases() {
 		used[tc.answer.fixture] = true
