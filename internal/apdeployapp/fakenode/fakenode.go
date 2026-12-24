@@ -734,13 +734,9 @@ func (n *Node) serveAuthorizers(w http.ResponseWriter, r *http.Request) {
 	if json.NewDecoder(r.Body).Decode(&req) == nil && req.Validate() == nil {
 		genesis = n.networks[req.Network]
 	}
-	_, held := n.held(req.Key)
 	switch {
 	case genesis == "":
 		writeError(w, http.StatusBadRequest, signerapi.ErrCodeBadRequest)
-		return
-	case !held:
-		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
 		return
 	case n.chainReads+len(req.Accounts) > chainReadsPerMinute:
 		writeError(w, http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)

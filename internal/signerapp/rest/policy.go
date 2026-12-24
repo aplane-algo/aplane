@@ -131,13 +131,11 @@ func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, re
 const accountReadTimeout = 15 * time.Second
 
 // AccountAuthorizers answers POST /accounts/authorizers: each account's
-// authorizer, from one read through the node's algod for the network. The
-// key the caller names, one the node holds, admits the caller; it does not
-// scope the accounts. Each account counts one against the principal's
-// chain-read budget, which asset lookups share. A request counts once it
-// passes its checks, the network's mapping and the key's included, so a
-// read the node then fails is counted too. The node keeps nothing, and the
-// read ends when the request does.
+// authorizer, from one read through the node's algod for the network. Each
+// account counts one against the principal's chain-read budget, which asset
+// lookups share. A request counts once it passes its checks, the network's
+// mapping included, so a read the node then fails is counted too. The node
+// keeps nothing, and the read ends when the request does.
 func (s Service) AccountAuthorizers(ctx context.Context, ir *productruntime.Runtime, req signerapi.AccountAuthorizersRequest) (*signerapi.AccountAuthorizersResponse, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return nil, err
@@ -156,9 +154,6 @@ func (s Service) AccountAuthorizers(ctx context.Context, ir *productruntime.Runt
 	genesisHash, ok := s.networks().GenesisHashForNetwork(req.Network)
 	if !ok {
 		return nil, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: "the node has no chain for that network"}
-	}
-	if err := checkHeldKey(ir, req.Key); err != nil {
-		return nil, err
 	}
 	if err := s.chargeChainReads(ctx, len(accounts)); err != nil {
 		return nil, err

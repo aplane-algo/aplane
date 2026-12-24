@@ -454,7 +454,7 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 			return err
 		},
 		func() error {
-			_, err := client.AccountAuthorizers(ctx, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: "HELD", Accounts: []string{"ACCT"}})
+			_, err := client.AccountAuthorizers(ctx, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: []string{"ACCT"}})
 			return err
 		},
 		func() error {

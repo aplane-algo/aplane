@@ -144,12 +144,11 @@ func nonCanonical(address string) string {
 	return address[:len(address)-1] + string(alphabet[last|1])
 }
 
-// A client reads, naming a key the node holds, who authorizes each account:
-// the auth address, or the account itself without one, at the earliest
-// round read, here the middle account's, answered last. A key the
-// node does not hold, a request whose accounts are not 1 to 16 distinct
-// canonical addresses, and a network the node does not know are refused,
-// none of them reading the chain; a locked signer reads nothing.
+// A client that may deploy reads who authorizes each account: the auth
+// address, or the account itself without one, at the earliest round read, here
+// the middle account's, answered last. A request whose accounts are not 1 to
+// 16 distinct canonical addresses, and a network the node does not know, are
+// refused, neither reading the chain; a locked signer reads nothing.
 func TestAccountAuthorizers(t *testing.T) {
 	server, _, deployer := routeTestSigner(t)
 	node := &algodAccounts{}
@@ -166,7 +165,7 @@ func TestAccountAuthorizers(t *testing.T) {
 			return nil
 		}
 	})
-	request := signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: accounts}
+	request := signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: accounts}
 
 	w := readAuthorizers(server, deployer, request)
 	if w.Code != http.StatusOK {
@@ -193,24 +192,21 @@ func TestAccountAuthorizers(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"a key the node does not hold", signerapi.AccountAuthorizersRequest{Network: "testnet", Key: accounts[1], Accounts: accounts},
-			http.StatusNotFound, signerapi.ErrCodeNotFound},
-		{"no key", signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: accounts}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"no network", signerapi.AccountAuthorizersRequest{Key: mine, Accounts: accounts}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"no accounts", signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"17 accounts", signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: testAccounts(17)}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"an account twice", signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: []string{accounts[0], accounts[1], accounts[0]}},
+		{"no network", signerapi.AccountAuthorizersRequest{Accounts: accounts}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
+		{"no accounts", signerapi.AccountAuthorizersRequest{Network: "testnet"}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
+		{"17 accounts", signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: testAccounts(17)}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
+		{"an account twice", signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: []string{accounts[0], accounts[1], accounts[0]}},
 			http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"an invalid address", signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: []string{accounts[0], "NOT-AN-ADDRESS"}},
+		{"an invalid address", signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: []string{accounts[0], "NOT-AN-ADDRESS"}},
 			http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"a non-canonical address", signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: []string{accounts[0], nonCanonical(accounts[1])}},
+		{"a non-canonical address", signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: []string{accounts[0], nonCanonical(accounts[1])}},
 			http.StatusBadRequest, signerapi.ErrCodeBadRequest},
-		{"an unmapped network", signerapi.AccountAuthorizersRequest{Network: "nowhere", Key: mine, Accounts: accounts}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
+		{"an unmapped network", signerapi.AccountAuthorizersRequest{Network: "nowhere", Accounts: accounts}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
 	}
 	for _, tc := range refusals {
 		routeError(t, tc.name, readAuthorizers(server, deployer, tc.req), tc.status, tc.code)
 	}
-	if w := readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: testAccounts(16)}); w.Code != http.StatusOK {
+	if w := readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: testAccounts(16)}); w.Code != http.StatusOK {
 		t.Fatalf("16 accounts = %d %s", w.Code, w.Body.String())
 	}
 	if got := node.readCount() - reads; got != 16 {
@@ -231,9 +227,8 @@ func TestAccountAuthorizersReadFailures(t *testing.T) {
 	server, _, deployer := routeTestSigner(t)
 	node := &algodAccounts{}
 	serveAlgod(server, node)
-	mine := generateAs(t, server, deployer, "guard")
 	accounts := testAccounts(3)
-	request := signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: accounts}
+	request := signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: accounts}
 
 	node.set(func(n *algodAccounts) { n.failing = map[string]bool{accounts[1]: true} })
 	w := readAuthorizers(server, deployer, request)
@@ -275,7 +270,6 @@ func TestAccountAuthorizersReadIsBoundedAndEndsWithTheRequest(t *testing.T) {
 	server, _, deployer := routeTestSigner(t)
 	node := &algodAccounts{}
 	serveAlgod(server, node)
-	mine := generateAs(t, server, deployer, "guard")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var (
@@ -298,7 +292,7 @@ func TestAccountAuthorizersReadIsBoundedAndEndsWithTheRequest(t *testing.T) {
 			}
 		}
 	})
-	w := readAuthorizersWithin(ctx, server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: testAccounts(1)})
+	w := readAuthorizersWithin(ctx, server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: testAccounts(1)})
 	if !bounded || left <= 0 || left > 15*time.Second {
 		t.Errorf("the read's deadline: set %v, %s away, want at most 15 s", bounded, left)
 	}
@@ -320,9 +314,8 @@ func TestAccountAuthorizersLogsWhyAReadFailed(t *testing.T) {
 	node := &algodAccounts{}
 	serveAlgod(server, node)
 	server.config.Algod["testnet"].Token = "SECRET-ALGOD-TOKEN"
-	mine := generateAs(t, server, deployer, "guard")
 	accounts := testAccounts(3)
-	request := signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: accounts}
+	request := signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: accounts}
 
 	node.set(func(n *algodAccounts) { n.versionsDown = true })
 	w := readAuthorizers(server, deployer, request)
@@ -373,20 +366,17 @@ func TestChainReadBudgetCountsAccountsAndAssetLookups(t *testing.T) {
 	server, _, deployer := routeTestSigner(t)
 	node := &algodAccounts{}
 	serveAlgod(server, node)
-	mine := generateAs(t, server, deployer, "guard")
 	read := func(n int) *httptest.ResponseRecorder {
-		return readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: testAccounts(n)})
+		return readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: testAccounts(n)})
 	}
 	lookup := func() *httptest.ResponseRecorder {
 		return serveAs(server, deployer, http.MethodPost, "/assets/lookup", signerapi.AssetLookupRequest{Network: "testnet", AssetID: 12345})
 	}
 
 	invalid := append(testAccounts(3), "NOT-AN-ADDRESS")
-	routeError(t, "an invalid address", readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: mine, Accounts: invalid}),
+	routeError(t, "an invalid address", readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: invalid}),
 		http.StatusBadRequest, signerapi.ErrCodeBadRequest)
-	routeError(t, "a key the node does not hold", readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: testAccounts(1)[0], Accounts: testAccounts(4)}),
-		http.StatusNotFound, signerapi.ErrCodeNotFound)
-	routeError(t, "an unmapped network", readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "nowhere", Key: mine, Accounts: testAccounts(16)}),
+	routeError(t, "an unmapped network", readAuthorizers(server, deployer, signerapi.AccountAuthorizersRequest{Network: "nowhere", Accounts: testAccounts(16)}),
 		http.StatusBadRequest, signerapi.ErrCodeBadRequest)
 	if w := read(16); w.Code != http.StatusOK {
 		t.Fatalf("16 accounts after the refusals = %d %s", w.Code, w.Body.String())
@@ -406,9 +396,8 @@ func TestChainReadBudgetCountsAccountsAndAssetLookups(t *testing.T) {
 	routeError(t, "an account past the budget", read(1), http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
 
 	other := enrollTestDeployer(t, server, "other")
-	theirs := generateAs(t, server, other, "other-1")
-	routeError(t, "a network with no algod", readAuthorizers(server, other, signerapi.AccountAuthorizersRequest{Network: "mainnet", Key: theirs, Accounts: testAccounts(16)}),
+	routeError(t, "a network with no algod", readAuthorizers(server, other, signerapi.AccountAuthorizersRequest{Network: "mainnet", Accounts: testAccounts(16)}),
 		http.StatusServiceUnavailable, signerapi.ErrCodeUnavailable)
-	routeError(t, "5 accounts after a counted failure", readAuthorizers(server, other, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: theirs, Accounts: testAccounts(5)}),
+	routeError(t, "5 accounts after a counted failure", readAuthorizers(server, other, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: testAccounts(5)}),
 		http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
 }

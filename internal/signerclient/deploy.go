@@ -66,8 +66,7 @@ func (c *Client) LookupAsset(ctx context.Context, req signerapi.AssetLookupReque
 }
 
 // AccountAuthorizers asks the node's algod who authorizes each of the
-// accounts, for a key the node holds (POST /accounts/authorizers).
-// The node keeps nothing.
+// accounts (POST /accounts/authorizers). The node keeps nothing.
 func (c *Client) AccountAuthorizers(ctx context.Context, req signerapi.AccountAuthorizersRequest) (*signerapi.AccountAuthorizersResponse, error) {
 	return doJSON[signerapi.AccountAuthorizersResponse](c, ctx, http.MethodPost, "/accounts/authorizers", req, answersOK, inventoryTimeout, "failed to read account authorizers")
 }

@@ -34,11 +34,10 @@ func (fs *Signer) rotatingDeps(ir *productruntime.Runtime) *signersigning.Rotati
 // chainReader reads chain state from the node configured for each network:
 // rotating accounts' authorizers; assets an operator confirms into the ASA
 // set; the balances a sign request's review shows its operator; the
-// authorizers a client reads (POST /accounts/authorizers: the key it names
-// admits the client, and it may read any account's authorizer, which is
-// public chain data); and, where an Indexer is configured, a rotating account's last rekey, for the
-// stage its search tries first. It is the one place the signer reads the
-// chain.
+// authorizers a client reads (POST /accounts/authorizers: any account's, which
+// is public chain data); and, where an Indexer is configured, a rotating
+// account's last rekey, for the stage its search tries first. It is the one
+// place the signer reads the chain.
 func (fs *Signer) chainReader() chainread.Reader {
 	makeClient := fs.makeAlgod
 	if makeClient == nil {

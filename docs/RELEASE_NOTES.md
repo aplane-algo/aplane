@@ -511,11 +511,10 @@ before it was renamed `enroll`.
   `POST /accounts/authorizers` (`policy.view`) reads accounts'
   authorizers through the node's own algod, so apagent can check that a
   deployment's declared rekeys happened. It writes nothing.
-  - The request names a `network`, a `key` the node holds (404 `not_found`
-    for any other), and 1 to 16 distinct Algorand `accounts`. The key does
-    not scope the accounts, whose authorizers are public chain data. Any
-    other `accounts`, a missing `network` or `key`, or a network the node
-    does not map is 400 `bad_request`.
+  - The request names a `network` and 1 to 16 distinct Algorand `accounts`,
+    any account's, since an authorizer is public chain data. Any other
+    `accounts`, a missing `network`, or a network the node does not map is
+    400 `bad_request`.
   - The answer has `network`, `genesis_hash`, `round` (the earliest read),
     `accounts[]` with each read account's `address` and `authorizer` (its
     auth address, or the account itself when it has none), and `unread[]`,

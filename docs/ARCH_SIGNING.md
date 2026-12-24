@@ -2974,12 +2974,10 @@ stored metadata resolve the provider and any composed template's base primitive.
   for any other; a locked signer
   answers `403 locked` and reads nothing. apdeploy asks it whether a
   deployment's declared rekeys happened
-- request has `network`, `key` and `accounts`. `key` names an aplane key
-  the node holds, as the node names its keys (`404 not_found` otherwise). It
-  does not scope the accounts, whose authorizers are public chain data. `accounts` are
-  1 to 16 distinct Algorand addresses, each in its canonical form. A missing
-  `network` or `key`, any other `accounts`, or a network the node has no
-  genesis hash for is `400 bad_request`
+- request has `network` and `accounts`, 1 to 16 distinct Algorand addresses,
+  each in its canonical form: any account's, since an authorizer is public
+  chain data. A missing `network`, any other `accounts`, or a network the node
+  has no genesis hash for is `400 bad_request`
 - response has `network`, `genesis_hash`, `round` (the earliest round among
   the accounts read), `accounts[]`, each read account's `address` and
   `authorizer`, its auth address or, when it has none, the account itself,

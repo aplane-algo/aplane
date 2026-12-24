@@ -43,10 +43,9 @@ func (p *planner) readAuthorizers(rekeys []readyRekey) {
 }
 
 // readBatch reads the authorizers of batch's accounts on network through
-// node. The node answers for a key this agent generated there, so the first
-// target is named. What its algod says is its word: no other is asked.
+// node. What its algod says is its word: no other is asked.
 func (p *planner) readBatch(node, network string, batch []readyRekey) {
-	req := signerapi.AccountAuthorizersRequest{Network: network, Key: batch[0].target}
+	req := signerapi.AccountAuthorizersRequest{Network: network}
 	for _, r := range batch {
 		req.Accounts = append(req.Accounts, r.account)
 	}

@@ -159,7 +159,7 @@ Clients should:
 - `GET /policy/default` - The node default policy document (may deploy)
 - `GET /policy/keys/{selector}` - The document governing a key the node holds (may deploy)
 - `POST /assets/lookup` - Observe an asset the node's ASA set could add, rate-bounded (may deploy)
-- `POST /accounts/authorizers` - Read accounts' authorizers, naming a key the node holds, rate-bounded (may deploy)
+- `POST /accounts/authorizers` - Read accounts' authorizers, rate-bounded (may deploy)
 - `POST /changes` - File a policy change, an asset or a cosigner reference for the operator's review (may deploy)
 - `GET /changes` - List the client's own changes (may deploy)
 - `GET /changes/{id}` - Read one of the client's own changes (may deploy)

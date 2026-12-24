@@ -5,15 +5,10 @@ package rest
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
-	"maps"
-	"slices"
 	"testing"
 	"time"
 
 	apconfig "github.com/aplane-algo/aplane/internal/config"
-	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
@@ -87,13 +82,7 @@ func TestChainReadsWithoutAnIdentityFailClosed(t *testing.T) {
 	if _, err := s.AssetLookup(context.Background(), ir, signerapi.AssetLookupRequest{Network: "testnet", AssetID: 1}); err == nil || err.Kind != svcerr.KindInternal {
 		t.Fatalf("AssetLookup() without an identity = %v, want an internal error", err)
 	}
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saveAndReload(t, ir, keys.NewEd25519Payload(public, private))
-	held := slices.Collect(maps.Keys(ir.KeyIndexSnapshot().KeyMetadata))[0]
-	read := signerapi.AccountAuthorizersRequest{Network: "testnet", Key: held, Accounts: []string{types.Address{1}.String()}}
+	read := signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: []string{types.Address{1}.String()}}
 	if _, err := s.AccountAuthorizers(context.Background(), ir, read); err == nil || err.Kind != svcerr.KindInternal {
 		t.Fatalf("AccountAuthorizers() without an identity = %v, want an internal error", err)
 	}
