@@ -111,7 +111,7 @@ func orNothing[R any](result R, err error) (any, error) {
 // onNode gives a client for a node to read, whose requests write nothing.
 func onNode[R any](ctx context.Context, a *Agent, name string, read func(*signerclient.Client) (R, error)) (R, error) {
 	var none R
-	client, closeConnection, err := a.connectNamed(ctx, name)
+	_, client, closeConnection, err := a.connectNamed(ctx, name)
 	if err != nil {
 		return none, err
 	}
@@ -124,16 +124,16 @@ func onNode[R any](ctx context.Context, a *Agent, name string, read func(*signer
 }
 
 // connectNamed connects to the node of that name.
-func (a *Agent) connectNamed(ctx context.Context, name string) (*signerclient.Client, func(), error) {
+func (a *Agent) connectNamed(ctx context.Context, name string) (Node, *signerclient.Client, func(), error) {
 	node, err := a.node(name)
 	if err != nil {
-		return nil, nil, err
+		return Node{}, nil, nil, err
 	}
 	client, closeConnection, err := a.connect(ctx, node)
 	if err != nil {
-		return nil, nil, a.connectError(node, err)
+		return Node{}, nil, nil, a.connectError(node, err)
 	}
-	return client, closeConnection, nil
+	return node, client, closeConnection, nil
 }
 
 func (t *Toolset) listKeys(ctx context.Context, p nodeParams) (any, error) {
@@ -287,7 +287,7 @@ func (t *Toolset) generateKey(ctx context.Context, p generateKeyParams) (any, er
 		return nil, err
 	}
 	defer unlock()
-	client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
+	node, client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
 	if err != nil {
 		return nil, err
 	}
@@ -295,6 +295,9 @@ func (t *Toolset) generateKey(ctx context.Context, p generateKeyParams) (any, er
 	request := signerapi.AdminGenerateRequest{KeyType: p.KeyType, Parameters: p.Parameters, Label: p.Label}
 	if _, err := client.AdminGeneratePrepare(ctx, request); err != nil {
 		return nil, readError(err)
+	}
+	if err := t.agreed(ctx, Proposal{Tool: "generate_key", Node: &node, Arguments: p}); err != nil {
+		return nil, err
 	}
 	answer, err := client.AdminGenerate(ctx, request)
 	if err != nil {
@@ -304,10 +307,10 @@ func (t *Toolset) generateKey(ctx context.Context, p generateKeyParams) (any, er
 }
 
 type fileChangeParams struct {
-	Node      string           `json:"node" doc:"the node's name, as nodes lists it"`
-	Policies  []policyParams   `json:"policies,omitempty" doc:"policy documents to put in place, in one change"`
-	Asset     *assetParams     `json:"asset,omitempty" doc:"an asset to add to the node's ASA set"`
-	Reference *referenceParams `json:"reference,omitempty" doc:"a cosigner reference to import on a signer"`
+	Node      string                   `json:"node" doc:"the node's name, as nodes lists it"`
+	Policies  []policyParams           `json:"policies,omitempty" doc:"policy documents to put in place, in one change"`
+	Asset     *assetParams             `json:"asset,omitempty" doc:"an asset to add to the node's ASA set"`
+	Reference *cosignerReferenceParams `json:"reference,omitempty" doc:"a cosigner reference to import on a signer"`
 }
 
 type policyParams struct {
@@ -320,7 +323,7 @@ type assetParams struct {
 	AssetID uint64 `json:"asset_id" doc:"the asset's ID there"`
 }
 
-type referenceParams struct {
+type cosignerReferenceParams struct {
 	Name         string `json:"name" doc:"the reference's name on the signer: 1 to 64 of a-z 0-9 . _ and -"`
 	WitnessNode  string `json:"witness_node" doc:"the cosigner node that holds the witness key, as nodes lists it"`
 	WitnessKeyID string `json:"witness_key_id" doc:"the witness key's Witness Key ID"`
@@ -356,7 +359,7 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
+	node, client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
 	if err != nil {
 		return nil, err
 	}
@@ -400,6 +403,9 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 		result.Change, result.AlreadyFiled = *s.open, true
 		return result, nil
 	}
+	if err := t.agreedChange(ctx, node, p, docs); err != nil {
+		return nil, err
+	}
 	filing.RequestID = s.request
 	answer, err := client.FileChange(ctx, filing)
 	if err != nil {
@@ -427,7 +433,7 @@ func (t *Toolset) policyDocuments(policies []policyParams) ([]desiredDocument, e
 
 // ownWitness is the witness key a reference change names, one this agent
 // generated: an apply imports no other.
-func (t *Toolset) ownWitness(ctx context.Context, p referenceParams) (signerapi.KeyInfo, error) {
+func (t *Toolset) ownWitness(ctx context.Context, p cosignerReferenceParams) (signerapi.KeyInfo, error) {
 	principal, err := t.agent.principal()
 	if err != nil {
 		return signerapi.KeyInfo{}, err
@@ -486,11 +492,25 @@ type withdrawChangeParams struct {
 }
 
 func (t *Toolset) withdrawChange(ctx context.Context, p withdrawChangeParams) (any, error) {
-	return orNothing(t.agent.WithdrawChange(ctx, WithdrawChangeRequest(p)))
+	return orNothing(t.agent.withdrawChange(ctx, WithdrawChangeRequest(p), func(node Node, client *signerclient.Client) error {
+		if t.agree == nil {
+			return nil
+		}
+		answer, err := client.GetChange(ctx, p.ID)
+		if err != nil {
+			return readError(err)
+		}
+		if state := answer.Change.State; state != signerapi.ChangeStatePending && state != signerapi.ChangeStateApplying {
+			// It has ended, as the node will answer.
+			return nil
+		}
+		subject, _ := describeChange(node.Name, answer.Change)
+		return t.agreed(ctx, Proposal{Tool: "withdraw_change", Node: &node, Arguments: p, Subject: subject})
+	}))
 }
 
 type deploymentParams struct {
-	File string `json:"file" doc:"the deployment file's name in the workspace, such as deployment.yaml; it is not in a subdirectory, since the paths in it are relative to its own"`
+	File string `json:"file" doc:"the file's name in the workspace, such as network.net or deployment.yaml; it is not in a subdirectory, since the paths in it are relative to its own"`
 }
 
 func (t *Toolset) deploymentPlan(ctx context.Context, p deploymentParams) (any, error) {
@@ -498,16 +518,21 @@ func (t *Toolset) deploymentPlan(ctx context.Context, p deploymentParams) (any, 
 }
 
 func (t *Toolset) deploymentApply(ctx context.Context, p deploymentParams) (any, error) {
-	result, err := t.agent.apply(ctx, t.workspace.forTool(), p.File, nil)
+	result, err := t.apply(ctx, p.File)
 	if result.Writes == nil {
 		return nil, err
+	}
+	if err == nil {
+		if err = t.offerAliases(ctx, &result); err != nil {
+			err = fmt.Errorf("the deployment is as the result says, but its aliases are not saved: %w", err)
+		}
 	}
 	return result, err
 }
 
 type deploymentStatusParams struct {
-	File          string `json:"file" doc:"the deployment file's name in the workspace, such as deployment.yaml"`
-	WriteResolved string `json:"write_resolved,omitempty" doc:"the name of a new file to write the resolved manifest to: in the workspace itself, not in a subdirectory, ending in .resolved.yaml, such as deployment.resolved.yaml"`
+	File          string `json:"file" doc:"the file's name in the workspace, such as network.net or deployment.yaml"`
+	WriteResolved string `json:"write_resolved,omitempty" doc:"for a deployment file alone, the name of a new file to write the resolved manifest to: in the workspace itself, not in a subdirectory, ending in .resolved.yaml, such as deployment.resolved.yaml"`
 }
 
 func (t *Toolset) deploymentStatus(ctx context.Context, p deploymentStatusParams) (any, error) {

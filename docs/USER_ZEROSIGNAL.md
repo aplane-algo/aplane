@@ -167,9 +167,10 @@ apdeploy chat --workspace ~/finance
 Each message you send there is one ask, against the same per-ask and
 daily limits, which alone bound what the chat spends; `/balance` there
 shows what the payer holds. What the model sees goes to a ZeroSignal node as with
-`ask`: your words, the deployment files, the policies, and each node's
-inventory and status. The model there acts as apdeploy's agent: it files
-changes for the operators to approve and never signs.
+`ask`: your words, the workspace's files, `apshell`'s aliases and sets, and each
+node's inventory, policies and status. The model there acts as apdeploy's agent:
+once you agree to what apdeploy shows you, it generates keys and files changes
+for the operators to approve. It never signs.
 
 The plugin runs for one program at a time, since its payer's records are
 kept in one place. While apshell has used it, `apdeploy chat` says it is in

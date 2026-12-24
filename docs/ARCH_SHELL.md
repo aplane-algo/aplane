@@ -2321,8 +2321,8 @@ answer. Esc declines a question or the consent, and stays at the leave
 prompt. A question taller than the transcript shows, beside its prompt, how
 many of its lines are out of view and the key that shows them (`pgup: N
 more lines above`); it is a hint and holds nothing up. Plain mode, for no
-terminal, reads its consent as a line and refuses a host's question
-(`ErrNoQuestions`).
+terminal, reads its consent as a line, and a host's question as the next line
+of the input: `y` or `yes` agrees, and the end of the input ends the turn.
 
 **Signer waits.** During a chat the shell's progress lines
 (`REPLState.ProgressLine`), the signer client's "Waiting for approval from
@@ -2572,8 +2572,7 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
   lock. No alias is replaced, and an account that has one gets no other. A
   guard key gets none: it is not an address to pay.
 - **Not taken:** `--write-resolved` and the `policy` commands, which work on
-  files on disk: use `export` first. An assistant's tools read and write no
-  `.net` file.
+  files on disk: use `export` first.
 
 ### Deployment File
 
@@ -3041,11 +3040,14 @@ whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
 | `list_keys`, `list_keytypes`, `list_references`, `get_policy`, `policy_context`, `list_changes` | One of the node's own routes, with the node's answer beside the node's name |
 | `policy_template`, `check_policy`, `explain_policy`, `try_policy` | The node default, or `policyauthor` over a file of the workspace, as `appolicy` uses it |
 | `generate_key`, `file_change` | One write of an apply's, by itself |
+| `names` | `apshell`'s networks, assets, aliases and sets, from the client data, as a network file may name them |
+| `explain_network` | What `apdeploy show` prints of a network file, or its problems by line |
 | `write_files`, `read_files` | The workspace's files |
-| `reference` | `docs/USER_APDEPLOY_MCP_MANUAL.md`, embedded by `internal/docassets` |
+| `reference` | `docs/USER_APDEPLOY_MCP_MANUAL.md`, embedded by `internal/docassets`: what comes before its heading "Files written by hand", or with `by_hand` the rest, which few networks need |
 
 - **What only a person does has no tool**: `init`, `enroll` and adding or
-  removing an endpoint, and with them trusting a host key, and no tool prompts. Nothing
+  removing an endpoint, and with them trusting a host key. No tool prompts, but in
+  `apdeploy chat` those that write on a node [ask the person first](#apdeploy-chat). Nothing
   approves a change or makes a rekey: a node gives an agent no route for either.
 - **Whoever calls a tool may be following somebody else's text.** Node text is in
   the fields that name it as such, `detail`, `reason`, labels and documents, and
@@ -3087,14 +3089,15 @@ whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
   file is compared, `@node.label` is not expanded, nothing is ordered or waited
   for, and no other change is withdrawn. The node decides in any case.
 - **Files.** `write_files` and `read_files` take plain ASCII names that end in
-  `.yaml`, `.yml` or `.json`, with no component that begins with a dot, and follow
+  `.net`, `.yaml`, `.yml` or `.json`, with no component that begins with a dot, and follow
   no symlink, nor read a file that has a second hard link. A path in a deployment
   file is held to the same for the tools, though not for the command line. A
-  draft must decode strictly as a deployment, a boundary or a policy file, and
+  draft that ends in `.net` must begin with the language's first statement, and any
+  other must decode strictly as a deployment, a boundary or a policy file, and each
   replaces only a file that does (`checkDraftKind`, which gives that kind's reason);
   what it says may still be wrong. None goes where a signer has its store, which
   would make the workspace a data directory (`makesStore`). A
-  bundle is at most 64 files and 8 MiB, each at most 1 MiB (a deployment 256 KiB), and is
+  bundle is at most 64 files and 8 MiB, each at most 1 MiB (a deployment 256 KiB, a network file 64 KiB), and is
   checked whole before anything is written: a path twice, also in another case, a
   file that is a directory of another, and a `*.resolved.yaml` are refused. Every
   file is then written beside its place, 0600, and each renamed to it in order. A
@@ -3180,6 +3183,26 @@ turn under anything else is refused before it is sent
 (`ErrConsentNeeded`), and a tool call after which the scope changed ends
 its turn. Everything shown of the provider comes from its status.
 
+**Agreement.** Nothing the model asks for is written on a node before the person
+says yes to it, and the tools enforce that, not the prompt: `Chat.Send` gives the
+toolset an `AgreeFunc`, and `deployment_apply`, `generate_key`, `file_change` and
+`withdraw_change` put a `Proposal` to it first (`proposal.go`). For an apply that
+is the files as they were read, the deployment's own first, what a network file
+means or each policy document says, and the plan, all from one reading; the plan
+agreed to is then what the apply is held to, so one whose files, aliases, sets or
+nodes' endpoints have changed since is refused (`ErrChangedSincePlan`,
+`files_changed`). For the others it is the node and its URL, and the call's
+arguments, with the documents of a policies change as they are filed and what
+they say, or what the change to withdraw is; the connection made before the
+question carries the write. Where there is nothing to write, or the call would
+be refused, nothing is asked. The host numbers each line of a file, and breaks
+long ones itself, so that no text in it passes for apdeploy's. Nothing in it is the model's text about the call. A no is `declined`, and
+a question closed or cancelled `interrupted`. After an apply the new accounts'
+aliases are offered in the same way. The toolset of `--mcp` has no `AgreeFunc`:
+an MCP client asks its own user before it runs a tool, and the manual has the
+assistant show them the file. A network file that `write_files` wrote is also
+shown whole under its call.
+
 **Spend.** The session counts no spend and has no cap of its own: what its
 turns cost is bounded by the provider's per-ask and daily limits. Each
 paid turn's billing is still checked (asset, verified receipt, settlement)
@@ -3212,8 +3235,10 @@ last (`termsafe.Screen`), after the host escaped its text and chatui the
 model's. It reads the consent, the leave prompt and a host's questions as
 [apshell's chat](#chat-chat) describes under *Answering a question*: `y` or
 `n` alone, then a separate Enter, and no key before the question has been
-shown. Plain mode (`chatui.RunPlain`) runs the same session line by line,
-when asked for or when stdin or stdout is no terminal. The conversation is
+shown. A question taller than the window shows its end, or with `FromTop`, as
+apdeploy's do, its beginning, and the status line how much is below. Plain mode (`chatui.RunPlain`) runs the same session line by line,
+when asked for or when stdin or stdout is no terminal; a question takes the
+next line as its answer. The conversation is
 kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
 through the workspace's confined create. Every text in it is fenced, so no
 model or tool text can forge a heading, and the host's notes go under
@@ -3415,6 +3440,7 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apdeployapp/apply.go` | `Agent.Apply`, its rounds and writes |
 | `internal/apdeployapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
 | `cmd/apdeploy/apply.go` | An apply's result as text and JSON |
+| `internal/apdeployapp/proposal.go` | What a chat's model asks to write on a node, as the person agrees to it |
 | `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent and balance; its tools; the model provider host; `/save` |
 | `internal/chatui/` | The chat window and plain mode, over a host's `Session` |
 | `cmd/apdeploy/chat.go` | The chat command, and the session as the window shows it |

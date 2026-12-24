@@ -59,9 +59,7 @@ func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias
 		return nil
 	}
 	writeln(stdout, "\nNew names for apshell")
-	for _, alias := range aliases {
-		writef(stdout, "  %-20s  %s\n", alias.Name, alias.Address)
-	}
+	renderAliases(stdout, aliases)
 	if !ask("Save them as aliases? [y/N]: ") {
 		return nil
 	}
@@ -79,6 +77,12 @@ func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias
 	}
 	writef(stdout, "Saved %s.\n", strings.Join(names, ", "))
 	return nil
+}
+
+func renderAliases(w io.Writer, aliases []apdeployapp.SuggestedAlias) {
+	for _, alias := range aliases {
+		writef(w, "  %-20s  %s\n", alias.Name, alias.Address)
+	}
 }
 
 // askAt asks at a terminal. It is nil when stdin or stdout is none.

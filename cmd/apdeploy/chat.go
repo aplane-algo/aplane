@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
@@ -29,7 +30,7 @@ import (
 type chatEngine interface {
 	Consent(ctx context.Context) (*apdeployapp.ChatConsent, error)
 	Agree(consent *apdeployapp.ChatConsent)
-	Send(ctx context.Context, text string, observe func(modelask.Event)) (*apdeployapp.ChatTurn, error)
+	Send(ctx context.Context, text string, observe func(modelask.Event), agree apdeployapp.AgreeFunc) (*apdeployapp.ChatTurn, error)
 	Payer(ctx context.Context) (*jsonrpc.ProviderPayer, error)
 	ContextUsed() int
 	Clear()
@@ -122,7 +123,9 @@ func (s *chatSession) Consent(ctx context.Context) (*chatui.Consent, error) {
 }
 
 func (s *chatSession) Send(ctx context.Context, text string, io chatui.TurnIO) (*chatui.Turn, error) {
-	turn, err := s.chat.Send(ctx, text, io.Observe)
+	turn, err := s.chat.Send(ctx, text, io.Observe, func(ctx context.Context, proposal apdeployapp.Proposal) (bool, error) {
+		return io.Ask(ctx, question(proposal))
+	})
 	switch {
 	case errors.Is(err, modelask.ErrConsentNeeded):
 		return nil, fmt.Errorf("%w: %w", chatui.ErrConsentNeeded, err)
@@ -200,7 +203,7 @@ func (s *chatSession) Call(started modelask.CallStarted, finished *modelask.Call
 		return view
 	default:
 		view.Outcome = callOutcome(finished.Result)
-		view.Steps = callSteps(finished.Name, finished.Result)
+		view.Steps = callSteps(finished.Name, started.Args, finished.Result)
 	}
 	if finished != nil {
 		text, _ := toolText(finished.Result)
@@ -221,18 +224,14 @@ func (s *chatSession) Clear() {
 // the model, and none costs anything.
 func (s *chatSession) Commands() []chatui.Command {
 	return []chatui.Command{
-		{Name: "/status", Usage: "/status [FILE]  where the deployment of FILE (deployment.yaml) stands, as apdeploy status says", Run: s.status},
+		{Name: "/status", Usage: "/status [FILE]  where the deployment of FILE stands, as apdeploy status says; without FILE, that of the workspace's network file, or deployment.yaml", Run: s.status},
 		{Name: "/balance", Usage: "/balance  what the provider's payer holds, and its caps", Run: s.balance, AfterEnd: true},
 		{Name: "/save", Usage: "/save  write the conversation to a new chat-<time>.md in the workspace, mode 0600", Run: s.save, AfterEnd: true},
 	}
 }
 
 func (s *chatSession) status(ctx context.Context, arg string) string {
-	file := arg
-	if file == "" {
-		file = "deployment.yaml"
-	}
-	status, err := s.chat.DeploymentStatus(ctx, file)
+	status, err := s.chat.DeploymentStatus(ctx, arg)
 	var parts []string
 	if status.State != "" {
 		parts = append(parts, statusText(status))
@@ -288,9 +287,11 @@ func consentText(provider string, consent *apdeployapp.ChatConsent) string {
 	}
 	b.WriteString(`
 Everything the model reads leaves this machine for the provider: what you
-type, the deployment files, the policies, and each node's inventory and
-status. The model acts as this agent: it reads the nodes, writes the
-workspace's files, generates keys and files changes for their operators. It
+type, the workspace's files, apshell's aliases and sets with their
+addresses, and each node's inventory, policies and status. The model acts as
+this agent: it reads the nodes, writes the workspace's files and, once you
+say yes, generates keys and files changes for the nodes' operators. apdeploy
+shows you the file, what it means and the plan before it asks. The model
 never signs. Text it reads from a node or a file can steer it.
 `)
 	if !status.TEERequired {
@@ -409,10 +410,10 @@ func callOutcome(result string) string {
 	return fmt.Sprintf("%.1f KiB", float64(len(text))/1024)
 }
 
-// callSteps is what a call's result asks of people: the next steps of an
-// apply or a status, and a status's human steps, in the command line's
-// words, escaped.
-func callSteps(name, result string) string {
+// callSteps is what a person is to read of a call: each network file it wrote,
+// or what its result asks of people, the next steps of an apply or a status and
+// a status's human steps, in the command line's words. It is escaped.
+func callSteps(name string, args map[string]any, result string) string {
 	text, failed := toolText(result)
 	if failed {
 		return ""
@@ -420,6 +421,8 @@ func callSteps(name, result string) string {
 	var next []apdeployapp.NextStep
 	var b bytes.Buffer
 	switch name {
+	case "write_files":
+		return writtenNetworks(args)
 	case "deployment_apply":
 		var apply apdeployapp.ApplyResult
 		if json.Unmarshal([]byte(text), &apply) == nil {
@@ -440,6 +443,86 @@ func callSteps(name, result string) string {
 		lines = append(lines, strings.TrimSpace(b.String()))
 	}
 	return termsafe.Lines(strings.Join(lines, "\n"))
+}
+
+// writtenNetworks are the network files a write_files call wrote, whole.
+func writtenNetworks(args map[string]any) string {
+	var b strings.Builder
+	files, _ := args["files"].([]any)
+	for _, file := range files {
+		file, _ := file.(map[string]any)
+		path, _ := file["path"].(string)
+		content, _ := file["content"].(string)
+		if apdeployapp.IsNetworkFile(path) {
+			fmt.Fprintf(&b, "%s:\n\n%s\n", path, numbered(content))
+		}
+	}
+	return termsafe.Lines(strings.TrimRight(b.String(), "\n"))
+}
+
+// quoteWidth is the most cells a numbered line takes: what the chat window's
+// question box holds at its narrowest, 80 columns.
+const quoteWidth = 76
+
+// numbered is a file's text, escaped, with its number before each line, so that
+// no line of it can pass for apdeploy's own words around it. A long line is
+// broken here: what the terminal wrapped would go on with no mark.
+func numbered(content string) string {
+	var out []string
+	for i, line := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
+		line = strings.ReplaceAll(termsafe.Lines(strings.TrimSuffix(line, "\r")), "\t", "    ")
+		mark := fmt.Sprintf("%4d | ", i+1)
+		for _, part := range strings.Split(ansi.Hardwrap(line, quoteWidth-len(mark), true), "\n") {
+			out = append(out, strings.TrimRight(mark+part, " "))
+			mark = strings.Repeat(" ", len(mark)-2) + "> "
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// question is what the person is asked before the model's call writes on a node:
+// the files as they are, what a network file means, and the plan. chatui escapes
+// the whole.
+func question(p apdeployapp.Proposal) chatui.Question {
+	var b bytes.Buffer
+	if len(p.Aliases) > 0 {
+		writeln(&b, "New names for apshell")
+		renderAliases(&b, p.Aliases)
+		return chatui.Question{Text: b.String(), Prompt: "Save them as aliases? [y/N] "}
+	}
+	if p.Arguments != nil {
+		writef(&b, "The model asks to run %s on %s, %s, with:\n\n", p.Tool, p.Node.Name, termsafe.Line(p.Node.URL))
+		writeJSON(&b, p.Arguments)
+		if p.Subject != "" {
+			writef(&b, "\nIt is %s.\n", termsafe.Line(p.Subject))
+		}
+	} else {
+		writef(&b, "The model asks to apply %s.\n", p.File)
+	}
+	for _, file := range p.Files {
+		writef(&b, "\n%s, whole:\n\n%s\n", file.Path, numbered(file.Content))
+	}
+	if p.Network != nil {
+		writeln(&b, "\nWhat it means\n")
+		renderDescription(&b, *p.Network)
+	}
+	if len(p.Policies) > 0 {
+		writeln(&b, "\nWhat the policies mean")
+	}
+	for _, policy := range p.Policies {
+		writef(&b, "\n%s\n%s\n", policy.Path, strings.TrimRight(termsafe.Lines(policy.Explanation), "\n"))
+	}
+	if p.Plan == nil {
+		return chatui.Question{Text: b.String(), Prompt: "Do it? [y/N] ", FromTop: true}
+	}
+	writeln(&b, "")
+	plan := *p.Plan
+	if p.Network != nil {
+		// They are in what it means.
+		plan.Names = nil
+	}
+	renderPlanAs(&b, "What an apply would do", plan)
+	return chatui.Question{Text: b.String(), Prompt: fmt.Sprintf("Apply %s as shown? [y/N] ", p.File), FromTop: true}
 }
 
 // statusText is a deployment's status as the command line prints it.

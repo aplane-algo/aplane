@@ -99,11 +99,16 @@ var planSections = []struct {
 // status, then its warnings and the checks it could not make in full.
 // Everything a node or the files sent is escaped.
 func renderPlan(w io.Writer, plan apdeployapp.Plan) {
+	renderPlanAs(w, "PLAN    No writes", plan)
+}
+
+// renderPlanAs is renderPlan under a heading of its own.
+func renderPlanAs(w io.Writer, heading string, plan apdeployapp.Plan) {
 	counts := map[apdeployapp.OpKind]int{}
 	for _, op := range plan.Ops {
 		counts[op.Kind]++
 	}
-	writef(w, "PLAN    No writes    %s    %s    %s    %s    %s\n",
+	writef(w, heading+"    %s    %s    %s    %s    %s\n",
 		count(len(plan.Nodes), "node"), count(counts[apdeployapp.OpGenerate], "key"),
 		count(counts[apdeployapp.OpReference], "reference"), count(counts[apdeployapp.OpAsset], "asset"),
 		count(counts[apdeployapp.OpRekey], "rekey"))

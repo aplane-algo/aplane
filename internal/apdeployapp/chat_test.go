@@ -110,9 +110,12 @@ func agreedChat(t *testing.T, model modelask.Provider) (*Chat, *toolNet) {
 	return chat, net
 }
 
+// agreeing is a person who says yes to all that is proposed.
+func agreeing(context.Context, Proposal) (bool, error) { return true, nil }
+
 func send(t *testing.T, chat *Chat, text string) *ChatTurn {
 	t.Helper()
-	turn, err := chat.Send(t.Context(), text, nil)
+	turn, err := chat.Send(t.Context(), text, nil, agreeing)
 	if err != nil {
 		t.Fatalf("Send(%q) = %v", text, err)
 	}
@@ -209,7 +212,7 @@ func TestChatAsksForConsentFirstAndAfterAChange(t *testing.T) {
 	model.then(paid(says("Hello.")), paid(says("Again.")))
 	net := newToolNet(t)
 	chat := NewChat(model, "zerosignal", net.set)
-	if _, err := chat.Send(t.Context(), "Hello?", nil); !errors.Is(err, modelask.ErrConsentNeeded) || len(model.requests) != 0 {
+	if _, err := chat.Send(t.Context(), "Hello?", nil, agreeing); !errors.Is(err, modelask.ErrConsentNeeded) || len(model.requests) != 0 {
 		t.Fatalf("Send() before consent = %v after %d requests", err, len(model.requests))
 	}
 	consent, err := chat.Consent(t.Context())
@@ -228,7 +231,7 @@ func TestChatAsksForConsentFirstAndAfterAChange(t *testing.T) {
 
 	model.status.Payer.PerAskLimit = "100000"
 	model.status.SettingsRevision = "2"
-	if _, err := chat.Send(t.Context(), "Hello again?", nil); !errors.Is(err, modelask.ErrConsentNeeded) || len(model.requests) != 1 {
+	if _, err := chat.Send(t.Context(), "Hello again?", nil, agreeing); !errors.Is(err, modelask.ErrConsentNeeded) || len(model.requests) != 1 {
 		t.Fatalf("Send() under changed settings = %v after %d requests", err, len(model.requests))
 	}
 	consent, err = chat.Consent(t.Context())
@@ -249,7 +252,7 @@ func TestChatConsentBindsTheProvider(t *testing.T) {
 	send(t, chat, "Hello?")
 
 	chat.name = "other-provider"
-	if _, err := chat.Send(t.Context(), "Hello again?", nil); !errors.Is(err, modelask.ErrConsentNeeded) || len(model.requests) != 1 {
+	if _, err := chat.Send(t.Context(), "Hello again?", nil, agreeing); !errors.Is(err, modelask.ErrConsentNeeded) || len(model.requests) != 1 {
 		t.Fatalf("Send() through another provider = %v after %d requests, want the consent asked for again", err, len(model.requests))
 	}
 	consent, err := chat.Consent(t.Context())
@@ -277,7 +280,7 @@ func TestChatEndsATurnWhoseScopeChanged(t *testing.T) {
 		t.Fatalf("the change says %q", turn.ScopeChanged.Error())
 	}
 	requireChatSendable(t, turn.Result.History)
-	if _, err := chat.Send(t.Context(), "Go on.", nil); !errors.Is(err, modelask.ErrConsentNeeded) {
+	if _, err := chat.Send(t.Context(), "Go on.", nil, agreeing); !errors.Is(err, modelask.ErrConsentNeeded) {
 		t.Fatalf("Send() after the change = %v, want consent asked for", err)
 	}
 	consent, err := chat.Consent(t.Context())

@@ -95,6 +95,7 @@ internal/apdeployapp.ToolErrorCode answer_too_large
 internal/apdeployapp.ToolErrorCode apply_running
 internal/apdeployapp.ToolErrorCode change_not_pending
 internal/apdeployapp.ToolErrorCode change_too_large
+internal/apdeployapp.ToolErrorCode declined
 internal/apdeployapp.ToolErrorCode deployment_invalid
 internal/apdeployapp.ToolErrorCode file_exists
 internal/apdeployapp.ToolErrorCode files_changed
@@ -102,6 +103,7 @@ internal/apdeployapp.ToolErrorCode internal
 internal/apdeployapp.ToolErrorCode interrupted
 internal/apdeployapp.ToolErrorCode invalid_argument
 internal/apdeployapp.ToolErrorCode local
+internal/apdeployapp.ToolErrorCode network_invalid
 internal/apdeployapp.ToolErrorCode node_refused
 internal/apdeployapp.ToolErrorCode not_converged
 internal/apdeployapp.ToolErrorCode outcome_unknown

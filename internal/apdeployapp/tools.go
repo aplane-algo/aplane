@@ -59,6 +59,10 @@ type Toolset struct {
 	// at its path later; dir is that path.
 	workspace *workspace
 	dir       string
+	// agree is asked before a tool writes on a node. It is a chat's, or nil.
+	agree AgreeFunc
+	// offered are the aliases the person has answered for.
+	offered []SuggestedAlias
 }
 
 // NewToolset returns the tools of agent over the workspace at dir. It refuses
@@ -98,6 +102,8 @@ func (t *Toolset) Tools() []Tool {
 		tool(t, "get_policy", true, "Read the policy document in force on a node for one key this agent generated, its own or the node default it follows, or the node default itself.", t.getPolicy),
 		tool(t, "policy_context", true, "Read what a node evaluates policy with: its role, its networks and the chain each names, and its ASA set.", t.policyContext),
 		tool(t, "policy_template", true, "Get a policy document to start a draft from: a node's own default, or the default APlane ships for a role. Its key is default: a key's own document names that key instead.", t.policyTemplate),
+		tool(t, "names", true, "List the names a network file may use: apshell's networks, the assets known on each, and its aliases and sets of addresses. It reads no node.", t.names),
+		tool(t, "explain_network", true, "Say what a network file of the workspace means, account by account: each rule, whether the chain, the signer's policy or a cosigner's holds it, and what apshell's names in it stand for. For a file that is refused, every problem by line. It reads no node. Use it to check the file against what was asked for.", t.explainNetwork),
 		tool(t, "check_policy", true, "Check one policy file of the workspace, offline: its errors and advisories, each at its place in the document. Only the built-in networks and assets are known here, so a network or asset of a node's own gives a warning; deployment_plan checks every document against its node.", t.checkPolicy),
 		tool(t, "explain_policy", true, "Say in plain language what one policy file of the workspace allows, offline. Use it to check a draft against what was asked for, and to show a person what they are asked to approve.", t.explainPolicy),
 		tool(t, "try_policy", true, "Ask what one policy file of the workspace decides for one transaction, offline, with the signer's own evaluator: approve, review, reject, default, which leaves it to the signer's operator default, or for a cosigner with external checks conditional_approve. Nothing is signed, sent or looked up, and the answer lists what it assumed.", t.tryPolicy),
@@ -105,19 +111,30 @@ func (t *Toolset) Tools() []Tool {
 		tool(t, "file_change", false, "File one change on a node, outside any deployment file: prefer deployment_apply, which files what a file declares in the right order. Give exactly one of policies, asset and reference. On a node in direct mode it takes effect at once, with nobody's review; otherwise its operator decides. As an apply does, it checks policy documents against the node first, answers with the open change if this content is already filed, and imports only witness keys this agent generated. It does not do the rest of what an apply does: no deployment file is compared, @node.label is not expanded, nothing is waited for, and another open change for the same key is not withdrawn but makes the node refuse this one.", t.fileChange),
 		tool(t, "list_changes", true, "List the changes this agent filed on a node, newest first, a page at a time: the open ones, and for a while those that ended, with the operator's reason.", t.listChanges),
 		tool(t, "withdraw_change", false, "Withdraw one of this agent's own pending changes on a node. Changes that were decided, or are being applied, stay as they are.", t.withdrawChange),
-		tool(t, "write_files", false, "Write a bundle of files to the workspace: the deployment file, policies, boundary files. The content must be one of those three kinds, with the fields of that kind alone, though it may still be a wrong one for check_policy or deployment_plan to refuse. Each is written whole and replaces a file of that name if that is one of the three kinds too, but never a resolved manifest. Paths are relative, of plain names ending in .yaml, .yml or .json. The bundle is checked before anything is written. If the write then fails half way, the files listed in the error's result are in place, in the order given, and the rest are as they were: no file is ever half written.", t.writeFiles),
+		tool(t, "write_files", false, "Write a bundle of files to the workspace: a network file, or a deployment file with its policies and boundary files. The content must be of one of those kinds, though it may still be wrong, for explain_network, check_policy or deployment_plan to refuse. Each is written whole and replaces a file of that name if that is of one of the kinds too, but never a resolved manifest. Paths are relative, of plain names ending in .net for a network file, and in .yaml, .yml or .json for the others. The bundle is checked before anything is written. If the write then fails half way, the files listed in the error's result are in place, in the order given, and the rest are as they were: no file is ever half written.", t.writeFiles),
 		tool(t, "read_files", true, "Read files of the workspace by path, or with no paths, list those there are.", t.readFiles),
-		tool(t, "deployment_plan", true, "Compare a deployment file of the workspace with every node it uses and say what deployment_apply would do, operation by operation. It writes nothing.", t.deploymentPlan),
-		tool(t, "deployment_apply", false, "Carry out a deployment file's plan: generate the keys the nodes lack, file the references, assets and policies they lack as changes, and withdraw this agent's own pending policies changes that the file replaces. It waits for no operator: it does what can be done now and answers with what it wrote, where each operation stands and who acts next. Call it again once they have. It is safe to repeat after any failure, writes nothing while an operation is in conflict, and never rekeys an account.", t.deploymentApply),
-		tool(t, "deployment_status", false, "Say where a deployment stands: converged, pending, blocked or conflict, with who acts next, what each node holds for its operator to compare, and once everything but the rekeys is in place, the steps left to people. Give a person each step's text and the notes word for word, with every caution in them, and have them run apdeploy status on the file in a terminal of their own, and go by what it prints there, before they fund or rekey anything. It writes nothing on a node. With write_resolved, once the deployment is converged, it writes the file with every key pinned as a new file.", t.deploymentStatus),
-		tool(t, "reference", true, "Read the manual of these tools: how APlane works, the deployment file, the order of work, and every status and code. Read it before anything else.", t.reference),
+		tool(t, "deployment_plan", true, "Compare a network or deployment file of the workspace with every node it uses and say what deployment_apply would do, operation by operation. It writes nothing.", t.deploymentPlan),
+		tool(t, "deployment_apply", false, "Carry out the plan of a network or deployment file: generate the keys the nodes lack, file the references, assets and policies they lack as changes, and withdraw this agent's own pending policies changes that the file replaces. It waits for no operator: it does what can be done now and answers with what it wrote, where each operation stands and who acts next. Call it again once they have. It is safe to repeat after any failure, writes nothing while an operation is in conflict, and never rekeys an account.", t.deploymentApply),
+		tool(t, "deployment_status", false, "Say where a deployment stands: converged, pending, blocked or conflict, with who acts next, what each node holds for its operator to compare, and once everything but the rekeys is in place, the steps left to people. Give a person each step's text and the notes word for word, with every caution in them, and have them run apdeploy status on the file in a terminal of their own, and go by what it prints there, before they fund or rekey anything. It writes nothing on a node. With write_resolved, once a deployment file is converged, it writes the file with every key pinned as a new file.", t.deploymentStatus),
+		tool(t, "reference", true, "Read the manual of these tools: how APlane works, the network file, the order of work, and every status and code. Read it before anything else. With by_hand, read instead its part on deployment, boundary and policy files, only for what a network file cannot say.", t.reference),
 	}
 }
 
 type noParams struct{}
 
-func (t *Toolset) reference(context.Context, noParams) (any, error) {
-	return docassets.UserApdeployMCPManual, nil
+type referenceParams struct {
+	ByHand bool `json:"by_hand,omitempty" doc:"read the part on files written by hand instead: the deployment file, boundary files and policy files"`
+}
+
+// byHandHeading begins the manual's second part, which few networks need.
+const byHandHeading = "\n# Files written by hand\n"
+
+func (t *Toolset) reference(_ context.Context, p referenceParams) (any, error) {
+	first, second, _ := strings.Cut(docassets.UserApdeployMCPManual, byHandHeading)
+	if p.ByHand {
+		return byHandHeading[1:] + second, nil
+	}
+	return first, nil
 }
 
 // tool is a tool of t whose arguments are P: its schema is P's, so the two

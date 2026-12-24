@@ -18,6 +18,7 @@ import (
 	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
+	"github.com/aplane-algo/aplane/internal/cache"
 	"github.com/aplane-algo/aplane/internal/plugin/integrity"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -160,6 +161,26 @@ func (c *chatProcess) typed(line string) {
 	}
 }
 
+// agree answers the question an apply of file asks, and returns what it showed.
+func (c *chatProcess) agree(file string) string {
+	c.t.Helper()
+	shown := c.prompt("[y/N] ")
+	if !strings.HasSuffix(shown, "Apply "+file+" as shown? [y/N] ") {
+		c.t.Fatal("the chat asked something else")
+	}
+	c.typed("y")
+	return shown
+}
+
+// numberedLines is text as the chat shows a file, its long lines not broken.
+func numberedLines(text string) string {
+	var out strings.Builder
+	for i, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		out.WriteString(strings.TrimRight(fmt.Sprintf("%4d | %s", i+1, line), " ") + "\n")
+	}
+	return out.String()
+}
+
 // approvePending approves, as each node's operator, every change of the
 // agent's that the deployment waits on.
 func (w *planWorld) approvePending() {
@@ -238,12 +259,16 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 	}
 	chat.typed("Yes, apply it.")
 	for range 2 {
+		if shown := chat.agree("deployment.yaml"); !strings.Contains(strings.ReplaceAll(shown, "\n     > ", ""), numberedLines(text)) || !strings.Contains(shown, "What an apply would do") {
+			t.Fatal("the person was not shown the file and its plan")
+		}
 		if applied := chat.prompt("> "); !strings.Contains(applied, "reviews") || !strings.Contains(applied, "in apadmin") {
 			t.Fatalf("an apply did not ask for reviews")
 		}
 		w.approvePending()
 		chat.typed("Done.")
 	}
+	// The last apply has nothing to write, so it asks nothing.
 	if converged := chat.prompt("> "); !strings.Contains(converged, "deployment_status deployment.yaml  converged") {
 		t.Fatalf("the last turn did not find the deployment in place")
 	}
@@ -267,6 +292,81 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 	info, err := os.Stat(filepath.Join(w.workspace, name))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the transcript %s: %v, %v", name, info, err)
+	}
+}
+
+// A scripted model writes a network file, corrects it by the problems it is
+// given, and applies it: the person reads the script itself before anything is
+// made, a no makes nothing, and after their yes the nodes hold what it says and
+// apshell the names they agreed to.
+func TestApdeployChatBuildsANetworkFile(t *testing.T) {
+	w := newPlanWorld(t)
+	w.addNode("vault", "signer")
+	w.approveAgent("vault")
+	w.setDirect("vault")
+	w.nameNetworkAndHome()
+	w.workspace = t.TempDir()
+	draft := fmt.Sprintf(`aplane network v1
+network %s
+signer vault-node
+account a, b : ed25519 anchor, guarded by falcon
+account d : falcon, unrestricted
+a, b may send algo to each other
+a, b may be rekeyed only to d, home
+`, w.network)
+	script := draft + "a, b fee at most 0.02 algo\n"
+	call := func(name string, arguments map[string]any) map[string]any {
+		return map[string]any{"name": name, "arguments": arguments}
+	}
+	write := func(content string) map[string]any {
+		return call("write_files", map[string]any{"files": []any{map[string]any{"path": "mesh.net", "content": content}}})
+	}
+	file := map[string]any{"file": "mesh.net"}
+	installScriptedModel(t, w.clientData, nil, []map[string]any{
+		{"calls": []any{call("names", nil)}},
+		{"calls": []any{write(draft), call("explain_network", file)}},
+		{"calls": []any{write(script), call("explain_network", file), call("deployment_plan", file)}},
+		{"calls": []any{call("deployment_apply", file)}},
+		{"say": "What should I change?"},
+		{"calls": []any{call("deployment_apply", file)}},
+		{"say": "The accounts exist."},
+	})
+	chat := startChat(t, w.clientData, w.workspace)
+	if consent := chat.prompt("[y/N] "); !strings.Contains(consent, "aliases and sets") {
+		t.Fatal("the consent does not say that apshell's names go to the provider")
+	}
+	chat.typed("y")
+	chat.prompt("> ")
+	chat.typed("Two accounts that pay only each other, and that d or home can recover.")
+	shown := chat.prompt("[y/N] ")
+	if !strings.Contains(shown, "explain_network mesh.net  failed: network_invalid") {
+		t.Fatal("the draft was not refused")
+	}
+	if !strings.Contains(shown, "mesh.net, whole:\n\n"+numberedLines(script)) || !strings.Contains(shown, "What it means") || !strings.Contains(shown, w.funder.GetAddress()) {
+		t.Fatal("the person was not shown the script, what it means and the address behind home")
+	}
+	chat.typed("n")
+	if refused := chat.prompt("> "); !strings.Contains(refused, "deployment_apply mesh.net  failed: declined") {
+		t.Fatal("the no did not reach the model")
+	}
+	w.requireKeys(map[string]int{"vault": 0})
+	chat.typed("Nothing, go ahead.")
+	chat.agree("mesh.net")
+	chat.prompt("Save them as aliases? [y/N] ")
+	chat.typed("y")
+	chat.prompt("> ")
+	chat.typed("/status")
+	if status := chat.prompt("> "); !strings.Contains(strings.ToLower(status), "pending") {
+		t.Fatal("/status did not find the network file")
+	}
+	chat.typed("/exit")
+	if err := <-chat.done; err != nil {
+		t.Fatalf("apdeploy chat = %v", err)
+	}
+	w.requireKeys(map[string]int{"vault": 5})
+	aliases := cache.LoadAliasCacheFromStore(cache.NewStore(w.clientData))
+	if got, want := aliases.Aliases["mesh-a"], w.heldSelector("vault", "a"); got != want {
+		t.Fatalf("mesh-a is %q, not %s", got, want)
 	}
 }
 
@@ -377,9 +477,11 @@ notes:
 		t.Fatal("the first turn did not plan")
 	}
 	chat.typed("Yes, apply it.")
+	chat.agree("deployment.yaml")
 	chat.prompt("> ")
 	w.approvePending()
 	chat.typed("Done.")
+	chat.agree("deployment.yaml")
 	chat.prompt("> ")
 	rejected := false
 	w.decidePending(func(op *apdeployapp.Op) string {
@@ -393,10 +495,12 @@ notes:
 		t.Fatal("no cosigner policy waited for review")
 	}
 	chat.typed("Done.")
+	chat.agree("deployment.yaml")
 	if told := chat.prompt("> "); !strings.Contains(told, "How do you want to go on?") {
 		t.Fatal("the rejection did not reach the person")
 	}
 	chat.typed("What I want has not changed. One thing to add: the cosigner should refuse a fee above 0.018 ALGO.")
+	chat.agree("deployment.yaml")
 	chat.prompt("> ")
 	w.approvePending()
 	chat.typed("Done.")

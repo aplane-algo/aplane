@@ -59,7 +59,7 @@ func openPolicy(ws *workspace, p PolicyFileParams) (policyFile, error) {
 		}
 		return policyFile{File: policyauthor.ParseBytes(p.Path, data), address: func(text string) string { return text }, named: strings.NewReplacer()}, nil
 	}
-	if isNetworkFile(p.Deployment) {
+	if IsNetworkFile(p.Deployment) {
 		return policyFile{}, invalidArgument("%s is a network file, whose policies are made from it: write them with apdeploy export, and give the deployment file", p.Deployment)
 	}
 	bundle, err := loadDeployment(ws, p.Deployment)

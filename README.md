@@ -57,21 +57,25 @@ deploy apps from TEAL source or compiled AVM bytecode, execute grouped flows suc
 
 ### Building a network with `apdeploy`
 
-`apdeploy` sets up signer and cosigner nodes from a deployment file: which keys,
-references, assets and policies each node should hold. A node's operator enrolls
+`apdeploy` sets up signer and cosigner nodes from a file that says in one-line
+statements what each account may do (`mesh.net`), or from a deployment file:
+which keys, references, assets and policies each node should hold. A node's operator enrolls
 its key as an agent's, and reviews what it files unless the node applies an
 agent's changes directly. It is experimental.
 
 ```bash
 apdeploy init                                                    # in APCLIENT_DATA, as apshell's
 apdeploy enroll finance-signer                                   # an apshell endpoint; compare its host key
-apdeploy policy check finance/deployment.yaml finance/policies/treasury.json   # offline
-apdeploy plan finance/deployment.yaml
-apdeploy apply finance/deployment.yaml
-apdeploy status finance/deployment.yaml
+apdeploy edit finance/mesh.net                                   # write it, with Tab for what may come next
+apdeploy show finance/mesh.net                                   # what it means; reads no node
+apdeploy plan finance/mesh.net
+apdeploy apply finance/mesh.net
+apdeploy status finance/mesh.net
 ```
 
-[USER_APDEPLOY.md](docs/USER_APDEPLOY.md) walks through these commands by hand,
+`apdeploy chat` has a model write the file from your own words, and shows you the
+file, what it means and the plan before anything is applied.
+[USER_APDEPLOY.md](docs/USER_APDEPLOY.md) walks through all of it,
 with the operators' and the client's steps, for a cosigned treasury and for
 accounts that pay only each other.
 

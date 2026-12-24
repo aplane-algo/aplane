@@ -68,15 +68,17 @@ type Question struct {
 	Text string
 	// Prompt is the question itself.
 	Prompt string
+	// FromTop shows a question taller than the window from its beginning, for
+	// text to be read in order. Any other is shown from its end.
+	FromTop bool
 }
 
 var (
 	// ErrQuestionClosed is a question closed without an answer: the turn
 	// was cancelled or ended, or another question took its place.
 	ErrQuestionClosed = errors.New("the question was closed without an answer")
-	// ErrNoQuestions is a question put to a chat that has no window to ask
-	// it in.
-	ErrNoQuestions = errors.New("this chat has no window to ask a question in")
+	// ErrNoQuestions is a question put to the person while no turn runs.
+	ErrNoQuestions = errors.New("the chat asks a question only during a turn")
 )
 
 // Consent is what the person agrees to. Text is the host's, escaped.

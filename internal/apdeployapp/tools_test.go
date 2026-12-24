@@ -25,6 +25,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/docassets"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
@@ -118,12 +119,13 @@ func (n *toolNet) do(tool string, arguments, result any) {
 
 // toolRefusal is a ToolError as a client reads it.
 type toolRefusal struct {
-	Code           ToolErrorCode     `json:"code"`
-	Detail         string            `json:"detail"`
-	NodeCode       string            `json:"node_code"`
-	Problems       []json.RawMessage `json:"problems"`
-	PolicyProblems []json.RawMessage `json:"policy_problems"`
-	Result         json.RawMessage   `json:"result"`
+	Code            ToolErrorCode     `json:"code"`
+	Detail          string            `json:"detail"`
+	NodeCode        string            `json:"node_code"`
+	Problems        []json.RawMessage `json:"problems"`
+	NetworkProblems netlang.Problems  `json:"network_problems"`
+	PolicyProblems  []json.RawMessage `json:"policy_problems"`
+	Result          json.RawMessage   `json:"result"`
 }
 
 // refused calls a tool that must fail with code.
@@ -376,8 +378,9 @@ func TestToolsReadANode(t *testing.T) {
 	if len(references.References) != 1 || references.References[0].Name != "theirs" {
 		t.Fatalf("list_references = %+v", references)
 	}
-	if answer := n.call(t.Context(), "reference", args{}); answer.Failed || answer.Text != docassets.UserApdeployMCPManual {
-		t.Fatal("reference is not the manual")
+	first, second := n.call(t.Context(), "reference", args{}).Text, n.call(t.Context(), "reference", args{"by_hand": true}).Text
+	if first+"\n"+second != docassets.UserApdeployMCPManual || !strings.HasPrefix(second, "# Files written by hand\n") {
+		t.Fatal("the two parts of reference are not the manual")
 	}
 }
 
@@ -486,19 +489,46 @@ func TestToolErrorsBoundANodesText(t *testing.T) {
 	n.refused("list_keys", args{"node": "hostile"}, ToolErrorCode(NodeUnavailable))
 }
 
+// manualExamples are the examples in one part of the manual.
+func (n *toolNet) manualExamples(byHand bool) []string {
+	var examples []string
+	for i, block := range strings.Split(n.call(n.t.Context(), "reference", args{"by_hand": byHand}).Text, "\n```") {
+		language, text, _ := strings.Cut(block, "\n")
+		if i%2 == 1 && (byHand && (language == "yaml" || language == "json") || !byHand && language == "text") {
+			examples = append(examples, text)
+		}
+	}
+	return examples
+}
+
+// otherGuard is the manual's second guard policy, from its first, as the text
+// says.
+func otherGuard(policy string) string {
+	return strings.NewReplacer("@vault.a", "@vault.b", "@vault.b", "@vault.a").Replace(policy)
+}
+
+// The manual's network files are ones the nodes take.
+func TestManualsNetworksAreValid(t *testing.T) {
+	n := newToolNet(t)
+	examples := n.manualExamples(false)
+	if len(examples) != 2 {
+		t.Fatalf("%d examples", len(examples))
+	}
+	for _, text := range examples {
+		n.write(map[string]string{"network.net": text})
+		var plan Plan
+		n.do("deployment_plan", args{"file": "network.net"}, &plan)
+		if len(plan.Ops) == 0 || !plan.Settled() {
+			t.Errorf("the plan is not settled: %s", opSummary(plan))
+		}
+	}
+}
+
 // The manual's examples, written as it says, are a deployment the nodes take.
 func TestManualsExamplesAreValid(t *testing.T) {
 	n := newToolNet(t)
-	manual := n.call(t.Context(), "reference", args{}).Text
-	var examples []string
-	for i, block := range strings.Split(manual, "\n```") {
-		if i%2 == 1 {
-			if language, text, _ := strings.Cut(block, "\n"); language == "yaml" || language == "json" {
-				examples = append(examples, text)
-			}
-		}
-	}
-	if len(examples) < 4 {
+	examples := n.manualExamples(true)
+	if len(examples) != 7 {
 		t.Fatalf("%d examples", len(examples))
 	}
 	var template PolicyTemplate
@@ -524,12 +554,9 @@ func TestManualsExamplesAreValid(t *testing.T) {
 	}
 
 	// The anchor accounts, with the other guard's policy as the text says.
-	if len(examples) != 7 {
-		t.Fatalf("%d examples", len(examples))
-	}
 	n.write(map[string]string{
 		"deployment.yaml": examples[5], "policies/a-guard.json": examples[6],
-		"policies/b-guard.json": strings.NewReplacer("@vault.a", "@vault.b", "@vault.b", "@vault.a").Replace(examples[6]),
+		"policies/b-guard.json": otherGuard(examples[6]),
 	})
 	try := func(to, rekeyTo string) string {
 		request := args{"path": "policies/a-guard.json", "deployment": "deployment.yaml", "network": "mainnet", "from": "@vault.a", "to": to}

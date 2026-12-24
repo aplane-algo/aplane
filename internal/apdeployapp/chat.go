@@ -26,7 +26,9 @@ const chatSystemPrompt = `You are the assistant inside apdeploy chat, talking wi
 ` + Instructions + `
 
 Unlike the MCP clients the manual describes:
-- The person reads each answer and replies. When something you need is missing or ambiguous, ask them; before you apply a deployment, say what it will do and wait for them to agree.
+- The person reads each answer and replies. When something you need is missing or ambiguous, ask them.
+- Nothing is written on a node before the person agrees, and apdeploy asks them itself: deployment_apply shows them the file as it is, what it means and the plan, and waits for their yes or no, and so do generate_key, file_change and withdraw_change. So do not ask them in words too, and do not repeat the file or the plan: check it with explain_network and deployment_plan, say in a line or two what you made of their request and what you chose for them, and call deployment_apply. On declined, ask them what to change, and do not call it again until they have answered.
+- A network file you write is shown to them whole.
 - Operators decide changes out of band, in apadmin. Tell the person what each operator must do, in the tools' words, then end your answer and wait for them to say it is done. Never call a tool again and again to see whether it is.
 - The person can cancel a turn at any time, and the conversation is kept until they clear or leave the chat. What you did stays in the workspace files and on the nodes, where deployment_status reads it again, so a new chat can go on from there.`
 
@@ -136,7 +138,10 @@ type ChatTurn struct {
 // Send gives the model the person's text, under the consent given, and
 // runs its calls until it answers or the turn ends, as
 // modelask.Conversation.Send does.
-func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Event)) (*ChatTurn, error) {
+//
+// agree is asked before any call writes on a node.
+func (c *Chat) Send(ctx context.Context, text string, observe func(modelask.Event), agree AgreeFunc) (*ChatTurn, error) {
+	c.tools.setAgree(agree)
 	turn, err := c.Conversation.Send(ctx, text, c, observe)
 	if err != nil {
 		return nil, err
@@ -156,9 +161,16 @@ func (c *Chat) ContextUsed() int {
 
 // DeploymentStatus is where the deployment of file, in the chat's
 // workspace, stands: what deployment_status gives, for the person, at no
-// cost. It writes nothing.
+// cost. Without a file it is that of the workspace's one network file, or of
+// deployment.yaml if there is none. It writes nothing.
 func (c *Chat) DeploymentStatus(ctx context.Context, file string) (DeploymentStatus, error) {
 	c.tools.mu.Lock()
 	defer c.tools.mu.Unlock()
+	if file == "" {
+		var err error
+		if file, err = c.tools.workspace.forTool().onlyDeployment(); err != nil {
+			return DeploymentStatus{}, err
+		}
+	}
 	return c.tools.agent.deploymentStatus(ctx, c.tools.workspace.forTool(), file, "")
 }

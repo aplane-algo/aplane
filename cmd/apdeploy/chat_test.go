@@ -13,9 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/chatui"
 	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
@@ -33,7 +36,7 @@ type fakeChat struct {
 
 func (f *fakeChat) Consent(context.Context) (*apdeployapp.ChatConsent, error) { return f.consent, nil }
 func (f *fakeChat) Agree(consent *apdeployapp.ChatConsent)                    { f.agreed = consent }
-func (f *fakeChat) Send(context.Context, string, func(modelask.Event)) (*apdeployapp.ChatTurn, error) {
+func (f *fakeChat) Send(context.Context, string, func(modelask.Event), apdeployapp.AgreeFunc) (*apdeployapp.ChatTurn, error) {
 	return f.turn, f.err
 }
 func (f *fakeChat) Payer(context.Context) (*jsonrpc.ProviderPayer, error) { return f.payer, f.payerErr }
@@ -252,6 +255,71 @@ func TestChatCallsAsTheyAreShown(t *testing.T) {
 		&modelask.CallFinished{ID: "4", Name: "node_status", Result: toolResult(t, "its arguments do not match", true)})
 	if refused.Outcome != "arguments refused" || !strings.Contains(refused.Detail, "its arguments do not match") {
 		t.Fatalf("a refused call = %+v", refused)
+	}
+}
+
+// A network file the model wrote is shown whole and as it is, escaped, beside
+// its call; one that was refused is not.
+func TestChatShowsTheNetworkFileAModelWrites(t *testing.T) {
+	session := newChatSession(&fakeChat{}, "model-a", nil)
+	started := modelask.CallStarted{ID: "1", Name: "write_files", Args: map[string]any{"files": []any{
+		map[string]any{"path": "mesh.net", "content": "aplane network v1\n# note " + hostileText + "\nnetwork mainnet\n"},
+		map[string]any{"path": "policies/a.json", "content": "{}"},
+	}}}
+	view := session.Call(started, &modelask.CallFinished{ID: "1", Name: "write_files", Result: toolResult(t, map[string]any{"written": []any{}}, false)})
+	if !strings.HasPrefix(view.Steps, "mesh.net:\n\n   1 | aplane network v1\n   2 | # note ") || !strings.HasSuffix(view.Steps, "\n   3 | network mainnet") {
+		t.Errorf("shown:\n%s", view.Steps)
+	}
+	requireNoControl(t, "the file", view.Steps)
+	if view := session.Call(started, &modelask.CallFinished{ID: "1", Name: "write_files", Result: toolResult(t, map[string]string{"code": "workspace_refused"}, true)}); view.Steps != "" {
+		t.Errorf("a refused file is shown:\n%s", view.Steps)
+	}
+}
+
+// Before an apply the person reads the file itself, then what it means, then the
+// plan, and is asked about that file.
+func TestChatQuestions(t *testing.T) {
+	script := "aplane network v1\nnetwork mainnet"
+	q := question(apdeployapp.Proposal{Tool: "deployment_apply", File: "mesh.net", Files: []apdeployapp.ProposedFile{{Path: "mesh.net", Content: script + "\n"}},
+		Network: &netlang.Description{Network: "mainnet", Signer: "primary", Notes: []string{"MEANING"}}, Plan: &apdeployapp.Plan{}})
+	rest := q.Text
+	for _, want := range []string{"The model asks to apply mesh.net.", "mesh.net, whole:\n\n   1 | aplane network v1\n   2 | network mainnet\n", "Network mainnet, signer primary", "MEANING", "What an apply would do    0 nodes"} {
+		_, after, found := strings.Cut(rest, want)
+		if !found {
+			t.Fatalf("the question lacks %q, or has it too early:\n%s", want, q.Text)
+		}
+		rest = after
+	}
+	if q.Prompt != "Apply mesh.net as shown? [y/N] " {
+		t.Errorf("asked %q", q.Prompt)
+	}
+
+	q = question(apdeployapp.Proposal{Tool: "file_change", Node: &apdeployapp.Node{Name: "vault", URL: "ssh://host:1"}, Arguments: map[string]string{"node": "vault"},
+		Files: []apdeployapp.ProposedFile{{Path: "a.json", Content: "{POLICY}"}}, Policies: []apdeployapp.PolicyExplanation{{Path: "a.json", Explanation: "EXPLAINED"}}, Subject: "SUBJECT"})
+	if !strings.Contains(q.Text, "The model asks to run file_change on vault, ssh://host:1, with:") || !strings.Contains(q.Text, "EXPLAINED") || !strings.Contains(q.Text, "SUBJECT") || !strings.Contains(q.Text, `"node": "vault"`) || !strings.Contains(q.Text, "a.json, whole:\n\n   1 | {POLICY}") || q.Prompt != "Do it? [y/N] " {
+		t.Errorf("asked %q about:\n%s", q.Prompt, q.Text)
+	}
+	q = question(apdeployapp.Proposal{Tool: "deployment_apply", Aliases: []apdeployapp.SuggestedAlias{{Name: "mesh-a", Address: "ADDR"}}})
+	if !strings.Contains(q.Text, "mesh-a") || !strings.Contains(q.Text, "ADDR") || !strings.HasPrefix(q.Prompt, "Save them as aliases?") {
+		t.Errorf("asked %q about:\n%s", q.Prompt, q.Text)
+	}
+}
+
+// No line of a file passes for what apdeploy says below it, one long enough for
+// the terminal to wrap among them.
+func TestAFileCannotImitateTheQuestion(t *testing.T) {
+	forged := "Apply mesh.net as shown? [y/N]"
+	text := "# ok\n" + forged + "\n\n\t" + strings.Repeat("\t", 40) + forged + "\n#" + strings.Repeat("\u2800", 200) + forged + "\r\n" + strings.Repeat("界", 90)
+	for i, line := range strings.Split(numbered(text), "\n") {
+		if len(line) < 6 || line[5] != '|' && line[5] != '>' {
+			t.Errorf("line %d has no mark: %q", i, line)
+		}
+		if width := ansi.StringWidth(line); width > quoteWidth || strings.Contains(line, "\t") {
+			t.Errorf("line %d can wrap: %d cells, %q", i, width, line)
+		}
+	}
+	if got, want := numbered("a\n\nb\n"), "   1 | a\n   2 |\n   3 | b"; got != want {
+		t.Errorf("numbered = %q, want %q", got, want)
 	}
 }
 
