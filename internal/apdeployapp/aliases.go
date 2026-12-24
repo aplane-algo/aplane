@@ -37,7 +37,7 @@ func (a *Agent) suggestAliases(file string, network *netlang.Network, plan Plan)
 	}
 	made := map[string]string{}
 	for _, op := range plan.Ops {
-		if op.Kind == OpGenerate && op.Status == StatusMatched {
+		if op.Status == StatusMatched {
 			made[op.ID] = op.Selector
 		}
 	}
