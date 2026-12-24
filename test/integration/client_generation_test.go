@@ -61,7 +61,7 @@ func startClientNode(t *testing.T) *clientNode {
 	}
 }
 
-// request asks for enrollment with the key file alone, as apdeploy does.
+// request asks for enrollment with the key file alone, as apshell does.
 func (n *clientNode) request(label string) {
 	n.t.Helper()
 	client := sshtunnel.NewClient(n.sshCfg.Host, n.sshCfg.Port, n.keyPath, n.sshCfg.KnownHostsPath)
@@ -89,7 +89,7 @@ type tunnelAPI struct {
 // carries them over the tunnel and dials nothing else.
 const signerAPIAuthority = "signer.aplane.invalid:80"
 
-// connect opens the client's tunnel as apdeploy does: with its key file
+// connect opens the client's tunnel as apshell does: with its key file
 // alone, and HTTP over the SSH transport every client binary shares.
 func (n *clientNode) connect() *tunnelAPI {
 	n.t.Helper()

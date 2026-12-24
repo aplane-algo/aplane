@@ -1,9 +1,8 @@
-# ZeroSignal for `ask`, `chat` and `apdeploy chat`
+# ZeroSignal for `ask` and `chat`
 
 [`ask`](USER_COMMANDS.md#ask) lets a model answer a question by working
-through apshell's tools, [`chat`](USER_COMMANDS.md#chat) lets you talk with
-it over the same tools, and [`apdeploy chat`](USER_APDEPLOY.md#8-talking-to-a-model)
-lets one build a deployment through apdeploy's. The model runs in a model provider plugin, and the
+through apshell's tools, and [`chat`](USER_COMMANDS.md#chat) lets you talk with
+it over the same tools. The model runs in a model provider plugin, and the
 one APlane bundles is `zerosignal`: inference on
 [ZeroSignal](https://zerosignal.ai)'s network of independent nodes, paid
 for each model turn in USDC on Algorand mainnet from a payer account the
@@ -26,9 +25,9 @@ Each model turn reserves a ticket at a ceiling, locked in ZeroSignal's
 escrow, and pays the node operator's charge plus a 10% protocol fee out of
 it; the rest comes back. The payer counts every ticket at its ceiling until
 it is settled, against two limits: per ask (0.50 USDC to start) and per UTC
-day (5 USDC). These limits are what bound your spend: neither apshell nor
-apdeploy counts it. `zs status` shows what today's asks count against the
-daily cap. `ask`, when it asks you to allow asks, and `apdeploy chat`, at
+day (5 USDC). These limits are what bound your spend: apshell does not
+count it. `zs status` shows what today's asks count against the
+daily cap. `ask`, when it asks you to allow asks, and `chat`, at
 consent and in `/balance`, show the payer's USDC as the plugin last read it
 from mainnet, at most once a minute and again after each turn; frozen USDC
 counts as 0, and a balance that could not be read is shown as unknown.
@@ -151,33 +150,6 @@ the payer holds. Each turn sends the conversation so far again, so what the
 model read earlier, account details among them, reaches the node again with
 every later turn. The `zs` commands are typed at the shell prompt, not in
 the chat.
-
-## Chat with apdeploy
-
-`apdeploy chat` uses the same plugin, from the same client data directory:
-the same `plugins.yaml`, payer and limits, so there is one payer to fund.
-Funding, recovering and withdrawing stay in apshell, and so do `zs cap`,
-`zs tee` and `zs model`: apdeploy runs no `zs` command, and its model can
-run none.
-
-```bash
-apdeploy chat --workspace ~/finance
-```
-
-Each message you send there is one ask, against the same per-ask and
-daily limits, which alone bound what the chat spends; `/balance` there
-shows what the payer holds. What the model sees goes to a ZeroSignal node as with
-`ask`: your words, the workspace's files, `apshell`'s aliases and sets, and each
-node's inventory, policies and status. The model there acts as apdeploy's agent:
-once you agree to what apdeploy shows you, it generates keys and files changes
-for the operators to approve. It never signs.
-
-The plugin runs for one program at a time, since its payer's records are
-kept in one place. While apshell has used it, `apdeploy chat` says it is in
-use; close that apshell, or the other chat, first.
-
-When several model provider plugins are enabled, apshell and apdeploy both
-use the first in `plugins.yaml`, and say which they pass over.
 
 ## When something goes wrong
 

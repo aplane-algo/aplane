@@ -155,7 +155,7 @@ func TestExplainOpenRekeyRule(t *testing.T) {
 	)
 }
 
-// A document's author, an agent among them, writes its descriptions, JSON
+// A document's author, a client among them, writes its descriptions, JSON
 // pointers and query values, and an asset's issuer its unit name. None can
 // add a line to Explain, or leave its own text unmarked.
 func TestExplainTextOfTheDocumentsCannotReadAsExplainsOwn(t *testing.T) {

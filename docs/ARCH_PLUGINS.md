@@ -786,29 +786,17 @@ the one-second abandonment.
 ### Model Providers
 
 A plugin whose manifest sets `model_provider` supplies the model for
-apshell's `ask` and `apdeploy chat`. Each host uses the first provider
+apshell's `ask` and `chat`. apshell uses the first provider
 `plugins.yaml` enables (`modelask.SelectProvider`) and warns once, naming
 the others, when there are several; one that fails to load is skipped, as
 discovery skips any plugin, so the next is used. Beyond the core methods a
 provider answers [`providerStatus`](#providerstatus), [`complete`](#complete)
 and [`cancelComplete`](#cancelcomplete).
 
-The two hosts share the client data root (`plugins.yaml`,
-`plugins.available/`, `plugin-state/`), so one payer serves both, and the
-state lock lets one of them run a provider at a time. They offer it
-differently:
-
-| | apshell | apdeploy |
-|---|---|---|
-| Plugins it starts | Every enabled plugin, on use | The provider alone |
-| Methods it calls | All of them | `providerStatus`, `complete` and `cancelComplete` |
-| The provider's commands | Typed at the prompt, by the person only | None: funding, settings and recovery stay in apshell |
-| Tools the model is offered | apshell's, with the other plugins' commands through `execute` | apdeploy's, and no plugin's |
-| Conversation | One ask, with a fresh conversation | A chat of the person's turns, the history kept between them |
-
-A provider learns nothing of which host runs it; the consent each host asks
-for binds the provider's name with its settings, so a different provider
-is always agreed to again.
+The person alone runs the provider's own commands, at the prompt; the model is
+offered apshell's tools, with the other plugins' commands through `execute`.
+The consent binds the provider's name with its settings, so a different
+provider is always agreed to again.
 
 A provider gets a minimal context from its first start, whatever the first
 command is: `initialize` carries the network but no algod URL or token, and
@@ -1517,7 +1505,7 @@ Algod settings are read from the `networks.<network>.algod` section of `config.y
 
 `APLANE_PLUGIN_STATE_DIR` is writable by the plugin and is preserved by
 default. APlane takes a non-blocking advisory lock on a lockfile in that
-directory before starting the plugin; if another host (apshell or apdeploy) already has the same
+directory before starting the plugin; if another apshell already has the same
 plugin state open, startup fails clearly instead of allowing concurrent
 mutation. The state directory may contain plugin-owned signing material or
 protocol state. Removing a plugin from `plugins.yaml` or deleting its executable

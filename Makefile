@@ -38,7 +38,6 @@ compile-teal: resources/dummy.teal.tok internal/signing/dummy.teal.tok
 
 GENERATED_JSAPI = internal/docassets/generated/USER_JSAPI.md
 GENERATED_MANUAL = internal/docassets/generated/USER_MCP_MANUAL.md
-GENERATED_APDEPLOY_MCP_MANUAL = internal/docassets/generated/USER_APDEPLOY_MCP_MANUAL.md
 GENERATED_DOCS_DIR = internal/docassets/generated/docs
 
 # Reference docs bundled into the binary and served by the MCP 'doc' tool, for
@@ -55,7 +54,7 @@ CURATED_DOCS = \
 	TXN_MIXED_GROUPS FEE_HANDLING TXN_BALANCE_VERIFICATION TXN_BYTES_HEX \
 	KEYTYPE_CAPABILITIES
 
-compile-docassets: $(GENERATED_JSAPI) $(GENERATED_MANUAL) $(GENERATED_APDEPLOY_MCP_MANUAL) curated-docs
+compile-docassets: $(GENERATED_JSAPI) $(GENERATED_MANUAL) curated-docs
 
 $(GENERATED_JSAPI): docs/USER_JSAPI.md
 	@echo "Updating $(GENERATED_JSAPI)..."
@@ -68,12 +67,6 @@ $(GENERATED_MANUAL): docs/USER_MCP_MANUAL.md
 	@mkdir -p $(dir $(GENERATED_MANUAL))
 	@cp docs/USER_MCP_MANUAL.md $(GENERATED_MANUAL)
 	@echo "✓ Updated $(GENERATED_MANUAL)"
-
-$(GENERATED_APDEPLOY_MCP_MANUAL): docs/USER_APDEPLOY_MCP_MANUAL.md
-	@echo "Updating $(GENERATED_APDEPLOY_MCP_MANUAL)..."
-	@mkdir -p $(dir $(GENERATED_APDEPLOY_MCP_MANUAL))
-	@cp docs/USER_APDEPLOY_MCP_MANUAL.md $(GENERATED_APDEPLOY_MCP_MANUAL)
-	@echo "✓ Updated $(GENERATED_APDEPLOY_MCP_MANUAL)"
 
 curated-docs:
 	@mkdir -p $(GENERATED_DOCS_DIR)
@@ -1079,7 +1072,7 @@ help:
 	@echo "  make all             - Build all first-party binaries and bundled plugins"
 	@echo "  make clean           - Remove built binaries and bundled plugin builds"
 	@echo "  make compile-teal    - Compile TEAL programs and update embedded copies"
-	@echo "  make compile-docassets - Copy USER_JSAPI.md, USER_MCP_MANUAL.md, USER_APDEPLOY_MCP_MANUAL.md, and curated docs into the generated embed location"
+	@echo "  make compile-docassets - Copy USER_JSAPI.md, USER_MCP_MANUAL.md, and curated docs into the generated embed location"
 	@echo ""
 	@echo "Cross-compilation:"
 	@echo "  make bin-arm64         - Build all binaries for ARM64 into bin/arm64/"

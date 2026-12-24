@@ -9,14 +9,32 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **`deploy` builds a network of accounts from a file.** A file ending in `.net`
+  says in one-line statements which accounts to make on a signer, what each may
+  send and to whom, whom it may be rekeyed to, what fee it may pay, and what a
+  cosigner must sign, with a limit on each payment. `deploy edit` writes it with
+  you at a prompt that checks and explains each line, with Tab for what may come
+  next. `deploy show` says what it means and whether an account's program, the
+  signer's policy or the cosigner's holds each rule. `deploy apply` shows the
+  file and the plan, asks, and then creates the accounts and files their
+  policies, assets and cosigner keys for the nodes' operators to approve. It
+  keeps no state, so a run after any failure or review goes on from what the
+  nodes hold, and it writes nothing where the file contradicts them.
+  `deploy status` says what is left for people to do, with the commands for each
+  rekey: `deploy` rekeys no account and sends no payment. New accounts can be
+  saved as aliases. A node's operator first turns "may deploy" on for the
+  client's key. Only a person at apshell's prompt can run `deploy`: not `ask`,
+  `chat`, MCP, `js` or `script`. It is experimental. See
+  [USER_DEPLOY.md](USER_DEPLOY.md).
+
 - **`chat` talks with a model in apshell.** At the interactive prompt,
-  `chat` opens the window `apdeploy chat` uses, with the tools an `ask`
+  `chat` opens a window, with the tools an `ask`
   gives the model and an ask's limits for each turn, and keeps the
   conversation until `/exit`. A command's confirmation, such as `send`'s for
   a lookalike address or a plugin's review, is asked in the window below
   all the command printed, and declining ends the turn. A chat asks only
   yes or no, so no answer given there is a secret: a command that would read
-  a line is refused. The window, `apdeploy chat`'s too, takes `y` or `n`,
+  a line is refused. The window takes `y` or `n`,
   then a separate Enter, for its consent and questions, each only after a
   quiet moment: a key before it is dropped and starts the moment again, so
   a message typed straight through a question does not answer it. A question
@@ -24,38 +42,9 @@ before it was renamed `enroll`.
   line says when a sign request waits for the signer's decision, and
   Ctrl-C cancels the turn and the request. `/balance` shows the payer and `/save`
   writes the conversation to `chats/` in the data directory. A conversation
-  that fills a request takes no more messages until `/clear` empties it, in
-  `apdeploy chat` too. `ask` stays the
-  one-shot form. The conversation engine `apdeploy chat` ran on moved into
-  `internal/modelask`, where both share it. See
+  that fills a request takes no more messages until `/clear` empties it.
+  `ask` stays the one-shot form. See
   [USER_COMMANDS.md](USER_COMMANDS.md#chat).
-
-- **apdeploy uses apshell's data directory, nodes and host keys.** `-d DIR` or
-  `APCLIENT_DATA` names the client data directory, as for apshell. apdeploy's
-  own SSH key is in its `apdeploy` directory, and its nodes are apshell's
-  endpoints, by alias, with the host keys apshell and apdeploy pin for each
-  other. There is no `APDEPLOY_DATA`, `-d` no longer names the credential
-  directory itself, and `chat` takes no `-client-data`. `apdeploy node` and
-  `nodes.yaml` are gone: add a node in apshell with `endpoints create`, and
-  `apdeploy enroll` shows and pins a host key neither tool has seen.
-
-- **Describe a network in a few lines.** `apdeploy` reads a file ending in
-  `.net` that says in one-line statements which accounts to make on a signer
-  and what each may send, to whom, whom it may be rekeyed to and what fee it may
-  pay. It also says what a cosigner must sign: every payment, with a limit on
-  each, or every rekey. `apdeploy` writes the deployment and the policies itself, the same way each
-  time, with no model. `apdeploy show` says what the file means and whether an
-  account's program, the signer's policy or the cosigner's holds each rule. `apdeploy edit`
-  writes the file with you at a prompt, where Tab shows what may come next and
-  each line is checked and explained as you give it. `apdeploy
-  export` writes the files, to go on from by hand. Recipients and assets may be
-  apshell's aliases, sets and asset names, and `apply` offers to save the new
-  accounts as aliases. See
-  [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
-
-- **Shorter `apdeploy` commands.** `apdeploy plan`, `apply` and `status` take
-  the file, and replace `deployment plan`, `deployment apply` and `deployment
-  status`. What `apdeploy status` printed is now `apdeploy nodes`.
 
 - **Endpoints.** An endpoint URL's host must be a DNS name or an IP address:
   a percent-encoded one could hold any text, and people paste commands with the
@@ -69,51 +58,21 @@ before it was renamed `enroll`.
   number are allowed. Through MCP, `endpoints create` makes cosigner endpoints
   only, as before.
 
-- **A deployment plan warns of a recovery key that may free nothing.** An
-  account rekeyed to a key is governed by that key's policy. When the policy
-  of a key on another's rekey-to list refuses to pay an address outside the file
-  from the accounts that recover to it, the plan says so (`recovery_key_shut`), naming the accounts
-  and the rules. Before, it tried only the rekey to the recovery key. The
-  assistant's manual says not to restrict a recovery key unasked.
-
 - **A plugin's text is marked above a transaction review.** Every line of
   what a plugin says about its group, or about a change a provider asks to
   confirm, now starts with `| `, at the prompt, in `ask` and in `chat`. Only
   a label separated it from APlane's own review, so a plugin could print a review of
   its own followed by a copy of that label.
 
-- **`apdeploy chat` builds networks by talking with a model.** It gives
-  the model of a model provider plugin, such as ZeroSignal, the tools
-  `apdeploy --mcp` serves, over a workspace, in a chat window or with
-  `--plain` line by line. The model writes a network file. Before it is applied,
-  `apdeploy` itself shows the file whole, what it means and the plan, and goes on
-  only at the person's `y`; it asks the same before anything else the model
-  would write on a node. The model acts with apdeploy's own key and never signs; it
-  is offered no plugin's commands, and apdeploy runs no plugin but the
-  provider. The person agrees first to what leaves the machine, and again
-  when the provider's settings or the nodes change. What its turns spend
-  is bounded by the provider's own per-ask and daily caps, which the
-  consent shows with the payer's balance; `/balance` shows the balance
-  again. The conversation is kept in memory; `/save` writes it to the
-  workspace, every turn included, those the conversation sent to the model
-  keeps nothing of among them, and with `/balance` still works after a
-  failure ends the session.
-  apdeploy finds the provider in the data directory it shares with apshell,
-  so both use one payer, one at a time. See
-  [USER_APDEPLOY.md](USER_APDEPLOY.md#8-talking-to-a-model).
-
 - **With several model provider plugins enabled, `ask` uses the first.**
-  It used to refuse. apshell and apdeploy both take the first in
-  `plugins.yaml` and warn once, naming the ones they pass over.
+  It used to refuse. apshell takes the first in `plugins.yaml` and warns
+  once, naming the ones it passes over.
 
 - **A plugin's state directory is in `APLANE_PLUGIN_STATE_DIR`.** The
-  variable was `APSHELL_PLUGIN_STATE_DIR`; apshell is no longer the only
-  client-side program that hosts plugins. The directory itself,
+  variable was `APSHELL_PLUGIN_STATE_DIR`. The directory itself,
   `$APCLIENT_DATA/plugin-state/<name>`, is unchanged, and the old name is
   no longer set: a plugin that reads it must read the new one. The
-  bundled ZeroSignal plugin and the haystack example do. apshell's `ask`
-  loop moved into its own package, `internal/modelask`, for apdeploy to
-  share.
+  bundled ZeroSignal plugin and the haystack example do.
 
 - **`ask` answers a call with bad arguments instead of ending.** A tool
   call whose arguments do not match the tool's schema now runs nothing and
@@ -123,7 +82,7 @@ before it was renamed `enroll`.
   ends it.
 
 - **A reply may make any number of tool calls.** The limit of four calls a
-  reply is gone, for `ask` and `apdeploy chat`; each turn keeps its limits
+  reply is gone, for `ask` and `chat`; each turn keeps its limits
   on rounds and calls. A reply that asks for more calls than the turn has
   left runs none of them and is not kept: the host tells the model how many
   it asked for and how many are left, and the turn goes on.
@@ -139,7 +98,7 @@ before it was renamed `enroll`.
   message that started it included.
 
 - **Hosts count no spend: the provider's caps bound it.** `ask` and
-  `apdeploy chat` no longer count what model turns cost, and show no spend
+  `chat` do not count what model turns cost, and show no spend
   after a turn. A metered provider's own per-ask and daily caps bound it,
   and consent shows them. A paid turn must still be billed in the payer's
   asset under a verified receipt, its settlement pending or confirmed, or
@@ -153,7 +112,7 @@ before it was renamed `enroll`.
   never holds up consent or a turn, nor asks for consent again when it
   changes. ZeroSignal reports the payer's USDC, read from mainnet at most
   once a minute and again after each turn. `ask` shows it when it asks you
-  to allow asks, and `apdeploy chat` at consent and in `/balance`.
+  to allow asks, and `chat` at consent and in `/balance`.
 
 - **`zs model` lists the models ZeroSignal nodes serve, and sets one.**
   With no name it lists each model the nodes serve now that answers in
@@ -187,18 +146,11 @@ before it was renamed `enroll`.
   balance it would hold, and that its tickets are kept in the ledger until
   their rounds pass, not at their ceiling until settled.
 
-- **apagent is now apdeploy.** The binary and its command are renamed, and
-  so are what carry its name: the default enrollment label
-  `apdeploy-<hostname>`, the MCP server's name, the guides
-  [USER_APDEPLOY.md](USER_APDEPLOY.md) and
-  [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md), and the hash
-  domain of a change's request ID, so the same change gets a new ID. Entries below name the tool as it was then.
-
 - **apadmin has batch commands for its settings and its lock.** `apadmin
   settings show` prints the settings `set` takes, then the node's role,
   passphrase method, endpoint, SSH host key, connected clients, signer port
   and TEAL compile network, and names any setting in effect but not saved.
-  The host key line, `ssh_host_key`, is in the form apagent and apshell show
+  The host key line, `ssh_host_key`, is in the form apshell shows
   a client asked to trust the node; the Settings screen's row is now named
   `SSH host key`. `apadmin settings set SETTING VALUE` changes one setting as
   the screen does, through a login that owns the signer, and warns when that
@@ -215,15 +167,6 @@ before it was renamed `enroll`.
   secrets among them go into a buffer they zero, no longer through a string
   or a read-ahead buffer.
 
-- **apagent reads a node from the command line.** `apagent keys`, `keytypes`
-  and `references NODE`, `apagent change list NODE [--cursor C]`, and
-  `apagent policy context NODE` and `policy template NODE | --role ROLE` give
-  what the MCP tools `list_keys`, `list_keytypes`, `list_references`,
-  `list_changes`, `policy_context` and `policy_template` give, from the same
-  code: a table or text by default, the tool's result with `--json`.
-  `policy template --role` reads no node and needs no credential directory.
-  `apagent enroll`'s help now says what it does: the node queues the request
-  and answers `pending` at once.
 - **apshell scripts can trust a host key they are given.**
   `apshell -script FILE -trust-host-key SHA256:...` (repeatable) trusts and
   pins a host key it has not seen only when its fingerprint is one given; any
@@ -244,8 +187,7 @@ before it was renamed `enroll`.
 - **`apadmin inspect` lists recipients.** A bounded account's inspection lists
   the first 8 addresses of its recipient list under the count, each with the
   label of the key the node holds there on its own row, and keeps the whole
-  list's digest, as
-  apagent's handoff lists them. The admin message gains `recipient_list[]`.
+  list's digest. The admin message gains `recipient_list[]`.
 - **Fewer policy warnings on ALGO-only documents.** The advisory
   `policy_overlap:transaction_types:route_unreachable` now names a route only
   when every type it could match is rejected (a clawback route matches only
@@ -253,9 +195,6 @@ before it was renamed `enroll`.
   when `pay` is rejected, an ASA when `axfer` is, an asset set counting only on
   the route's networks. A document that rejects `axfer` to keep to ALGO gets
   no warning for its `*` routes.
-- **A plan names each placeholder once.** The `placeholders` line of
-  `apagent deployment plan` lists each key once, sorted, however many
-  documents name it.
 - **New bounded accounts take key registrations by default.** apadmin's four
   presets (Allowlist, Guarded Allowlist, Locked Allowlist and Corridor) now
   take `pay`, `axfer`, `asset_opt_in` and `keyreg`, and Custom bounds starts
@@ -307,26 +246,9 @@ before it was renamed `enroll`.
   is a clawback route, is now `loosened`, as are such lines in earlier
   documents' diffs that were marked `tightened`. The digest an approval names
   is as before.
-- **`apagent policy check|explain|try`** do on the command line what the tools
-  `check_policy`, `explain_policy` and `try_policy` do: read a policy file of a
-  deployment offline, each `@node.label` standing for its key, which
-  `appolicy` cannot. They need no credential directory and read no node.
-- **`deployment status` after an account leaves.** `rekey_from_other_address`
-  says to take the account's rekey out of the file if it left on purpose, and
-  the new warning `still_payable` names the other keys' programs and the
-  policies that can still pay it, by its reference or its address. The
-  `Fund` step for such an account says not to fund it if it left. The
-  `Spender` step lists the `apadmin endpoint export`, `endpoints import`,
-  `enroll` and `endpoints add` commands for each node, one apshell for each
-  12 cosigners.
-- **A guide to apagent by hand.** [USER_APAGENT.md](USER_APDEPLOY.md) sets up
-  `apagent` and the nodes, and walks through two networks, each run on
-  LocalNet: a cosigned treasury, and three accounts that pay only each other
-  and leave only by a rekey their cosigner allows. It says what to do with the
-  deployment file after an account has left.
 - **A policy try refuses the zero address as a rekey, close or clawback
   address**, which Algorand reads as none: `appolicy try`, saved cases run by
-  `appolicy test`, apadmin's policy editor and apagent's `try_policy` all
+  `appolicy test`, and apadmin's policy editor all
   refuse it and name the field.
 - **Breaking: recovering a rotating account's stage is the operator's alone.**
   apshell's `rotate recover`, the route `POST /admin/rotating/recover` and a
@@ -365,59 +287,6 @@ before it was renamed `enroll`.
   deleting a key. `/health`, `/status` and `apadmin archive list` warn before
   the first such refusal, instead of at the last entry; `apadmin archive prune` makes
   room.
-- **`apagent`, a new client, builds signer and cosigner networks from empty
-  nodes.** A person runs it from the command line, or an assistant through its
-  MCP tools. It reaches a node over SSH alone, with a key of its own that the
-  node's operator enrolls and lets deploy: it is never an admin, sees no
-  private key, and signs and sends nothing. It is experimental.
-  - **Setting it up:** `apagent init` makes its credential directory (`-d DIR`
-    or `APAGENT_DATA`, no default) and SSH key. `apagent node add NAME URL`
-    adds a node once its host key is compared and approved, the only way one is
-    trusted; `node remove` forgets both. `apagent enroll NAME` asks the node to
-    enroll the key, and its operator approves that in `apadmin` and turns on
-    "may deploy" for it. `apagent
-    status` says whether each node is ready.
-  - **A deployment is one file** (`aplane.deployment.v1`): the nodes, the keys on
-    them with their parameters and policy files, the cosigner references, the
-    assets to add to a node's ASA set, and the accounts to rekey. A key is
-    named `@node.label` wherever an address or a witness belongs, before it
-    exists.
-  - **`deployment plan FILE`** compares the file with every node and lists what
-    is in place, what would be written, what waits, and what is blocked or in
-    conflict, each with a stable code. It writes nothing.
-  - **`deployment apply FILE`** generates the missing keys and files references,
-    assets and policies as changes, in order. The nodes' operators
-    approve them and apply is run again. apagent keeps no state, so a run after any failure goes on
-    from what the nodes hold, and nothing is written while something is in
-    conflict. A plan warns of a key whose policy refuses the rekey its own
-    program keeps for recovery, and of a document it files again that an
-    operator rejected, with their reason.
-  - **`deployment status FILE`** says whether the deployment is `converged`,
-    `pending`, `blocked` or in `conflict`, shows what each node holds for its
-    operator to compare, and lists what is left to people, with the `apshell`
-    commands for each rekey. apagent never rekeys an account: it reads who
-    authorizes it from the node's algod. `--write-resolved` writes the file
-    with every key pinned, once it is converged.
-  - **`change withdraw NODE ID`** ends a pending change apagent filed.
-  - **`apagent --mcp --workspace DIR`** gives an assistant 21 tools over MCP on
-    stdin and stdout: the node's public state, the deployment commands, with
-    the results `--json` prints, single changes and keys, offline policy
-    checks, and reading and writing the deployment files in `DIR`, a directory
-    of its own: one that is, holds or is inside a signer's or a client's data
-    directory is refused, and `write_files` takes deployment, boundary and
-    policy files only. `try_policy` also tries a network that is not built in,
-    when the document or the deployment file names it, or the document names
-    no network but `*`, as if the node maps it, and says so. `reference` is the manual the assistant
-    reads ([USER_AGENT_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md)), with an example of
-    accounts that can pay only each other. No tool makes the key,
-    adds or removes a node, trusts a host key or enrolls, and none waits for
-    an operator. Before funding or rekeying an account, a person
-    runs `apagent deployment status FILE` in their own terminal and follows that,
-    not the assistant's copy.
-  - **It ships in the release archives** for Linux and macOS, the full and the
-    client-only ones, and is installed beside `apshell`; upgrading an install
-    adds it. There is none for Windows, whose client-only archive still holds
-    `apshell` alone.
 - **`appolicy try` says when it assumed the network.** Without `--network` it
   still tries the transaction on testnet, and `assumes` (`assumed:` in the text)
   now lists that.
@@ -442,8 +311,8 @@ before it was renamed `enroll`.
   template names, and apadmin's Key Details shows that list first and says so
   above the parameters. Where it can't be told, because the template is not
   registered as it was when the account was made, apadmin says so and `/keys`
-  leaves the list out. `apshell generate`'s summary and the deployment planner
-  no longer take a template's own parameter named `rekey_to` or the like for
+  leaves the list out. `apshell generate`'s summary
+  no longer takes a template's own parameter named `rekey_to` or the like for
   the account's setting. In the admin protocol, a host account's `bounds` and
   `key_details` carry `recipients_parameter`, and where a recipient list is
   enforced without it the list is unknown.
@@ -471,8 +340,8 @@ before it was renamed `enroll`.
     for the shell, and a refusal prints the label and origin now with the
     argument for them.
 
-- **A policy's own text can't pass for Explain's.** Explain, in apadmin,
-  apagent and appolicy, printed descriptions, external checks' JSON Pointers
+- **A policy's own text can't pass for Explain's.** Explain, in apadmin
+  and appolicy, printed descriptions, external checks' JSON Pointers
   and assets' unit names as written, so a line break in one added a line that
   read as Explain's own, such as a false fee cap. Clients that may deploy propose policy
   documents, and Explain is where an operator checks what one means. Every
@@ -509,7 +378,7 @@ before it was renamed `enroll`.
 
 - **Clients that may deploy read who authorizes an account.**
   `POST /accounts/authorizers` (`policy.view`) reads accounts'
-  authorizers through the node's own algod, so apagent can check that a
+  authorizers through the node's own algod, so `deploy` can check that a
   deployment's declared rekeys happened. It writes nothing.
   - The request names a `network` and 1 to 16 distinct Algorand `accounts`,
     any account's, since an authorizer is public chain data. Any other
@@ -529,7 +398,7 @@ before it was renamed `enroll`.
 - **Clients that may deploy compare a held key with a generation request.**
   `POST /admin/generate/compare` (`keys.compare`) takes
   `/admin/generate`'s request and the `address` of a
-  key the node holds, so apagent can tell whether the key
+  key the node holds, so `deploy` can tell whether the key
   under a deployment's label is the one the deployment would create. It
   creates nothing.
   - `address` names the key as the node does, in canonical form: an
@@ -700,7 +569,7 @@ before it was renamed `enroll`.
 - **The SDKs are for spender clients: signing and account inventory.** The
   deployment routes and the error codes only they answer are not in the Go,
   Python and TypeScript SDKs. Their one
-  consumer is apagent, which ships from this repository and uses
+  consumer is `deploy`, which ships from this repository and uses
   `pkg/signerapi` directly. Their contract fixtures and error codes are in
   `test/contracts/deployapi/`, which is tested here and never copied to the
   SDK repository; `test/contracts/signerapi/` is the contract the SDKs

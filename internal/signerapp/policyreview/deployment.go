@@ -159,7 +159,7 @@ func DeploymentKeyRows(key protocol.DeploymentKeyWire, references string, width 
 
 // contractRows is the account's signing contract, as the review of a new
 // account describes it, with the addresses of its recipient list that the
-// inspection gives, as apdeploy's handoff lists them. The digest of the list is
+// inspection gives, as `deploy status` lists them. The digest of the list is
 // whole: whoever made the key chose the list, and could search for another
 // that shares a part of the digest. A witness key has no contract, and what
 // it may cosign is in its policy.

@@ -15,7 +15,7 @@
 
 | Contract | Owner |
 |---|---|
-| HTTP API wire shapes, status codes, `/sign/cancel` | [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract), [`test/contracts/signerapi/`](../test/contracts/signerapi/README.md) (the SDK contract: signing, account inventory and the shared error codes), [`test/contracts/deployapi/`](../test/contracts/deployapi/README.md) (the deployment routes, apdeploy's, and the error codes only they answer; not in the SDKs) |
+| HTTP API wire shapes, status codes, `/sign/cancel` | [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract), [`test/contracts/signerapi/`](../test/contracts/signerapi/README.md) (the SDK contract: signing, account inventory and the shared error codes), [`test/contracts/deployapi/`](../test/contracts/deployapi/README.md) (the routes `deploy` uses, and the error codes only they answer; not in the SDKs) |
 | Error model | [ARCH_SIGNING.md](ARCH_SIGNING.md#error-model) |
 | SDK contracts | [ARCH_SIGNING.md](ARCH_SIGNING.md#sdk-contracts) |
 | Admin protocol, admin error codes, admin client capabilities | [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract) |
@@ -23,10 +23,8 @@
 | Signer data directory layout and store formats (store root, term envelopes, managed credential files, key type records, template files, stage address tables) | [ARCH_STORE.md](ARCH_STORE.md) |
 | Generations, reload, key watching, backup and restore | [ARCH_STORE.md](ARCH_STORE.md) |
 | Client data directory layout, endpoint registry, client caches | [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#client-data-model) |
-| apdeploy credential directory | [ARCH_SHELL.md](ARCH_SHELL.md#credential-directory), [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#deployment-client-storage); source `internal/apdeployapp` |
-| apdeploy deployment file (`aplane.deployment.v1`), its resolved manifest (`*.resolved.yaml`, the same schema), the JSON of a plan, an apply and a status and their codes, the request ID form (`ag1:`) | [ARCH_SHELL.md](ARCH_SHELL.md#deployment-file); source `internal/deployment`, `internal/apdeployapp` |
-| apdeploy's MCP tools: the table (names, descriptions, input schemas), their results and error codes, the manual `reference` gives, and the file names, kinds and bounds of `write_files` and `read_files` | [ARCH_SHELL.md](ARCH_SHELL.md#apdeploy-tools), [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md); source `internal/apdeployapp/tools*.go`, pinned by `internal/apdeployapp/testdata/tools.golden` and `test/arch/testdata/apdeploy_codes.golden` |
-| Who authorizes an account, as a node tells a client that may deploy (`POST /accounts/authorizers`): at most 16 accounts a request, from the client's 20 chain reads a minute | [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract), [`test/contracts/deployapi/`](../test/contracts/deployapi/README.md); how apdeploy reads it, [ARCH_SHELL.md](ARCH_SHELL.md#deployment-plan) |
+| Network file (`.net`, `aplane network v1`), and the request ID form of a deployment's changes (`dp1:`) | [ARCH_SHELL.md](ARCH_SHELL.md#deployments-deploy); source `internal/netlang`, `internal/deployapp` |
+| Who authorizes an account, as a node tells a client that may deploy (`POST /accounts/authorizers`): at most 16 accounts a request, from the client's 20 chain reads a minute | [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract), [`test/contracts/deployapi/`](../test/contracts/deployapi/README.md); how `deploy` reads it, [ARCH_SHELL.md](ARCH_SHELL.md#deployment-plan) |
 | Policy document format and storage | [ARCH_POLICY.md](ARCH_POLICY.md#the-boundary), [`test/contracts/policy/v1/`](../test/contracts/policy/v1/) |
 | Approval and policy verdicts | [ARCH_POLICY.md](ARCH_POLICY.md#verdict-model) |
 | External check request (what a cosigner sends a source, and the answer it accepts) | [ARCH_POLICY.md](ARCH_POLICY.md#running-the-checks) |

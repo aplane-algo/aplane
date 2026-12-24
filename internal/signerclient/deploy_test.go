@@ -399,7 +399,7 @@ func TestFileChangeAcceptsNewAndReplayed(t *testing.T) {
 
 // A success status the route does not answer is refused, a well-formed
 // body included, and the error keeps the status.
-func TestAgentRoutesRefuseUnexpectedStatus(t *testing.T) {
+func TestDeploymentRoutesRefuseUnexpectedStatus(t *testing.T) {
 	filed := string(contractFixture(t, deployFixtures+"change_response_filed.json"))
 	for _, tc := range []struct {
 		name   string
@@ -437,7 +437,7 @@ func TestAgentRoutesRefuseUnexpectedStatus(t *testing.T) {
 
 // A refusal keeps the error body's code, every code only deployment routes
 // answer included, so callers decide on codes, never on message text.
-func TestAgentRouteErrorsKeepCode(t *testing.T) {
+func TestDeploymentRouteErrorsKeepCode(t *testing.T) {
 	var deployCodes struct {
 		Codes []string `json:"codes"`
 	}

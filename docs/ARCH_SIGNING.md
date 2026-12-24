@@ -1491,7 +1491,7 @@ not an oversight; a client able to plan a rekey can find the list's members.
 This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and external SDK clients in the `aplane-algo/aplanesdk` repo (Go, TypeScript, Python). It documents the request/response wire format, status codes, fixed runtime binding, the `/sign/cancel` lifecycle, the error model, and the SDK contracts.
 The SDKs are for spender clients: they cover transaction signing and account
 inventory, not the deployment routes (`/cosigners`, `/policy/...`,
-`/assets/lookup`, `/accounts/authorizers`, `/changes`, `/admin/generate/compare`). Their one consumer is apdeploy, which ships from this
+`/assets/lookup`, `/accounts/authorizers`, `/changes`, `/admin/generate/compare`). Their one consumer is apshell's `deploy`, which ships from this
 repository and calls them through `internal/signerclient` with the DTOs of
 `pkg/signerapi`; their fixtures are in `test/contracts/deployapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
@@ -2722,7 +2722,7 @@ stored metadata resolve the provider and any composed template's base primitive.
 - `POST`; clients that may deploy (`keys.compare`, which the product admin's
   allowlist also holds), `403 deploy_not_allowed` for any other; a locked signer answers `403 locked`
 - request is `/admin/generate`'s with `address`, a key the node holds.
-  It tells apdeploy whether the key already held under a deployment's label
+  It tells `deploy` whether the key already held under a deployment's label
   is the one the deployment would create. `address` names the key as the
   node names its keys, in canonical form: an Algorand address on a signer, a
   Witness Key ID on a cosigner; any other value, none included, is `400 bad_request`
@@ -2972,7 +2972,7 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 - `POST`; clients that may deploy (`policy.view`), `403 deploy_not_allowed`
   for any other; a locked signer
-  answers `403 locked` and reads nothing. apdeploy asks it whether a
+  answers `403 locked` and reads nothing. `deploy` asks it whether a
   deployment's declared rekeys happened
 - request has `network` and `accounts`, 1 to 16 distinct Algorand addresses,
   each in its canonical form: any account's, since an authorizer is public
@@ -3157,7 +3157,7 @@ generation and deletion. The deployment routes (`/cosigners`, `/policy/context`,
 `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
 `/accounts/authorizers`, `/changes`, `/admin/generate/compare`) and the error
 codes only they answer are not part of the SDKs: their one consumer is
-apdeploy, which ships from this repository and uses `pkg/signerapi` directly.
+apshell's `deploy`, which ships from this repository and uses `pkg/signerapi` directly.
 
 Cross-SDK compatibility-bearing behavior:
 

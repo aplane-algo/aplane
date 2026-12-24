@@ -5,8 +5,7 @@ package policyauthor
 
 import "time"
 
-// The reports of check and try as JSON: appolicy prints them with --json, and
-// apdeploy's check_policy and try_policy tools return them.
+// The reports of check and try as JSON, which appolicy prints with --json.
 
 // CheckFile is one file of a check.
 type CheckFile struct {

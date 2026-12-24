@@ -194,40 +194,32 @@ Signer boundary, lifecycle, rekey, and LSig coverage:
   applied policy is the one enforced. Cosigner-node policy verbs are covered by
   the Docker four-node smoke test.
 
-### `acceptance_test.go`
+### `deploy_test.go`
 
-Networks that an assistant builds from empty nodes, acting only through
-`apdeploy --mcp`, and that clients then use with `apshell`. A permitted payment
-must be confirmed and signed by the nodes that should sign it, by their audit
-logs. For a refused one, the test names the node that refuses, finds nothing of
-it on the chain, and has the other node sign it alone. The helpers are in
-`acceptance_spend_test.go`:
+Networks built from empty nodes as a person builds them: a client whose key may
+deploy applies a network file, the operators approve with `apadmin`, and the same
+client spends with `apshell`. A payment a cosigner signs or refuses is checked
+against the nodes' audit logs, and a refused one against the chain. The helpers
+are in `deploy_world_test.go`:
 
-- `TestAcceptancePair`: a signer and a cosigner whose operators
-  approve each change with `apadmin`; a payment the cosigner refuses, and one
-  the signer refuses
-- `TestAcceptanceTwoSignersTwoCosigners`: each account spends with its own
-  cosigner, and another cosigner's signature does not stand in for it
-- `TestAcceptanceAccountsWithAHistory`: accounts that were rekeyed before, whose
-  status must agree with algod and must not offer to undo a recovery
+- `TestDeployMesh`: `deploy edit` and its `apply` on a terminal; payments within
+  the mesh, refusals outside it, and a recovery that a later status leaves alone
+- `TestDeployTwoCosigners`: each account spends with its own cosigner up to its
+  limit, and another cosigner's signature does not stand in for it
+- `TestDeployCosignedNetwork`: a treasury with a limit, and a mesh whose exits
+  the cosigner's policy opens one at a time
+- `TestDeployTakesUpWhereItStopped`: an interrupted apply, a change gone stale,
+  "may deploy" off and on again, and a file that contradicts what exists
 
-### `acceptance_temporary_key_test.go`
+`internal/deployapp/fakenode` stands in for these nodes in the unit tests, so a
+difference found here is fixed there.
 
-- `TestAcceptanceTemporaryKey`: one `apshell` session makes a key, spends from
+### `temporary_key_test.go`
+
+- `TestTemporaryKey`: one `apshell` session makes a key, spends from
   it, closes it out and deletes it. It may not delete a key once the operator
   gives it a policy, or an HTLC that another connection has made again, and
   another connection of the same SSH key may not delete the session's key
-
-### `apdeploy_plan_test.go`
-
-Plans a deployment with `apdeploy`'s workflows against two running nodes, a
-signer and a cosigner:
-
-- `TestApdeployPlansAgainstRealNodes`: from empty nodes to a converged plan,
-  each step the one the plan names, done through the deployment routes and approved
-  by the operator; then files that differ from what the nodes hold, open, stale
-  and rejected changes, and a locked node. `internal/apdeployapp/fakenode` stands in
-  for these nodes in the unit tests, so a difference found here is fixed there
 
 ### `native_falcon_test.go`
 

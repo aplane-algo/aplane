@@ -1,8 +1,7 @@
 # Shell Architecture
 
 > The client side of APlane: the `internal/engine` mechanics beneath `apshell`,
-> the REPL surface, application interaction, the MCP surface, and the
-> deployment client `apdeploy`.
+> the REPL surface, application interaction, the MCP surface, and deployments.
 
 Compatibility-bearing parts of this document are the
 [parsing contracts](#parsing-contracts) and the
@@ -23,7 +22,7 @@ signing flow; see [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract),
 - [REPL Surface](#repl-surface)
 - [App Interaction](#app-interaction)
 - [MCP Surface](#mcp-surface)
-- [Deployment Client (`apdeploy`)](#deployment-client-apdeploy)
+- [Deployments (`deploy`)](#deployments-deploy)
 - [Client Output and Logging](#client-output-and-logging)
 - [Key Files](#key-files)
 - [Related Documentation](#related-documentation)
@@ -1971,6 +1970,7 @@ submission output, which lists the IDs, and nothing of the outcome.
 | `config` | Use the safe `status` command instead |
 | `script` | Issue commands individually or use `js` |
 | `enroll` | Client enrollment needs interactive host trust; run it in a real apshell |
+| `deploy` | A person agrees to the file and its plan at apshell's prompt; blocked for `ask`, `chat`, `js` and `script` too |
 | `cosigner` | `cosigner status` is unavailable through MCP; use apshell directly |
 | `endpoints add` | Guided cosigner endpoint setup needs interactive host trust and an operator approval wait; other `endpoints` subcommands remain structured |
 | `endpoints create --role signer` or `other-signer` | Through MCP a signer endpoint comes only from the operator's exported envelope, by `endpoints import`; `create` of a cosigner endpoint remains structured |
@@ -2245,8 +2245,8 @@ and saves no prompt answers.
 
 ### Chat (`chat`)
 
-`chat` is a conversation with the same model over the same tools, in the
-window `apdeploy chat` uses (`internal/chatui`).
+`chat` is a conversation with the same model over the same tools, in a
+window (`internal/chatui`).
 
 ```
 REPL line "chat"  -->  chatui.RunWindow  -->  chatSession.Send  -->  apshellapp.Chat.Send  -->  modelask.Conversation.Send  -->  modelask.Ask.Run
@@ -2254,8 +2254,7 @@ REPL line "chat"  -->  chatui.RunWindow  -->  chatSession.Send  -->  apshellapp.
                                           askTools (mcpTools, askHost), one AskWatch a turn
 ```
 
-**The engine** (`modelask.Conversation`) is the one apdeploy's chat runs
-on: the kept history, closing and dropping a turn that did not finish,
+**The engine** (`modelask.Conversation`) has the kept history, closing and dropping a turn that did not finish,
 consent checked before each send against the host's scope and the
 provider's settings, the size limit, and the log `/save` renders, with the
 host's notes marked. A host gives it its prompt and limits, and for each
@@ -2320,9 +2319,7 @@ scroll keys move through what it asks about at any time and count as no
 answer. Esc declines a question or the consent, and stays at the leave
 prompt. A question taller than the transcript shows, beside its prompt, how
 many of its lines are out of view and the key that shows them (`pgup: N
-more lines above`); it is a hint and holds nothing up. Plain mode, for no
-terminal, reads its consent as a line, and a host's question as the next line
-of the input: `y` or `yes` agrees, and the end of the input ends the turn.
+more lines above`); it is a hint and holds nothing up.
 
 **Signer waits.** During a chat the shell's progress lines
 (`REPLState.ProgressLine`), the signer client's "Waiting for approval from
@@ -2339,204 +2336,75 @@ shell command, so a provider's settings change and its payer's transfers
 are never confirmed in a chat. Their prompts would go through the same
 reader.
 
-## Deployment Client (`apdeploy`)
+## Deployments (`deploy`)
 
-`apdeploy` is the client an assistant, or a person, uses to build signer and
-cosigner networks from empty nodes. It has its credential directory, the
-nodes it knows, its enrollment at a node, each node's status, the withdrawal
-of its own changes, the deployment file with its plan, apply and status, the
-[tools](#apdeploy-tools) that give an assistant the same over MCP, and a
-[chat](#apdeploy-chat) that gives them to a model provider plugin's model.
-
-### Boundary
-
-`apdeploy` reaches a node only over SSH, with its own key enrolled there as
-a client that may deploy (`auth.RoleClient`, principal `client:SHA256:<fingerprint>`;
-[May Deploy](ARCH_SECURITY.md#may-deploy)). It is
-never an admin: it speaks neither IPC nor the admin protocol, and links no
-store package. Of `internal/signerapp` it links only the offline policy
-checks, as `appolicy` does. It shares nothing with `apshell`: not its data
-directory's SSH identity, its `endpoints.yaml`, `internal/engine/connect` or
-`internal/clientenroll`. It shares apshell's client data root only for its
-chat's model provider plugin: `plugins.yaml`, `plugins.available/` and
-`plugin-state/`.
+`deploy` builds accounts, their policies and their cosigners' policies on a
+signer and its cosigners, from a [network file](#network-file). A person types
+it at apshell's prompt. [USER_DEPLOY.md](USER_DEPLOY.md) is its guide.
 
 ```
-cmd/apdeploy             flags, prompts, rendering, the MCP transport, the chat's adapter, clientlog host
+deploy edit FILE.net     write the file at a prompt that explains each line
+deploy show FILE.net     what the file means, account by account; it reads no node
+deploy plan FILE.net     what apply would do; it writes nothing
+deploy apply FILE.net    show the file and the plan, ask, and carry it out
+deploy status FILE.net   where the deployment stands, and what is left to people
+```
+
+```
+internal/apshellcli      the command, its prompts and its output (deploy*.go)
+internal/apshellapp      App.Deployer, App.SaveNewAliases
+internal/deployapp       plan, apply, status, network files, handoff (typed results)
 internal/netlang         the network language: parse, compile, describe (text and names in, files out)
-internal/apdeployapp     credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools, the chat (typed requests and results)
-internal/chatui          the chat window and plain mode, over a host's session (no host's code)
-internal/modelask        the ask loop, its checks, the conversation engine, and the model provider adapter
-internal/deployment      the deployment file: parse, validate, references, order, resolved form (bytes in, values out)
-internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
-internal/signerclient    the node's HTTP API
+internal/deployment      what a network file compiles to: parse, validate, references, order (bytes in, values out)
 ```
 
-`cmd/apdeploy` is adapter-only, as `cmd/apshell` is: the workflows live in
-`internal/apdeployapp`, which the MCP tools call too. API requests name
-the authority `node.aplane.invalid:80`; `sshtunnel.NewHTTPTransport` carries
-each connection over an SSH channel to the node's API and dials nothing
-else, so nothing listens on the agent's machine.
+### Access to the Nodes
 
-### Credential Directory
-
-The `apdeploy` directory in the client data directory, which is `-d DIR` or
-`APCLIENT_DATA`, as for apshell. With neither, a command refuses to run. The
-two clients share the endpoints and the pinned host keys in it, not a
-credential: apdeploy's key is its own.
-
-| Path | Mode | Content |
-|---|---|---|
-| `DIR/apdeploy/` | 0700 | The directory |
-| `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
-| `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apdeploy never reads it |
-| `apply.lock` | 0600 | Empty. `apdeploy apply` and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
-
-- **Every command but `init`** refuses the directory when it is missing, a
-  symlink, not a directory, or has any group or other permission bit, and
-  refuses `id_ed25519` or `apply.lock` when one is a symlink, not a regular file, or has a group or other bit. A missing
-  directory or key is `ErrNoCredentials`, the rest `ErrUnsafeCredentials`.
-  The check covers the directory and its files, not the client data directory
-  around it, whose endpoints and pins are guarded as they are for apshell.
-- **`init`** makes the directory, 0700, or narrows an existing one to 0700
-  and says so on stderr, even when it then fails. When the directory had a
-  group or other write bit and init failed before writing `id_ed25519.pub`, it
-  adds that another user could have changed that file meanwhile.
-  It refuses a symlinked directory, and a key that is a symlink or open to
-  group or other users, which another user may have read: it narrows the
-  directory, never a key. It never replaces a key, which a node may have
-  enrolled: run again, it reports the key there.
-- **`id_ed25519.pub`** is written from the key by every `init`, through a
-  temp file renamed over it (`fsutil.ReplaceFile`), at 0644, so the file the
-  operator hands on never names another key: one an earlier key left, or one
-  another user put there while the directory was open. `init` says so when
-  the file held anything else, and refuses a symlink there.
-- **The key file is the only credential.** Every connection sets
-  `RequireIdentityFile`: a missing key is `ErrNoIdentityKey`, never a new key
-  or the SSH agent's keys.
-- **The nodes are the endpoints** in the client data directory's
-  `endpoints.yaml` (`config.LoadClientEndpointRegistry`; see
-  [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#endpoint-registry)), whatever their
-  role: a node's name is its alias, and the node says its own role. apdeploy
-  reads the file and never writes it: a person adds a node in apshell. (An
-  assistant over apshell's own MCP can still create and delete cosigner
-  endpoints and delete an `other-signer`; a node at a new address stays refused
-  until a person runs `enroll`.) A signer other than the client's default has the role
-  `other-signer`. An endpoint's `known_hosts_path` applies to apdeploy; its
-  `identity_file` is apshell's key and does not. No node state is cached: a
-  command reads the node.
-
-### Commands
-
-```
-apdeploy [-d DIR] init
-apdeploy [-d DIR] enroll NAME [--label TEXT]
-apdeploy [-d DIR] nodes [NAME]
-apdeploy [-d DIR] keys NODE [--json]
-apdeploy [-d DIR] keytypes NODE [--json]
-apdeploy [-d DIR] references NODE [--json]
-apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json]
-apdeploy [-d DIR] change withdraw NODE ID
-apdeploy [-d DIR] show NETWORK [--json]
-apdeploy [-d DIR] export NETWORK DEPLOYMENT-DIR
-apdeploy [-d DIR] plan FILE [--json]
-apdeploy [-d DIR] apply FILE [--json]
-apdeploy [-d DIR] status FILE [--write-resolved PATH] [--json]
-apdeploy policy check FILE POLICY [--json]
-apdeploy policy explain FILE POLICY
-apdeploy policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [--amount N] [--asset-id ID] [--fee N]
-               [--close-to ADDR] [--clawback-from ADDR] [--rekey-to ADDR [--rekey-held]] [--answer CHECK-ID=FILE]... [--json]
-apdeploy [-d DIR] policy context NODE [--json]
-apdeploy [-d DIR] policy template NODE [--json]
-apdeploy policy template --role signer|cosigner [--json]
-apdeploy [-d DIR] --mcp --workspace WORKSPACE
-apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
-apdeploy --version
-```
-
-| Command | What it does |
-|---|---|
-| `init` | Makes the credential directory and key, or reports the key there, writes `id_ed25519.pub`, and prints the key's fingerprint and public key |
-| `enroll` | Asks the node to enroll the agent's key as a client (`RequestEnrollment` with `auth.RoleClient`, the `enroll` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later, and then lets the key deploy (`apadmin clients deploy on`). The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left. For a node with no pinned host key it first connects once under the agent's key and shows the key: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. See **Host keys** |
-| `nodes` | Reads each node's `/status`, or one node's, over its own connection: the node's role and its state. `/status` answers any enrolled key, so `ok` does not say the key may deploy there |
-| `keys`, `keytypes`, `references` | `list_keys`, `list_keytypes` and `list_references` for a person (`Agent.Keys`, `KeyTypes`, `References`, which the tools call): a table of each key's selector, label, type and generator; each type with the parameters it takes; each reference's name, type and Witness Key ID. `--json` prints the tool's result |
-| `change list` | `list_changes` (`Agent.Changes`): a page of this agent's changes on NODE, newest first, a line each with its ID, state, filing time and subject, and a stale mark or the operator's reason under it. A page that is not the last ends with the command for the next, `--cursor` set; `--json` prints the tool's result |
-| `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is an endpoint alias, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
-| `show` | Compiles a [network file](#network-file) and prints what it means, account by account, and what holds each rule; `--json` prints the `netlang.Description` struct. It reads no node |
-| `export` | Writes the deployment and policy files a network file compiles to, in a directory it makes if there is none. It replaces no file |
-| `plan` | Reads FILE, a deployment file or a network file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
-| `apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
-| `status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
-| `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apdeployapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
-| `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
-| `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
-| `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then. See [apdeploy chat](#apdeploy-chat) |
-
-**Host keys.** apdeploy and apshell share the pins: the endpoint's
-`known_hosts` file. Only `enroll` trusts a host key on first use, and only
-interactively; a pin apshell made serves as well. Every other connection sets
-no approval handler, so a host with no pin is `ErrUnknownHostKey`, reported
-with apdeploy's advice to run `enroll`. A pin that differs is always
-`ErrHostKeyMismatch`, never replaced: a person checks the new key with the
-node's operator, removes the old line from `known_hosts`, and enrolls again.
-
-**`nodes`** is node-level: whether apdeploy can work on the node, not whether
-a deployment has converged. A node that cannot be read is reported with a
-code, and the other nodes are still read:
-
-| Code | Meaning |
-|---|---|
-| `ok` | The node answered and holds the key |
-| `not_enrolled` | The node refused the key: its enrollment is pending, rejected or revoked, which the node does not tell apart |
-| `host_key_unknown` | The endpoint's `known_hosts` file pins no host key for the node |
-| `host_key_mismatch` | The node's host key is not the one pinned |
-| `unavailable` | The node could not be reached or did not answer |
-
-```text
-$ apdeploy nodes
-NODE              STATUS        NODE ROLE  STATE
-finance-cosigner  not_enrolled  -          -
-finance-signer    ok            signer     unlocked
-finance-cosigner: the node refuses this agent's key: its enrollment is pending, rejected or revoked
-```
-
-**Output.** Results go to stdout; prompts, warnings and logs go to stderr.
-Text a node sent, an error, and a path the operator gave are escaped with
-`termsafe.Line`, and so is a URL; an endpoint alias and an enrollment label are
-printed as they are, since only text safe to show passes their checks. The exit code
-is 0 on success, `-h` included, which prints apdeploy's usage after any
-command. It is 1 when a command fails, an unreadable `endpoints.yaml` included,
-when `nodes` finds a node that is not `ok`, when `apdeploy plan` or
-`apdeploy apply` has an operation blocked, in conflict or to withdraw (a
-wait is 0), when `apdeploy status` finds the deployment `blocked` or in
-`conflict` (`pending` is 0) or does not write the resolved manifest it is
-asked for, because the deployment is not `converged`, its files changed while
-the nodes were read, or the file exists already, or when one of them is
-interrupted. It is 2 for a usage
-error, an invalid node name, URL or change ID given on the command line, an
-invalid deployment or network file and a path its workspace refuses included.
+- **A node is an endpoint** of the client data directory, by its alias. It is
+  dialed with that endpoint's own SSH settings (`config.ResolveClientEndpointSSH`),
+  over a connection of deploy's own, whatever `connect` holds. API requests
+  name the authority `node.aplane.invalid:80`, which
+  `sshtunnel.NewHTTPTransport` carries over an SSH channel, so nothing listens
+  locally.
+- **The credential is the client's SSH key**, in the client role. deploy speaks
+  neither IPC nor the admin protocol. It makes no key and pins no host key:
+  a missing key, an enrollment the node does not have and a host key nobody
+  pinned each end with the command to type first, `enroll` or `connect`, and a
+  host key that is not the pinned one with what to check.
+- **"May deploy".** A node answers the routes that read policy and cosigner
+  references, compare keys and take changes only to a key its operator turned
+  "may deploy" on for ([May Deploy](ARCH_SECURITY.md#may-deploy)). To another it
+  answers 403 `deploy_not_allowed`, which is a state of its own
+  (`NodeDeployNotAllowed`), apart from `not_enrolled`. `/status` answers any
+  enrolled key, so a plan asks `/cosigners` next, which a locked node refuses
+  such a key too. The advice names the node and the key's fingerprint, for each
+  node that lacks it.
+- **People only.** Every deploy command is refused to `ask`, `chat`, MCP, `js`
+  and `script`, on `BlockedAutomation`, and by the handler wherever no person is
+  at the prompt: `script`, a plugin's commands, and the plain prompt apshell
+  falls back to without a terminal.
 
 ### Network File
 
 A file whose name ends in `.net` is in the network language: one-line
 statements that describe accounts on one signer, what each may do, and what
-cosigners sign for them.
-`internal/netlang` compiles it to an `aplane.deployment.v1` file and the policy
-files that names, in memory; `plan`, `apply` and `status` then parse and bind
-those as they do files, so every check of a deployment applies. The statements
-are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
+cosigners sign for them. `internal/netlang` compiles it, in memory, to an
+`aplane.deployment.v1` document (`internal/deployment`: the nodes, keys,
+references, assets and rekeys) and the policy documents that names. Neither is
+written to disk. The statements are in
+[USER_DEPLOY.md](USER_DEPLOY.md#statements).
 
 - **Same input, same bytes.** The compiler is pure. The same file and the same
   names give the same deployment and policies, so an apply after a failure goes
   on from what the node holds.
-- **Names** come from apshell's data directory (`apdeployapp.clientNames`): the
+- **Names** come from the client data directory (`deployapp.clientNames`): the
   networks in `config.yaml` and its `networks_allowed`, and the alias, set and
   ASA caches. A dynamic set (`@all`, `@signers`) is refused, since a program's
   list is fixed. An account may not have an alias's name. The plan and
   the description carry each alias and set used with its addresses.
 - **Nothing is guessed.** An account the file's rules limit needs a statement on
   sending, on rekeying and on fees. A problem is a `netlang.Problem` with its
-  line; all are reported at once, and exit 2.
+  line; all are reported at once.
 - **Layers.** The account's program holds who it may pay, its rekey-to list,
   its fee limit and what its cosigner must sign. The signer's policy repeats
   these and adds which asset may go to whom, which a program cannot say; the
@@ -2556,129 +2424,56 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
   address does not depend on its rules, so anchors can name each other; bounded
   accounts that do are refused as a cycle. No account may be rekeyed to an
   anchor, whose plain key nothing limits.
-- **The prompt.** `apdeploy edit` (`cmd/apdeploy/edit.go`, readline) adds lines
-  through `apdeployapp.NetworkEdit`, which keeps no copy: each call reads the
-  file, and a change is written before it returns. `netlang.Check` compiles an
-  unfinished file, and marks a problem that is something missing
-  (`Problem.Lacks`) apart from one that is wrong; `Add` refuses a line that
-  makes a new one of the second sort, and any line while one can't be read. The
-  prompt's `apply` passes the plan the person agreed to (`ApplyRequest.Agreed`),
-  and one that no longer matches the file is refused. `netlang.Complete` gives what may come
-  next from the statements and a `Vocabulary`, apshell's names and nodes. It
-  needs a terminal.
+- **Order.** A key follows the keys its generation parameters name, and a cycle
+  is refused. `internal/deployment` expands a reference `@<node>.<label>` only
+  where a position takes a key: a creation parameter the node types `address`
+  or `address[]`, a witness, a rekey, and a policy document's address positions
+  (`policy.AddressPositions`, pinned to the published schema).
+- **At most 20 rekeys.** The node reads who authorizes each account, at most 20
+  a minute for one client, so no run could confirm more. More accounts take
+  several files.
+- **The prompt.** `deploy edit` adds lines through `deployapp.NetworkEdit`,
+  which keeps no copy: each call reads the file, and a change is written before
+  it returns. `netlang.Check` compiles an unfinished file, and marks a problem
+  that is something missing (`Problem.Lacks`) apart from one that is wrong;
+  `Add` refuses a line that makes a new one of the second sort, and any line
+  while one can't be read.
+- **One reader of the terminal.** The prompt's lines, `apply`'s question and
+  the aliases' are read as any command's question is
+  (`REPLState.readPromptLine`), by the readline the shell has open, or by
+  apconsole's pane. While the prompt waits for a line, the shell's completer
+  gives way to `netlang.Complete`, which offers what may come next from the
+  statements and a `Vocabulary`, apshell's names and nodes. apconsole's pane
+  has no Tab, and its Ctrl-C leaves the editor. Elsewhere Ctrl-C at the prompt
+  stays in it; during a plan or an apply it ends the command.
 - **Aliases for the new accounts.** An apply's result suggests one for each
-  account whose key exists, after the file and the account: `mesh-a`. `apply`
-  at a terminal asks before `SaveAliases` writes them, under the client data
-  lock. No alias is replaced, and an account that has one gets no other. A
-  guard key gets none: it is not an address to pay.
-- **Not taken:** `--write-resolved` and the `policy` commands, which work on
-  files on disk: use `export` first.
-
-### Deployment File
-
-`aplane.deployment.v1` is what `internal/deployment` parses: the nodes a
-deployment uses, the keys on them, the cosigner references, assets and rekeys
-it needs, and the policy and boundary files it names.
-
-```yaml
-schema: aplane.deployment.v1
-nodes:
-  vault:   {endpoint: finance-signer, role: signer, default: policies/default.json}
-  control: {endpoint: finance-cosigner, role: cosigner}
-keys:
-  control.ops: {key_type: aplane.witness-falcon1024.v1, policy: policies/witness.json}
-  vault.hot:   {key_type: native.ed25519, policy: inherit}
-  vault.treasury:
-    key_type: aplane.falcon1024.v1
-    parameters:
-      spend_effects: pay
-      recipients: ["@vault.hot"]
-      rekey_authority: refused
-      cosigner: "@control.ops"
-    policy: policies/treasury.json
-  vault.ops: {key_type: native.ed25519, policy: policies/ops.json}
-  vault.ops-guard:
-    key_type: aplane.slhdsa128s.v2
-    boundary: ops-guard.yaml
-    policy: policies/ops-guard.json
-references:
-  - {node: vault, name: ops-cosigner, witness: "@control.ops"}
-assets:
-  - {node: vault, network: mainnet, asset_id: 1234567}
-rekeys:
-  - {network: mainnet, account: "@vault.ops", to: "@vault.ops-guard"}
-```
-
-| Field | Rule |
-|---|---|
-| `nodes.<node>` | A name in the label grammar. `endpoint` is an endpoint alias in `endpoints.yaml`, bound once, and so is the URL it names; `role` is `signer` or `cosigner`, checked against the node; `default`, optional, is the policy file to make the node default |
-| `keys.<node>.<label>` | `key_type`, a witness's on a cosigner and an account's on a signer; `parameters` (strings, or lists of strings joined with commas) or `boundary` (an `aplane.boundary.v1` file), never both; `policy`, a file or `inherit`; `expected_selector`, optional, pins the key to one address or Witness Key ID |
-| `references[]` | Imports a declared witness's public key on a signer, under a canonical name. A node has one reference to a witness |
-| `assets[]` | Adds an asset to a node's ASA set. `asset_id` is a plain decimal number, so no other YAML number form is read as another asset |
-| `rekeys[]` | On `network`, `account` (a declared account, or an address) answers to the declared key `to`, on a signer. An account appears once a network, is not rekeyed to itself, and no target is itself rekeyed. A person signs every rekey: apdeploy never does |
-
-**References.** A whole string `@<node>.<label>` names a declared key, and is
-expanded only where a position takes a key: an account at a creation parameter
-the node types `address` or `address[]`, a boundary file's `recipients` and
-`rekey.to`, a policy document's address positions (`policy.AddressPositions`,
-pinned to the published schema) and `rekeys[]`; a witness at `cosigner`, a
-cosigner document's `key` and `references[].witness`. A key of the wrong kind,
-or one the file does not declare, is refused, and so is text that begins with
-`@` at such a position and is no reference. Anywhere else the string stays
-as written, except in a generation parameter that takes no address, where the
-plan refuses it (`reference_untyped`). A literal cosigner is a Witness Key ID,
-since a reference's name can stand for another key on another node.
-
-**Order.** A key follows the keys its generation parameters name. A cycle is
-refused with its label path, and where a key on it is a rekey's target, with
-the account to name instead. Where accounts name each other as recipients and
-not every one is such a target, it has the way out: an ordinary account for each,
-named in the others' parameters and rekeyed to the key that limits it. `names_authorizer` warns of an address position
-that names a rekey's target: on chain the rekeyed account's own address sends
-and receives.
-
-**Problems** are all reported, each with a path and a code from a closed set
-(`deployment.Code`, pinned with the plan's codes by
-`test/arch/apdeploy_codes_test.go`). A file is at most 256 KiB (`too_large`),
-and rekeys at most 20 accounts to keys on one node (`too_many_rekeys`): the
-node reads who authorizes each account, at most 20 a minute for one agent, so
-no run could confirm more. A larger deployment is split into several files.
-
-### Workspace
-
-A deployment's files are read from the directory of its file, its workspace,
-each once a run. A path is relative, slash-separated, and has no `..`, `.` or
-empty component. Reads go through `os.Root`, and every component is checked
-with `Lstat`, since `os.Root` follows a symlink that stays inside: no symlink
-is followed, only a regular file is read, and the file opened must be the one
-checked. A run reads at most 64 files and 8 MiB; a deployment file is at most
-256 KiB, and policy and boundary files are within their own decoders' limits.
-The workspace and the credential directory are never one inside the other,
-compared as files, not by name. A refusal is `ErrWorkspace`. The command line
-writes one file here, the [resolved manifest](#deployment-status); an
-assistant's `write_files` writes the others ([apdeploy Tools](#apdeploy-tools)).
+  account whose key exists, after the file and the account: `mesh-a`. The shell
+  offers those of the accounts that run created, once, and
+  `App.SaveNewAliases` writes them under the client data lock. No alias is
+  replaced, and an account that has one gets no other. A guard key gets none:
+  it is not an address to pay.
 
 ### Deployment Plan
 
 The plan is a list of operations, each with an ID that is the same every run,
-a status and a code (`apdeployapp.OpCode`, a closed set):
+a status and a code (`deployapp.OpCode`, a closed set):
 
 | Operation | ID | Brings about |
 |---|---|---|
-| `generate` | `gen:vault.treasury` | A declared key, held by this agent under its label |
+| `generate` | `gen:vault.treasury` | A declared key, held under its label |
 | `reference` | `ref:vault/ops-cosigner` | A cosigner reference on a signer |
 | `asset` | `asset:vault/mainnet/1234567` | An asset in a node's ASA set |
-| `policies` | `pol:vault` | A node's declared default and its keys' own documents, in one change |
+| `policies` | `pol:vault` | The keys' own policy documents on a node, in one change |
 | `rekey` | `rekey:mainnet/@vault.ops` | An account's authorizer, by a person's hand |
 | `network` | `net:mainnet` | Listed only when nodes map one network name to different chains |
-| `change` | `change:vault/<change ID>` | Nothing: an open change of this agent's that no other operation names |
+| `change` | `change:vault/<change ID>` | Nothing: an open change of this client's that no other operation names |
 
 | Status | Meaning |
 |---|---|
 | `matched` | The node already has it |
 | `create` | Apply generates the key |
 | `propose` | Apply files a change |
-| `withdraw` | Every document is in place, and apply withdraws the agent's open policies changes that would replace one of them |
+| `withdraw` | Every document is in place, and apply withdraws this client's open policies changes that would replace one of them |
 | `waiting` | On other operations, an open change, or a person |
 | `blocked` | An operator, or the file, must act first |
 | `conflict` | The node holds something the file contradicts |
@@ -2690,15 +2485,15 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
   locked or in recovery is `blocked node_locked`, and the detail says which. A
   node has two minutes to answer one plan, connecting and all its answers
   included; once they are spent, what it did not answer is `node_slow`, to be
-  planned again later. It is `unavailable` when it
-  lists a key by anything but a selector of its role, more changes than the 144
-  it keeps for one client, or pages of changes that do not advance. An interrupt
-  ends the plan with an error.
-- **Held keys.** A key under the label is this agent's, matches the pin, and is
-  compared by the node itself (`POST /admin/generate/compare`); `match` alone
-  is `matched`. Parameters are never compared here. When the plan creates a key
-  that a held key was made with another of, it warns (`strands_held_key`): the
-  held one can then only be in conflict.
+  planned again later. It is `unavailable` when it lists a key by anything but
+  a selector of its role, more changes than the 144 it keeps for one client, or
+  pages of changes that do not advance. An interrupt ends the plan with an
+  error.
+- **Held keys.** A key under the label, whoever made it, is compared by the
+  node itself (`POST /admin/generate/compare`) with the request that would
+  create it; `match` alone is `matched`. Parameters are never compared here.
+  When the plan creates a key that a held key was made with another of, it
+  warns (`strands_held_key`): the held one can then only be in conflict.
 - **Keys no node can confirm.** A node keeps no readable record of what a
   rotating key was made from, so one could not be matched after it is created:
   a type whose `/keytypes` entry signs by the rotating flow is `blocked
@@ -2717,9 +2512,10 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
 - **Assets** are looked up by the node on its own chain, at most 20 a plan for
   each node, its chain reads for a minute, and no more after it answers
   `rate_limited`. The rest are `waiting rate_limited`, and the plan says it is
-  partial (`unresolved partial`). An asset with an open change is not looked up,
-  so filing the ones shown lets the next plan reach the rest. Assets a node's
-  time runs out before are `waiting node_slow`, and the plan is partial too.
+  partial (`unresolved partial`). An asset with an open change is not looked
+  up, so filing the ones shown lets the next plan reach the rest. Assets a
+  node's time runs out before are `waiting node_slow`, and the plan is partial
+  too.
 - **Policies** are checked with `policyauthor`, as `appolicy` checks them,
   against the node's own context rebuilt from `/policy/context`, with the
   assets the plan adds. A key that does not exist yet is checked with a
@@ -2727,27 +2523,22 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
   that does not rebuild to the node's digest, or under other admission rules,
   is `unresolved context_skew`.
 - **Rekeys.** A target that can be no rekey target, or an account of a rotating
-  type, is a conflict before any key exists. An account written as an address is
-  first looked for among the declared keys, held or pinned, and every key the
-  nodes hold, and gets the checks the reference would; only an address none of
-  them has is `unresolved policy_unreadable`. As soon as a pin or a held key
-  gives the addresses, two rekeys of one account, or one to itself or to a
-  rekeyed account, are a conflict. Otherwise the rekey waits for both
+  type, is a conflict before any key exists. Otherwise the rekey waits for both
   keys and for the policies of the target's node and the account's, then is
   tried (`policyauthor.Try`) against the account's policy, and checked against
   its program's rekey rule. The key tried is the account's authorizer, so the
   account's current one is read first.
 - **Authorizers.** For `plan` and `status`, the node that holds a rekey's
   target reads who authorizes the account now, through its own algod (`POST
-  /accounts/authorizers`), once the rekey's keys and policies are in place. An
-  apply never reads it: its rekeys are `waiting authorizer_unread`, and it
-  points to the status. Accounts go 16 to a request, each once a run, from the
-  same 20 chain reads a minute as the asset lookups, which a plan makes first.
-  What the budget or a `rate_limited` answer leaves unread is `waiting
-  rate_limited`, what a node's time does is `waiting node_slow`, and the plan
-  is partial. An authorizer is what that node's algod says at a round
-  (`authorizer`: the address, the round, and the node and label that hold it),
-  not proof of it, and the output says so.
+  /accounts/authorizers`), once the rekey's keys and policies are in place. So
+  does the plan an apply shows. The rounds after it never do: their rekeys are
+  `waiting authorizer_unread`, and point to the status. Accounts go 16 to a
+  request, each once a run, from the same 20 chain reads a minute as the asset
+  lookups, which a plan makes first. What the budget or a `rate_limited` answer
+  leaves unread is `waiting rate_limited`, what a node's time does is `waiting
+  node_slow`, and the plan is partial. An authorizer is what that node's algod
+  says at a round (`authorizer`: the address, the round, and the node and label
+  that hold it), not proof of it, and the output says so.
   - `matched` when it is the rekey's target, and only then.
   - `waiting authorizer_unread`, to be tried again, when the node answers
     `unavailable`, as it does when its algod fails or it has none for the
@@ -2760,18 +2551,15 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
     authorized by neither its own key nor the target is still pending, with the
     warning `rekey_from_listed_address` when the authorizer is on the target's
     own rekey-to list, which is how a recovery looks, and
-    `rekey_from_other_address` when it is not. Its detail, and its `rekey`
-    step, say that an account that left on purpose has its rekey taken out of
-    the file, and so does the `fund` step's text. Beside it, `still_payable`
-    names the declared keys whose generation parameters, other than a rekey-to
-    list or a cosigner, and the policy files whose route destinations,
-    directly or through an address set they name
-    (`policy.DestinationPositions`), still name the account by any spelling:
-    as the rekey writes it, its address, or the reference of a declared key
-    pinned to or holding that address (`deployment.Bundle.Payers`). They can
-    pay whoever now holds it. It is advice only, reads nothing more than the
-    file, and is gone once the account's rekey is out of the file.
-  - A signer no node of the deployment holds has a policy apdeploy cannot try:
+    `rekey_from_other_address` when it is not. Its detail, and its `fund` and
+    `rekey` steps, say to leave an account that left on purpose as it is.
+    Beside it, `still_payable` names the declared keys whose generation
+    parameters, other than a rekey-to list or a cosigner, and the policy files
+    whose route destinations, directly or through an address set they name
+    (`policy.DestinationPositions`), still name the account
+    (`deployment.Bundle.Payers`). They can pay whoever now holds it. It is
+    advice only, and reads nothing more than the file.
+  - A signer no node of the deployment holds has a policy deploy cannot try:
     `unresolved policy_unreadable`. So has one that several nodes hold when the
     file declares it on none of them (`authorizer.nodes`): which one signs is
     its holder's choice. Where the file declares it, that node is the signer's.
@@ -2779,18 +2567,16 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
   `recovery_rekey_refused` when an address on that list can be no rekey target,
   which a signer that holds the target refuses before policy, and another
   leaves to policy alone (the detail says which, and that the list can be
-  corrected only before the key is generated), or when its policy, as the file has it,
-  refuses a rekey to one, at the minimum fee, with the rules and, for a route
-  miss, the route it lacks. The detail has the assistant ask first, since a shut
-  way out may be meant, and for a key that follows the default, open it with a
-  document of the key's own rather than a changed default. It is tried for each account the key is to authorize, on the rekey's
-  network, or for no rekey's target for the key's own account, on the networks
-  its routes name, or all the node maps when they are no allow-list. It is the
-  file's document, or the node's default where the key follows that and the file
-  gives none, so it needs neither the key nor the policy in place, and every
+  corrected only before the key is generated), or when its policy, as the file
+  has it, refuses a rekey to one, at the minimum fee, with the rules and, for a
+  route miss, the route it lacks. It is tried for each account the key is to
+  authorize, on the rekey's network, or for no rekey's target for the key's own
+  account, on the networks its routes name, or all the node maps when they are
+  no allow-list. It is the file's document, or the node's default where the key
+  follows that, so it needs neither the key nor the policy in place, and every
   plan, an apply's and a status's included, says it. A node the plan blocks
-  gets no such warning, and one whose policy rules apdeploy does not know gets
-  only the first kind.
+  gets no such warning, and one whose policy rules this apshell does not know
+  gets only the first kind.
 - **Recovery keys.** An account rekeyed to a key is governed by that key's
   policy. So each declared key on another's rekey-to list is tried too, with
   its policy as the file has it or the default it follows: from each account
@@ -2800,47 +2586,47 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
   says whether a rekey back to the account's own key is refused as well; that
   alone is no warning, since the funds can leave. The warning does not say the
   funds are stuck: the policy may still pay an address the file names. A
-  recovery key the file does not declare is not tried, since its policy is not
-  the agent's to read, and neither is one while its node, or the node of the
-  key it recovers from, cannot be planned.
-- **Changes already filed.** apdeploy keeps no state. A filing's request ID is
-  `ag1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
+  recovery key the file does not declare is not tried, since the file says
+  nothing of it, and neither is one while its node, or the node of the key it
+  recovers from, cannot be planned.
+- **Changes already filed.** deploy keeps no state. A filing's request ID is
+  `dp1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
   the policy set and snapshot it is written against, so the plan finds its own
   changes in `GET /changes`: an open one is waited on. Any ended change of
-  content that is not live, one the operator rejected or the agent withdrew
-  itself included, is proposed again under a new attempt. An asset's or a reference's open change is
-  recognized by what it names too, however it was filed. `supersedes` lists the
-  pending policies changes with other content for a key the file gives a policy,
-  the default included, which apply withdraws, and `ends` the stale ones the
-  node ends when the new one is filed.
-  A pending change the node lists as `stale` is not open: the operator cannot
-  approve it, so the plan neither waits for it nor asks anyone to withdraw it.
-- **Changes the file does not want.** No open change of this agent's is left out
-  of the plan. One for an asset or a reference the file does not declare, for a
-  declared reference name with another witness, or with policies for none of the
-  keys the file gives one, is `blocked change_unwanted`, and the plan is not
-  settled: it may be another deployment's, so a person decides, and the detail
-  names the command, `apdeploy change withdraw NODE ID`. It holds nothing back, since a node takes changes for different keys side by side.
-  While the operation it may belong to still waits, or it is being applied, it
-  is `waiting change_pending`.
+  content that is not live, one the operator rejected or this client withdrew
+  included, is proposed again under a new attempt. An asset's or a reference's
+  open change is recognized by what it names too, however it was filed.
+  `supersedes` lists the pending policies changes with other content for a key
+  the file gives a policy, which apply withdraws, and `ends` the stale ones the
+  node ends when the new one is filed. A pending change the node lists as
+  `stale` is not open: the operator cannot approve it, so the plan neither
+  waits for it nor asks anyone to withdraw it.
+- **Changes the file does not want.** No open change of this client's is left
+  out of the plan. One for an asset or a reference the file does not declare,
+  for a declared reference name with another witness, or with policies for none
+  of the keys the file gives one, is `blocked change_unwanted`, and the plan is
+  not settled: it may be another file's, so a person decides, and the detail
+  has the node's operator reject it if it is not. It holds nothing back, since
+  a node takes changes for different keys side by side. While the operation it
+  may belong to still waits, or it is being applied, it is `waiting
+  change_pending`.
 - **Changes left applying.** A node that could not record what became of a
-  direct change lists it as `applying`, and settles it when it next takes a
-  filing or an approval, or is unlocked. The operation that asks for its content
-  is `waiting change_pending`, or when that is live already the change is listed
-  by itself, and apply files it again. One the file does not ask for is left to
-  the node's operator.
+  change its operator approved lists it as `applying`, and settles it when it
+  next takes a filing or an approval, or is unlocked. The operation that asks
+  for its content is `waiting change_pending`, or when that is live already the
+  change is listed by itself, and apply files it again. One the file does not
+  ask for is left to the node's operator.
 - **Rejected documents.** A policies change that files again, alone or beside
   other documents, the documents of a change the operator rejected warns, with
-  the change and its reason (`rejected_document`), while it is proposed and while
-  it is open, so an apply's answer says it too. It refuses nothing: whether to
-  go on is the person's to decide. A receipt keeps only a digest of everything
-  its change held, so the plan knows this while every document of that change is
-  still as the file has it.
+  the change and its reason (`rejected_document`), while it is proposed and
+  while it is open, so an apply's answer says it too. It refuses nothing:
+  whether to go on is the person's to decide. A receipt keeps only a digest of
+  everything its change held, so the plan knows this while every document of
+  that change is still as the file has it.
 - **Rounds** are the rounds of review a node's changes take: references and
   assets, 16 open changes at a time, then policies.
 - **The default.** Where the plan generates keys it explains the node's current
-  default, which a new key follows until a new default or its own document is
-  live.
+  default, which a new key follows until its own document is live.
 
 ### Deployment Apply
 
@@ -2849,8 +2635,16 @@ the writes that plan allows, node by node, each node's withdrawals first and
 the rest in the plan's order, and leaves what remains to the next round. The
 run ends with the first plan that allows none, and that plan is its result. So
 every write follows from what the nodes hold, no state is kept between runs,
-and a run after any failure goes on from where the nodes stand. A run ends when
-only changes to review are left, and is run again once the operators decided.
+and a run after any failure goes on from where the nodes stand. Every change
+waits for the node's operator, so a run ends when only changes to review are
+left, and is run again once the operators decided.
+
+- **The question.** Apply first plans. When that plan writes something, the
+  shell shows the file's text and the plan and asks (`agree`); with nothing to
+  write it asks nothing. After a yes, the file, the names it uses and its
+  endpoints are read again, and a run goes on only if they stand for the same
+  deployment on the same nodes (`ErrChangedSincePlan`). Only a clear yes is
+  one: an interrupted or unreadable answer writes nothing.
 
 | Write | For | Route |
 |---|---|---|
@@ -2861,12 +2655,11 @@ only changes to review are left, and is run again once the operators decided.
 
 - **A conflict** anywhere in a round's plan ends the run before that round's
   first write. Rekeys are never written, and no round reads an authorizer, so
-  no chain read fails a finished apply, and the status after it has the
-  minute's reads to itself. Once every other operation is `matched`, the next
-  step is `status`, for the rekeys, made or not.
-- **Once a run.** A change that ended without its content (`expired`,
-  `failed`, `unknown`, `rejected`, withdrawn) is filed again, under the next attempt, once
-  a run; after that the operation is `waiting already_tried`, or `blocked
+  no chain read fails a finished apply. Once every other operation is
+  `matched`, the next step is `status`, for the rekeys, made or not.
+- **Once a run.** A change that ended without its content (`expired`, `failed`,
+  `unknown`, `rejected`, withdrawn) is filed again, under the next attempt,
+  once a run; after that the operation is `waiting already_tried`, or `blocked
   change_failed`. A filing the node carried out without answering counts, once
   the node lists its change as ended. A key is generated once a run.
 - **A superseded change that could not be withdrawn** makes its operation
@@ -2875,12 +2668,12 @@ only changes to review are left, and is run again once the operators decided.
   Nothing is filed in its place.
 - **A change left applying** is filed again once a run, answered or not; only
   the read before it is tried a second time. The node settles it first, then
-  answers with the change that request ID made, so no second change comes of it,
-  whatever the first became meanwhile: the receipt of a change that has just
-  ended is the last the node drops. One it still lists as applying is `blocked
-  node_unhealthy`.
-- **No answer.** A write whose connection ended, or that a node answered with
-  a 5xx, is reported `unknown`: the node may have carried it out. The next
+  answers with the change that request ID made, so no second change comes of
+  it, whatever the first became meanwhile: the receipt of a change that has
+  just ended is the last the node drops. One it still lists as applying is
+  `blocked node_unhealthy`.
+- **No answer.** A write whose connection ended, or that a node answered with a
+  5xx, is reported `unknown`: the node may have carried it out. The next
   round's plan finds what it did, the key by its label, the change by its
   request ID. If it did nothing, the write is made once more when there was no
   answer or the node said `unavailable`. That makes no duplicate: a node
@@ -2905,7 +2698,7 @@ only changes to review are left, and is run again once the operators decided.
   | `change_queue_full` | `waiting queue_full` | No | Stop |
   | `internal`, `cache_refresh` | `blocked node_unhealthy` | No | Stop |
   | `locked` | `blocked node_locked` | No | Stop |
-  | `unauthorized` | `blocked agent_revoked` | No | Stop |
+  | `unauthorized` | `blocked key_revoked` | No | Stop |
   | `deploy_not_allowed` | `blocked deploy_not_allowed` | No | Stop |
   | Any other | `blocked node_refused` | No | Stop |
 
@@ -2928,64 +2721,57 @@ only changes to review are left, and is run again once the operators decided.
   no more requests, and the next step is `apply_again`. A run makes at most
   five rounds for each key, reference, asset and node of the file, and one more
   that only reads; it withdraws or files again at most 16 open changes of a
-  node, as many as a node holds for one client. An interrupt ends the run
-  with an error and exit 1, after printing every write that was sent; the one
-  under way is `unknown`. A second apply with the same credential directory is
-  refused (`ErrApplyRunning`).
+  node, as many as a node holds for one client. An interrupt ends the run with
+  an error, after printing every write that was sent; the one under way is
+  `unknown`. A second apply in the same client data directory is refused
+  (`ErrApplyRunning`): a run holds a lock on `.deploy.lock` there.
 - **Next steps** (`NextCode`) name who acts: `resolve_conflict`,
   `review_changes` (with the node and its change IDs), `node_operator`,
-  `fix_deployment`, `apply`, `apply_again`, `status`, `decide_rekey`, `rekey`.
-  `status` is a deployment status to run: the one after an apply, or another
-  after a minute when a status could not read every authorizer. Only a status
-  gives `apply`, for what apply would write, and `decide_rekey` and `rekey`,
-  for the accounts' holders; nothing is applied while there is a conflict.
+  `allow_deploy` (the operator turns "may deploy" on), `fix_deployment`,
+  `apply`, `apply_again`, `status`, `decide_rekey`, `rekey`. `status` is a
+  deployment status to run: the one after an apply, or another after a minute
+  when a status could not read every authorizer. `apply` comes from a status,
+  for what apply would write. Nothing is applied while there is a conflict.
 
 ### Deployment Status
 
-`apdeploy status` is the plan's own read, the authorizers included, with no
+`deploy status` is the plan's own read, the authorizers included, with no
 asset looked up: one that is not in a node's set is `propose`, whatever the
 chain says of it. It shows every operation, matched ones too.
 
 | State (`DeploymentState`) | When |
 |---|---|
-| `converged` | Every operation is `matched`, the rekeys included, and nothing is `unresolved`. Every node was read, and no change of the agent's is open: either would be an operation that is not matched |
+| `converged` | Every operation is `matched`, the rekeys included, and nothing is `unresolved`. Every node was read, and no change of this client's is open: either would be an operation that is not matched |
 | `pending` | Apply, an operator or an account's holder has something left to do, or a check was not made in full |
 | `blocked` | An operator, or the file, must act first |
 | `conflict` | A node holds something the file contradicts |
 
 The worst operation decides. `converged` is a statement about one read: who
-authorizes an account is each node's own algod's word, and apdeploy sees no
-access token, no balance, and not whether an account can spend.
+authorizes an account is each node's own algod's word, and deploy reads no
+balance, and not whether an account can spend.
 
 - **The handoff** (`handoff`) is what each node holds of the deployment, for
-  its operator to compare in apadmin: the pinned host key, the default's digest,
-  and each key's selector, type, the program's bounds (spend effects, maximum
-  fee, recipients and rekey authority, in a boundary file's words, so
-  `only_these` and not the node's `refused` beside a list), cosigner and the nodes that hold it, and
-  which policy it follows, with the digest. It comes from the node's answers,
-  not from the file, but for the rekey-to list, which a node shows only as a
-  digest: the node confirmed the file's when it compared the key. The recipient
-  list is the one parameter of `/keys` that its key type gives addresses, so a
-  template may name it anything; when a node lists none, the handoff says so.
+  its operator to compare in apadmin: the pinned host key, the default's
+  digest, and each key's selector, type, the program's bounds (spend effects,
+  maximum fee, recipients and rekey authority), cosigner and the nodes that
+  hold it, and which policy it follows, with the digest. It comes from the
+  node's answers, not from the file, but for the rekey-to list, which a node
+  shows only as a digest: the node confirmed the file's when it compared the
+  key. The recipient list is the one parameter of `/keys` that its key type
+  gives addresses, so a template may name it anything; when a node lists none,
+  the handoff says so.
 - **Human steps** (`human_steps`, `HumanStepCode`) are given once every
   operation but the rekeys is `matched`: an account funded or rekeyed before
-  then would answer to a policy that is not in place. In order: `inspect`,
-  `back_up` and `spender` (the nodes an apshell connects to; one holds a signer
-  and at most 12 cosigners; its text gives the operator's `apadmin endpoint
-  export`, then `endpoints import` and `enroll` in apshell, then `connect` and
-  an `endpoints add` for each cosigner, at the URL apdeploy reaches each node
-  at, under its endpoint's alias and role, so they also serve the apshell that
-  shares those endpoints; past 12 cosigners, the `endpoints add`
-  lines come in groups of 12, one apshell each, every one enrolled with the
-  signer); then `fund` for every account still to be rekeyed,
-  before `rekey` for any; then `check`, or `test_spend` once converged. Each
-  step for an account names its network with the genesis hash the nodes map it
-  to.
+  then would answer to a policy that is not in place. In order: `inspect` and
+  `back_up`; then `fund` for every account still to be rekeyed, before `rekey`
+  for any; then `check`, or `test_spend` once converged. Each step for an
+  account names its network with the genesis hash the nodes map it to. The
+  notes under them say that "may deploy" can be turned off now.
 - **Funding.** The `fund` step asks for 1 ALGO (`amount`, in microAlgos). It
   covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any
   key type, about 0.016 ALGO at most, a full group of 16, at the normal minimum
   fee. What is left stays in the account. The step is there for every account
-  to be rekeyed, since apdeploy reads no balance, and says to skip it for one
+  to be rekeyed, since deploy reads no balance, and says to skip it for one
   that holds that much above its minimum balance.
 - **An account that was probably recovered**, one that answers to an address on
   the target's own rekey-to list, gets neither a `fund` nor a `rekey` step but
@@ -2994,274 +2780,32 @@ access token, no balance, and not whether an account can spend.
   with its warning. An account under any other authorizer keeps its steps, and
   the `fund` and `rekey` ones repeat the warning.
 - **Rekeys are handed over, never made.** A `rekey` step names the node whose
-  signer holds the account's authorizer now, with the apshell commands to run
-  there, and `rekey refresh` for any other apshell that spends from the
-  account, which would go on asking for the old authorizer. The commands for an
-  account that is rekeyed already begin with that refresh too. An authorizer
-  held by no node of the deployment, or undeclared by several, gets no command
-  but that one: its wallet, or the node its holder picks, signs the transaction
-  described. The text says what to check in apshell first, since apshell sends
-  a rekey without asking; what answers for the account afterwards; and whether
-  it can be rekeyed again, calling the rekey one-way only when the target's
-  program allows no rekey at all. A node's label that is none is quoted and cut
-  short, and a policy source, digest or key type is cut to the width a real one
-  takes, so padding cannot look like a row. Commands hold only addresses,
-  network names and the words of the command. Each selector, authorizer and
-  change ID a node sends is checked to be one when it is read, so no text of a
-  node's or a file's can add to a command.
-- **The resolved manifest** (`--write-resolved`) is the deployment file with
-  `expected_selector` on every key (`deployment.Resolved`): given to apply, it
-  can make no key anew. It is written only when the deployment is `converged`,
-  beside the deployment file, where the paths in it hold, under a name ending
-  in `.resolved.yaml`, and only as a new file: mode 0600, through a temp file
-  linked to its name, so it is whole or absent and replaces nothing, a symlink
-  included. The deployment's files are read again first, and a change since the
-  nodes were compared with them refuses the write (`ErrFilesChanged`). What is
-  to be written is parsed again and must be the same deployment with the pins
-  added, so text that YAML does not give back as it was, a value that begins
-  with a line break, say, has no resolved form. Comments are not kept, and
-  it is at most 256 KiB, as any deployment file. It holds no secret. The result
-  gives its SHA-256 and those of the files it was made from, to be kept
-  together.
+  signer holds the account's authorizer now, with the commands to type in
+  apshell, beginning with the `connect` to that node, and `rekey refresh` for
+  any other apshell that spends from the account, which would go on asking for
+  the old authorizer. The commands for an account that is rekeyed already begin
+  with that refresh too. An authorizer held by no node of the deployment, or
+  undeclared by several, gets no command but that one: its wallet, or the node
+  its holder picks, signs the transaction described. The text says what to
+  check in apshell first, since apshell sends a rekey without asking; what
+  answers for the account afterwards; and whether it can be rekeyed again,
+  calling the rekey one-way only when the target's program allows no rekey at
+  all. A node's label that is none is quoted and cut short, and a policy
+  source, digest or key type is cut to the width a real one takes, so padding
+  cannot look like a row. Commands hold only addresses, network names and the
+  words of the command. Each selector, authorizer and change ID a node sends is
+  checked to be one when it is read, so no text of a node's or a file's can add
+  to a command.
 
-### apdeploy Tools
+### Deployment Boundary Tests
 
-`apdeploy [-d DIR] --mcp --workspace WORKSPACE` serves the workflows to an
-assistant, over MCP on stdin and stdout. The tools are one table,
-`apdeployapp.Toolset.Tools()`: each one's name, description, input schema and
-whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
-`cmd/apdeploy/mcp.go` adapts that table to the protocol and adds nothing to it.
-
-| Tools | What they call |
-|---|---|
-| `nodes`, `node_status`, `withdraw_change`, `deployment_plan`, `deployment_apply`, `deployment_status` | What the command of the same purpose calls. A deployment tool answers with the struct `--json` prints, pinned by `TestCommandLineAndToolsGiveOneResult` |
-| `list_keys`, `list_keytypes`, `list_references`, `get_policy`, `policy_context`, `list_changes` | One of the node's own routes, with the node's answer beside the node's name |
-| `policy_template`, `check_policy`, `explain_policy`, `try_policy` | The node default, or `policyauthor` over a file of the workspace, as `appolicy` uses it |
-| `generate_key`, `file_change` | One write of an apply's, by itself |
-| `names` | `apshell`'s networks, assets, aliases and sets, from the client data, as a network file may name them |
-| `explain_network` | What `apdeploy show` prints of a network file, or its problems by line |
-| `write_files`, `read_files` | The workspace's files |
-| `reference` | `docs/USER_APDEPLOY_MCP_MANUAL.md`, embedded by `internal/docassets`: what comes before its heading "Files written by hand", or with `by_hand` the rest, which few networks need |
-
-- **What only a person does has no tool**: `init`, `enroll` and adding or
-  removing an endpoint, and with them trusting a host key. No tool prompts, but in
-  `apdeploy chat` those that write on a node [ask the person first](#apdeploy-chat). Nothing
-  approves a change or makes a rekey: a node gives a client no route for either.
-- **Whoever calls a tool may be following somebody else's text.** Node text is in
-  the fields that name it as such, `detail`, `reason`, labels and documents, and
-  the instructions and the manual call it data. A node's answer is read to 8 MiB
-  and a refusal to 32 KiB, a tool's answer is at most 8 MiB, and a character that
-  does not print is escaped in it (`termsafe.JSON`). An answer holds no path
-  of this machine: an error's text loses the two directories' and any beside them
-  (`withoutPaths`, `connectError`).
-- **The steps left to people keep their cautions.** `human_steps` have the lines
-  the command line prints in `text`, with `step_notes` and a node's `note`, written
-  once in `handoff_text.go`. What a node sent is in them only if it is of its kind:
-  a known effect, setting or policy source, an address, a label, a digest. Anything
-  else is called not recognised, and of a list the lines say how many entries were
-  left out, and name at most 20. The manual has the assistant hand them over unchanged,
-  and has the person run `apdeploy status FILE` in their own terminal
-  before they fund or rekey anything: the chat's copy is only as trustworthy as the
-  assistant.
-- **Arguments** are decoded strictly: an unknown field, also one that differs only
-  in case, a missing one, and an integer JSON does not carry exactly are
-  `invalid_argument`. A schema is derived from the struct its arguments are decoded
-  into.
-- **A failure** is a `ToolError` with `isError` set: a `ToolErrorCode`, a detail,
-  the node's own code, the problems of a file, and in `result` what the call did
-  all the same. A node that could not be reached or read gives its
-  `NodeStatusCode`. `outcome_unknown` is a write nothing answered, or that the
-  node failed at: it may have been carried out. A panic in a tool is `internal`,
-  with nothing of the fault in the answer: the stack goes to stderr, and the server
-  goes on.
-- **One call at a time.** The toolset serializes its calls, and `generate_key`,
-  `file_change`, `write_files` and `deployment_apply` also hold `apply.lock`, so
-  none runs beside an apply from the command line: the second is `apply_running`.
-  An apply reads its files under that lock, so it never reads half a bundle.
-- **No call waits for an operator.** An apply answers with what it left to whom.
-- **`file_change` and `generate_key`** keep what an apply checks of the one
-  change: a key is prepared before it is generated, documents are checked against
-  the node's context, the request ID is the one an apply derives, content that is
-  open already is not filed twice, and a reference imports only a witness key this agent generated, read
-  from its cosigner. What they leave out, their descriptions say: no deployment
-  file is compared, `@node.label` is not expanded, nothing is ordered or waited
-  for, and no other change is withdrawn. The node decides in any case.
-- **Files.** `write_files` and `read_files` take plain ASCII names that end in
-  `.net`, `.yaml`, `.yml` or `.json`, with no component that begins with a dot, and follow
-  no symlink, nor read a file that has a second hard link. A path in a deployment
-  file is held to the same for the tools, though not for the command line. A
-  draft that ends in `.net` must begin with the language's first statement, and any
-  other must decode strictly as a deployment, a boundary or a policy file, and each
-  replaces only a file that does (`checkDraftKind`, which gives that kind's reason);
-  what it says may still be wrong. None goes where a signer has its store, which
-  would make the workspace a data directory (`makesStore`). A
-  bundle is at most 64 files and 8 MiB, each at most 1 MiB (a deployment 256 KiB, a network file 64 KiB), and is
-  checked whole before anything is written: a path twice, also in another case, a
-  file that is a directory of another, and a `*.resolved.yaml` are refused. Every
-  file is then written beside its place, 0600, and each renamed to it in order. A
-  failure before the first rename has changed no file, though directories made for
-  the bundle stay; one during them leaves the files the error's `result` lists, in
-  order, and the rest as they were. A draft is replaced, a resolved manifest never.
-  What a killed run left, `.apdeploy-*`, is removed an hour later by the next
-  `write_files` to its directory.
-- **A workspace is nowhere near a signer's or a client's data**, where a file could
-  be a node's configuration. `NewToolset` refuses one that is, lies in or holds a
-  data directory, searching at most 4096 directories below it, and each path is
-  checked again when it is used. `workspace_place.go` knows a data directory by its
-  store, `identities/default`, or by its `node.yaml`, `endpoints.yaml` or
-  `config.yaml`, if that decodes as the file APlane reads there. The workspace is opened once, when apdeploy starts, so a directory
-  put at its path later is not used.
-  A deployment file, and its resolved manifest, are in the workspace's own
-  directory, so a path means the same in the file, in a tool and in a command.
-- **Offline tools** know the built-in networks and assets. `try_policy` takes a
-  network that is not built in, where the document or the deployment file's
-  rekeys and assets name it, or any valid name for a document that names no
-  network but `*`, as if the node maps it (`Networks.Assuming`): a
-  document names networks by token alone, so it decides as on any node with that
-  mapping, and `assumes` says so. Any other name is refused with the names it
-  would take, so a misspelt one is not tried. It refuses the zero address as a
-  rekey, close or clawback address, which Algorand reads as none. With `deployment` set, an
-  `@node.label` is the key's pinned selector or a placeholder, and the result has
-  the reference in the placeholder's place.
-
-**The transport.** stdout carries messages and nothing else: `os.Stdout` is stderr
-while apdeploy serves. The MCP server handles one message at a time and reads none
-meanwhile, so `readRequests` reads ahead, up to 16 messages. When stdin ends, or on
-SIGINT, SIGTERM or SIGHUP (unless it was ignored from the start, as under `nohup`),
-the call that runs is cancelled, as an interrupt cancels a
-command, and no message read ahead is begun; a write under way is then
-`outcome_unknown`, and the next apply finds what came of it. The end of stdin is
-seen only once all before it was read, so of more than 16 waiting messages the
-first are still carried out. `notifications/cancelled`
-is not acted on, since the server does not read it while a call runs. A message over
-32 MiB, or one that is not strict JSON, as with one member twice, is answered with a
-JSON-RPC error by `readRequests` and goes no further; the session goes on. Half a
-message at the end of stdin is dropped.
-
-**The manual** names every tool, every code and every field of the files an
-assistant writes, and nothing else as one:
-`test/arch/apdeploy_manual_test.go` compares it with the code.
-
-### apdeploy chat
-
-```
-apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
-```
-
-The chat gives the [tools](#apdeploy-tools) over `WORKSPACE` to the model of
-the first model provider plugin `DIR`'s `plugins.yaml` enables, the
-plugins apshell runs. It warns once when it passes others over.
-
-**Hosting.** `apdeployapp.OpenModelHost` opens a plugin manager on the
-client data root and runs the provider alone, for `providerStatus`,
-`complete` and `cancelComplete` (through `modelask.PluginProvider`). It
-starts no other plugin, and never runs a plugin's commands or asks one to
-sign; the model is offered apdeploy's tools and no plugin's. The manager's
-state lock lets one host run a provider at a time: while apshell, or another
-chat, holds it, the chat says the provider is in use.
-
-**The session** (`apdeployapp.Chat`, on `modelask.Conversation`, which
-apshell's `chat` shares) is a conversation of the person's turns. Each turn is one `modelask.Ask.Run` under its own ask ID, with the
-host's system prompt (the manual, and how a chat differs from an MCP
-client) and limits: 30 rounds and 48 calls. The history a run
-returns is kept for the next, always sendable: a call that did not run is
-answered as not run, an oversize result is replaced by an error, and a turn
-that ended without an answer closes with the host's note of why. A call ID
-the conversation used before is refused. The session's log, which `/save`
-writes, keeps more than the history: every turn, one the history keeps
-nothing of included, with the person's message and the host's note of why
-it stopped, and marks which messages are the host's, from each turn's
-`Result.Notes`.
-
-**Consent.** The person agrees before the first turn to `ChatScope` (the
-provider's name, the workspace, the nodes in `endpoints.yaml`) and the
-provider's settings (`modelask.Consent`), shown with each node's status
-and, for a metered provider, the payer, its limits and its balance. A
-turn under anything else is refused before it is sent
-(`ErrConsentNeeded`), and a tool call after which the scope changed ends
-its turn. Everything shown of the provider comes from its status.
-
-**Agreement.** Nothing the model asks for is written on a node before the person
-says yes to it, and the tools enforce that, not the prompt: `Chat.Send` gives the
-toolset an `AgreeFunc`, and `deployment_apply`, `generate_key`, `file_change` and
-`withdraw_change` put a `Proposal` to it first (`proposal.go`). For an apply that
-is the files as they were read, the deployment's own first, what a network file
-means or each policy document says, and the plan, all from one reading; the plan
-agreed to is then what the apply is held to, so one whose files, aliases, sets or
-nodes' endpoints have changed since is refused (`ErrChangedSincePlan`,
-`files_changed`). For the others it is the node and its URL, and the call's
-arguments, with the documents of a policies change as they are filed and what
-they say, or what the change to withdraw is; the connection made before the
-question carries the write. Where there is nothing to write, or the call would
-be refused, nothing is asked. The host numbers each line of a file, and breaks
-long ones itself, so that no text in it passes for apdeploy's. Nothing in it is the model's text about the call. A no is `declined`, and
-a question closed or cancelled `interrupted`. After an apply the new accounts'
-aliases are offered in the same way. The toolset of `--mcp` has no `AgreeFunc`:
-an MCP client asks its own user before it runs a tool, and the manual has the
-assistant show them the file. A network file that `write_files` wrote is also
-shown whole under its call.
-
-**Spend.** The session counts no spend and has no cap of its own: what its
-turns cost is bounded by the provider's per-ask and daily limits. Each
-paid turn's billing is still checked (asset, verified receipt, settlement)
-as every ask's is. `/balance` asks the provider's status again
-(`Chat.Payer`) and shows the payer's balance as the provider last read
-it, with its limits; a balance the provider could not read, or gave
-malformed, is unknown, which never holds up consent, a turn or the
-session. The status line shows no money.
-
-**The size limit.** After a turn, the request the history makes
-(`Ask.RequestSize`) is checked against `jsonrpc.MaxCompleteBytes`. Once it
-reaches that the conversation is full: it
-sends nothing more (`ErrChatFull`), and the status line says so, until the
-person types `/clear`. That empties the history, the log `/save` writes and
-the window, and in apshell the chat's script variables, and keeps the
-consent. A tool result that does not fit ends its turn and is not kept, so
-the conversation may go on. Nothing is summarised or dropped without
-the person asking. A message that would take the request over the limit is
-refused, and a shorter one may be sent (`ErrMessageTooLarge`); the window's composer and plain mode's line
-reader take no more than that much.
-
-**The window** (`internal/chatui`) renders the engine's events
-(`modelask.Event`: a round started, the model's text, a reply cut off or
-asking for too many calls, a call started or finished) and what the host's `chatui.Session` gives it: the
-header, the consent text, each call's line, detail and the steps it leaves
-to people, the status line and the slash commands. It knows no host and no
-plugin (`test/arch/chat_boundary_test.go`). It lays out at 80x24 and
-larger, says when a window is too small, and escapes the whole screen
-last (`termsafe.Screen`), after the host escaped its text and chatui the
-model's. It reads the consent, the leave prompt and a host's questions as
-[apshell's chat](#chat-chat) describes under *Answering a question*: `y` or
-`n` alone, then a separate Enter, and no key before the question has been
-shown. A question taller than the window shows its end, or with `FromTop`, as
-apdeploy's do, its beginning, and the status line how much is below. Plain mode (`chatui.RunPlain`) runs the same session line by line,
-when asked for or when stdin or stdout is no terminal; a question takes the
-next line as its answer. The conversation is
-kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
-through the workspace's confined create. Every text in it is fenced, so no
-model or tool text can forge a heading, and the host's notes go under
-`## Host`. A command whose `chatui.Command.AfterEnd` is set (`/save` and
-`/balance`) still runs once a failure has ended the session: the window stays open, and
-plain mode offers them once before it leaves.
-
-### Boundary Tests
-
-- `test/arch/chat_boundary_test.go` keeps `cmd/apdeploy`,
-  `internal/apdeployapp` and `internal/chatui` from naming a plugin's
-  commands, its signing, a plugin start of their own or apshell's list of
-  the plugins a model may run, called or taken as a method value, and `internal/chatui` from importing any
-  host or plugin package but the JSON-RPC types.
-- `test/arch/binary_dependencies_test.go` keeps `apdeploy` off every
-  signer store package, and off every `internal/signerapp` package but
-  `externalcheck`, `policyauthor`, `policyeval` and `policytext`.
-- `test/arch/apdeploy_boundary_test.go` keeps `cmd/apdeploy` and
-  `internal/apdeployapp` from reaching the admin protocol, its IPC and
-  transport, the generation store, the keystore, key generation, mnemonics,
-  the signer-side provider registrations, and apshell's client
-  (`internal/engine/connect`, `internal/clientenroll`), on linux, darwin and
-  windows, as the binary rule is checked.
-- `apdeploy` is a logging host, and `internal/apdeployapp` writes no output of
-  its own (see the logging [Enforcement](#enforcement)).
+- `test/arch/deploy_boundary_test.go` keeps `internal/deployapp` from reaching
+  the admin protocol, its IPC and transport, the generation store, the
+  keystore, key generation, mnemonics, the signer-side provider registrations,
+  the engine, plugins and `internal/clientenroll`.
+- `test/arch/binary_dependencies_test.go` lets apshell link exactly
+  `externalcheck`, `policyauthor`, `policyeval` and `policytext` of
+  `internal/signerapp`: the offline policy checks a plan makes.
 
 ## Client Output and Logging
 
@@ -3319,7 +2863,7 @@ hide it.
 | Host | Where logs go |
 |---|---|
 | `apshell` REPL | stderr, through readline while it runs so the prompt is redrawn |
-| `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes, `apdeploy` | stderr |
+| `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes | stderr |
 | apconsole | `clientlog.Deferred`, pulled into the shell pane; written out on exit if the node has no shell |
 | `apadmin` TUI | `clientlog.Deferred`, written out on exit; lost notifications are shown live |
 | `appolicy`, `aplocalnet`, `applugin-checksum` | No handler, because they can't log (see [Enforcement](#enforcement)) |
@@ -3418,30 +2962,16 @@ interaction packages in [Main packages](#main-packages).
 | `internal/appresult/` | Shared structured result types |
 | `internal/command/help.go` | Help rendering (writes to `io.Writer`) |
 | `internal/addressbook/resolver.go` | Address resolution (aliases, sets, `@signers`, `@all`) |
-| `cmd/apdeploy/main.go` | apdeploy's command line: flags, the host-key prompt, rendering |
-| `internal/apdeployapp/credentials.go` | The agent's credential directory: `Init`, `Open` and their refusals |
-| `internal/apdeployapp/nodes.go`, `pins.go` | The endpoints as nodes, and their pinned host keys |
-| `internal/apdeployapp/enroll.go` | Enrollment as a client, which pins a host key on first use |
-| `internal/apdeployapp/status.go` | Node status and the connection to a node's API |
-| `internal/deployment/deployment.go`, `bundle.go` | The deployment file, and the deployment with its policy and boundary files: validation, references, order, expansion |
-| `internal/apdeployapp/workspace.go`, `workspace_files.go`, `workspace_place.go` | The confined reads of a deployment's files; an assistant's bundles; where a workspace may be |
-| `internal/apdeployapp/handoff.go`, `handoff_text.go` | What each node holds and the steps left to people; their words |
-| `internal/apdeployapp/tools.go`, `tools_nodes.go`, `tools_policy.go`, `tool_errors.go` | The tool table, its schemas and arguments; each tool; what a failure answers |
-| `internal/apdeployapp/node_errors.go` | What a failed request to a node comes to, and the bounds of a node's answer |
-| `cmd/apdeploy/mcp.go` | The tools over MCP on stdin and stdout |
-| `internal/netlang/` | The network language: its statements, the compiler to a deployment and policies, and the description |
-| `internal/apdeployapp/network.go`, `names.go` | `Agent.Show`, `Agent.Export` and network files in place of a deployment; the names apshell's data gives them |
-| `internal/apdeployapp/plan.go` | `Agent.Plan`, the plan's types and codes |
-| `internal/apdeployapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
-| `internal/apdeployapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |
-| `cmd/apdeploy/plan.go` | The plan as text and JSON |
-| `internal/apdeployapp/apply.go` | `Agent.Apply`, its rounds and writes |
-| `internal/apdeployapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
-| `cmd/apdeploy/apply.go` | An apply's result as text and JSON |
-| `internal/apdeployapp/proposal.go` | What a chat's model asks to write on a node, as the person agrees to it |
-| `internal/apdeployapp/chat.go`, `chat_tools.go`, `chat_host.go`, `chat_transcript.go` | The chat session, its consent and balance; its tools; the model provider host; `/save` |
-| `internal/chatui/` | The chat window and plain mode, over a host's `Session` |
-| `cmd/apdeploy/chat.go` | The chat command, and the session as the window shows it |
+| `internal/chatui/` | The chat window, over a host's `Session` |
+| `internal/apshellcli/deploy.go`, `deploy_edit.go`, `deploy_render*.go` | The `deploy` commands: their questions, the prompt that writes a file, what is printed |
+| `internal/apshellapp/deploy.go` | `App.Deployer`; saving the new accounts' aliases |
+| `internal/netlang/` | The network language: parser, compiler, description, completion |
+| `internal/deployment/` | What a network file compiles to: strict parse, validation, references, order |
+| `internal/deployapp/network.go`, `network_edit.go`, `names.go`, `aliases.go` | Network files; the names the client's data gives them; the aliases it suggests |
+| `internal/deployapp/nodes.go`, `connect.go`, `pins.go`, `nodeview.go` | The endpoints as nodes; the connection and what its failure comes to; pinned host keys; one consistent read of a node |
+| `internal/deployapp/plan.go`, `planner*.go`, `requestid.go` | The plan's types and codes; each operation's rules; request IDs |
+| `internal/deployapp/apply.go`, `refusals.go`, `next.go` | `Deployer.Apply`, its rounds and writes; what each refusal comes to; who acts next |
+| `internal/deployapp/status.go`, `handoff.go`, `handoff_text.go` | `Deployer.Status`; what each node holds and the steps left to people; their words |
 
 ## Related Documentation
 
@@ -3453,5 +2983,4 @@ interaction packages in [Main packages](#main-packages).
 - [USER_CONFIG.md](USER_CONFIG.md) - Configuration reference
 - [USER_JSAPI.md](USER_JSAPI.md) - JavaScript API reference exposed via `js_reference`
 - [USER_MCP_MANUAL.md](USER_MCP_MANUAL.md) - Condensed operating manual exposed via `mcp_manual`
-- [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md) - The manual of apdeploy's tools, exposed via `reference`
-- [USER_APDEPLOY.md](USER_APDEPLOY.md) - apdeploy by hand: setup and two walkthroughs
+- [USER_DEPLOY.md](USER_DEPLOY.md) - Building a network with `deploy`: setup and two walkthroughs
