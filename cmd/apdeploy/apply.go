@@ -18,14 +18,17 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-func runApply(ctx context.Context, dir, file string, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
+// runApply applies req's file. ask puts a yes or no question to the person, if
+// there is one to ask.
+func runApply(ctx context.Context, dir string, req apdeployapp.ApplyRequest, asJSON bool, ask func(question string) bool, stdout, stderr io.Writer) int {
 	ctx, stop := interruptible(ctx)
 	defer stop()
-	agent, file, err := openForDeployment(dir, file)
+	agent, file, err := openForDeployment(dir, req.File)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	result, err := agent.Apply(ctx, apdeployapp.ApplyRequest{File: file})
+	req.File = file
+	result, err := agent.Apply(ctx, req)
 	// A run that began and was interrupted still says what it wrote.
 	if err == nil || result.Writes != nil {
 		if asJSON {
@@ -37,10 +40,10 @@ func runApply(ctx context.Context, dir, file string, asJSON bool, stdin io.Reade
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if !asJSON && isTerminal(stdin) && isTerminal(stdout) {
+	if !asJSON && ask != nil {
 		// Ctrl-C ends the question again, and not only the apply.
 		stop()
-		if err := offerAliases(agent, result.Aliases, stdin, stdout); err != nil {
+		if err := offerAliases(agent, result.Aliases, ask, stdout); err != nil {
 			return fail(stderr, fmt.Errorf("the deployment is as shown, but its aliases are not saved: %w", err))
 		}
 	}
@@ -51,7 +54,7 @@ func runApply(ctx context.Context, dir, file string, asJSON bool, stdin io.Reade
 }
 
 // offerAliases saves aliases in apshell's data once the person agrees.
-func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias, stdin io.Reader, stdout io.Writer) error {
+func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias, ask func(string) bool, stdout io.Writer) error {
 	if len(aliases) == 0 {
 		return nil
 	}
@@ -59,8 +62,7 @@ func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias
 	for _, alias := range aliases {
 		writef(stdout, "  %-20s  %s\n", alias.Name, alias.Address)
 	}
-	writes(stdout, "Save them as aliases? [y/N]: ")
-	if !saysYes(bufio.NewReader(stdin)) {
+	if !ask("Save them as aliases? [y/N]: ") {
 		return nil
 	}
 	saved, err := agent.SaveAliases(aliases)
@@ -77,6 +79,17 @@ func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias
 	}
 	writef(stdout, "Saved %s.\n", strings.Join(names, ", "))
 	return nil
+}
+
+// askAt asks at a terminal. It is nil when stdin or stdout is none.
+func askAt(stdin io.Reader, stdout io.Writer) func(question string) bool {
+	if !isTerminal(stdin) || !isTerminal(stdout) {
+		return nil
+	}
+	return func(question string) bool {
+		writes(stdout, question)
+		return saysYes(bufio.NewReader(stdin))
+	}
 }
 
 func isTerminal(stream any) bool {

@@ -4,11 +4,13 @@
 package apdeployapp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"time"
@@ -25,7 +27,15 @@ const applyPatience = 10 * time.Minute
 // ApplyRequest names a deployment file, as PlanRequest does.
 type ApplyRequest struct {
 	File string
+	// Agreed is the plan of File, a network file, that a person agreed to.
+	// Apply refuses with ErrChangedSincePlan if File has come to stand for
+	// something else.
+	Agreed *Plan
 }
+
+// ErrChangedSincePlan refuses to apply a network file that no longer stands for
+// what the plan agreed to showed.
+var ErrChangedSincePlan = errors.New("the network file, or an apshell name it uses, changed after that plan was shown")
 
 // ApplyResult is what an apply wrote, and where the deployment stands after
 // it.
@@ -119,11 +129,11 @@ func (a *Agent) Apply(ctx context.Context, req ApplyRequest) (ApplyResult, error
 		return ApplyResult{}, err
 	}
 	defer ws.close()
-	return a.apply(ctx, ws, filepath.Base(req.File))
+	return a.apply(ctx, ws, filepath.Base(req.File), req.Agreed)
 }
 
-// apply is Apply of the deployment file name in ws.
-func (a *Agent) apply(ctx context.Context, ws *workspace, name string) (ApplyResult, error) {
+// apply is Apply of the deployment file name in ws, as agreed if that is not nil.
+func (a *Agent) apply(ctx context.Context, ws *workspace, name string, agreed *Plan) (ApplyResult, error) {
 	// Taken before the files are read, so that a bundle of them written
 	// through write_files is read whole or not at all.
 	unlock, err := a.lockApply()
@@ -145,6 +155,9 @@ func (a *Agent) apply(ctx context.Context, ws *workspace, name string) (ApplyRes
 	job, err := a.openDeployment(ws, name)
 	if err != nil {
 		return ApplyResult{}, err
+	}
+	if agreed != nil && !maps.EqualFunc(job.network.Files(), agreed.compiled, bytes.Equal) {
+		return ApplyResult{}, ErrChangedSincePlan
 	}
 	result, err := applyDeployment(ctx, job.bundle, job.principal, job.connect)
 	if result.Plan != nil {

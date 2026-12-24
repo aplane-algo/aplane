@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,11 @@ var heldBy = map[netlang.Holder]string{
 
 func renderDescription(w io.Writer, d netlang.Description) {
 	writef(w, "Network %s, signer %s\n", d.Network, d.Signer)
+	renderRules(w, d)
+}
+
+// renderRules writes each account's rules, the names they use and the notes.
+func renderRules(w io.Writer, d netlang.Description) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	for _, account := range d.Accounts {
 		writef(table, "\n%s: %s\n", account.Name, account.Kind)
@@ -89,6 +95,17 @@ func renderNames(w io.Writer, names []netlang.ResolvedName) {
 			}
 			writef(w, "  %-20s  %s\n", termsafe.Line(label), termsafe.Line(address))
 		}
+	}
+}
+
+// writeNetworkProblems writes a network file's problems, a line or more each.
+func writeNetworkProblems(w io.Writer, problems netlang.Problems) {
+	for _, problem := range problems {
+		at := ""
+		if problem.Line > 0 {
+			at = fmt.Sprintf("line %d: ", problem.Line)
+		}
+		writeLines(w, "  "+at, problem.Detail)
 	}
 }
 

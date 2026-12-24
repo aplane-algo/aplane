@@ -406,6 +406,9 @@ type Plan struct {
 	Ops        []Op                   `json:"ops"`
 	Unresolved []Unresolved           `json:"unresolved,omitempty"`
 	Warnings   []Warning              `json:"warnings,omitempty"`
+
+	// compiled are the files a network file stood for when it was planned.
+	compiled map[string][]byte
 }
 
 // Settled reports that nothing in the plan is blocked or in conflict, and
@@ -447,6 +450,9 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 	defer closeConnections()
 	plan := planDeployment(ctx, job.bundle, job.principal, targets, nil, true).plan
 	plan.Names = job.names()
+	if job.network != nil {
+		plan.compiled = job.network.Files()
+	}
 	return plan, ctx.Err()
 }
 

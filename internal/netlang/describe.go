@@ -69,7 +69,7 @@ func (n *Network) Describe() Description {
 	}
 	var short []string
 	for _, a := range n.Accounts {
-		if a.Kind.ruled() && a.MaxFee < minFalconFee {
+		if a.MaxFee > 0 && a.MaxFee < minFalconFee {
 			short = append(short, a.Name)
 		}
 	}
@@ -82,12 +82,42 @@ func (n *Network) Describe() Description {
 	return d
 }
 
+// Since is what d says that earlier did not: accounts with their new rules, new
+// names and new notes.
+func (d Description) Since(earlier Description) Description {
+	fresh := Description{Network: d.Network, Signer: d.Signer}
+	for _, account := range d.Accounts {
+		i := slices.IndexFunc(earlier.Accounts, func(a AccountDescription) bool { return a.Name == account.Name })
+		if i >= 0 {
+			account.Rules = slices.DeleteFunc(slices.Clone(account.Rules), func(r Rule) bool { return slices.Contains(earlier.Accounts[i].Rules, r) })
+		}
+		if len(account.Rules) > 0 {
+			fresh.Accounts = append(fresh.Accounts, account)
+		}
+	}
+	for _, name := range d.Names {
+		if !slices.ContainsFunc(earlier.Names, func(n ResolvedName) bool { return n.Name == name.Name }) {
+			fresh.Names = append(fresh.Names, name)
+		}
+	}
+	for _, note := range d.Notes {
+		if !slices.Contains(earlier.Notes, note) {
+			fresh.Notes = append(fresh.Notes, note)
+		}
+	}
+	return fresh
+}
+
 func (n *Network) rules(a *Account) []Rule {
 	var rules []Rule
 	if a.Kind.ruled() {
 		rules = a.limits()
 	} else {
-		rules = []Rule{{Text: fmt.Sprintf("follows %s's default policy: each transaction is as its operator decides", n.Signer)}}
+		signer := n.Signer
+		if signer == "" {
+			signer = "the signer"
+		}
+		rules = []Rule{{Text: fmt.Sprintf("follows %s's default policy: each transaction is as its operator decides", signer)}}
 	}
 	if len(a.Recovers) > 0 {
 		rules = append(rules, Rule{Text: and(a.Recovers) + " may be rekeyed to it, and then follow its rules, not their own"})
@@ -95,17 +125,20 @@ func (n *Network) rules(a *Account) []Rule {
 	return rules
 }
 
-// limits are the rules of an account the file's own rules limit.
+// limits are the rules of an account the file's own rules limit, those the file
+// has so far.
 func (a *Account) limits() []Rule {
 	var rules []Rule
 	add := func(by Holder, format string, args ...any) {
 		rules = append(rules, Rule{Text: fmt.Sprintf(format, args...), HeldBy: by})
 	}
-	pays := "anyone"
-	if to, anyone := a.recipients(); !anyone {
-		pays = "only " + partyNames(to)
+	if len(a.Sends) > 0 {
+		pays := "anyone"
+		if to, anyone := a.recipients(); !anyone {
+			pays = "only " + partyNames(to)
+		}
+		add(HeldByProgram, "may pay %s", pays)
 	}
-	add(HeldByProgram, "may pay %s", pays)
 
 	alone := ""
 	if len(a.Sends) == 1 {
@@ -118,19 +151,22 @@ func (a *Account) limits() []Rule {
 		}
 		add(HeldByPolicy, "sends %s to %s%s", assetNames(send.Assets), to, alone)
 	}
-	if alone == "" {
+	if len(a.Sends) > 1 {
 		add(HeldByPolicy, "sends nothing else")
 	}
 	if len(a.OptIn) > 0 {
 		add(HeldByPolicy, "may opt in to %s only", assetNames(a.OptIn))
 	}
 
-	rekeyed := "never be rekeyed"
-	if len(a.RekeyTo) > 0 {
-		rekeyed = "be rekeyed only to " + partyNames(a.RekeyTo)
+	switch {
+	case len(a.RekeyTo) > 0:
+		add(HeldByProgram, "may be rekeyed only to %s", partyNames(a.RekeyTo))
+	case a.rekeyRule:
+		add(HeldByProgram, "may never be rekeyed")
 	}
-	add(HeldByProgram, "may %s", rekeyed)
-	add(HeldByProgram, "pays at most %s ALGO in fees on a transaction", asaset.FormatUnits(a.MaxFee, 6))
+	if a.MaxFee > 0 {
+		add(HeldByProgram, "pays at most %s ALGO in fees on a transaction", asaset.FormatUnits(a.MaxFee, 6))
+	}
 	add(HeldByProgram, "makes no close-out, clawback or other type of transaction")
 	return rules
 }

@@ -204,7 +204,7 @@ func TestRefusals(t *testing.T) {
 		"two signers":          {start + "signer other\n", "line 4: line 3 already says signer ap5"},
 		"bad signer":           {start + "signer a/b\n", "line 4: alias"},
 		"bad network name":     {start + "network MAIN\n", "line 4: invalid network id"},
-		"no statement":         {start + "x can send algo to y\n", "line 4: not a statement of the language: a statement is one of:"},
+		"no statement":         {start + "x can send algo to y\n", "line 4: not a statement of the language; a statement is one of:"},
 		"trailing words":       {bounded + rest + "x may never be rekeyed again\n", "line 13: not a statement"},
 		"empty list entry":     {bounded + rest + "x, , y may send algo to p\n", "line 13: not a statement"},
 		"unknown kind":         {start + "account x : rsa, bounded\n", "line 4: not a statement"},

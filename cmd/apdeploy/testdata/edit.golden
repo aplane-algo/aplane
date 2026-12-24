@@ -1,0 +1,128 @@
+Describing the network in mesh.net. Tab shows what may come next, and help lists the commands.
+Nothing reaches a node until you plan or apply.
+
+Still needed: the network, the signer, an account
+mesh> network mainnet
+
+Still needed: the signer, an account
+mesh> signer vault
+
+Still needed: an account
+mesh> account a, b : ed25519 anchor, guarded by falcon
+
+a, b: ed25519 anchor, guarded by falcon
+  makes no close-out, clawback or other type of transaction  on chain, permanent
+
+The rules of a and b are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.
+No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.
+
+Still needed for a, b: what it may send, whether it may be rekeyed, a fee limit
+mesh> account d : falcon, unrestricted
+
+d: falcon, unrestricted
+  follows vault's default policy: each transaction is as its operator decides
+
+Still needed for a, b: what it may send, whether it may be rekeyed, a fee limit
+mesh> a, b may send algo to each other
+
+a: ed25519 anchor, guarded by falcon
+  may pay only b                     on chain, permanent
+  sends algo to b, and nothing else  signer policy, can be changed
+
+b: ed25519 anchor, guarded by falcon
+  may pay only a                     on chain, permanent
+  sends algo to a, and nothing else  signer policy, can be changed
+
+Still needed for a, b: whether it may be rekeyed, a fee limit
+mesh> a may sned algo
+Not added:
+  not a statement of the language
+  help lists the statements, and Tab shows what may come next.
+mesh> 
+mesh> show
+The file is not finished:
+  line 4: nothing says whether a may be rekeyed: add "a may be rekeyed only to WHO" or "a may never be rekeyed"
+  line 4: a has no fee limit: add a line such as: a fee at most 0.01 algo
+  line 4: nothing says whether b may be rekeyed: add "b may be rekeyed only to WHO" or "b may never be rekeyed"
+  line 4: b has no fee limit: add a line such as: b fee at most 0.01 algo
+mesh> a, b may be rekeyed only to d
+
+a, b: ed25519 anchor, guarded by falcon
+  may be rekeyed only to d  on chain, permanent
+
+d: falcon, unrestricted
+  a and b may be rekeyed to it, and then follow its rules, not their own
+
+Still needed for a, b: a fee limit
+mesh> b fee at most 0.01 algo
+
+b: ed25519 anchor, guarded by falcon
+  pays at most 0.01 ALGO in fees on a transaction  on chain, permanent
+
+Still needed for a: a fee limit
+mesh> ^C
+exit leaves. Every line you added is in the file.
+mesh> remove
+usage: remove N, a line's number in list
+mesh> remove 99
+Not removed: the file has no line 99
+mesh> remove 8
+Removed: b fee at most 0.01 algo
+
+Still needed for a, b: a fee limit
+mesh> a, b fee at most 0.01 algo
+
+a, b: ed25519 anchor, guarded by falcon
+  pays at most 0.01 ALGO in fees on a transaction  on chain, permanent
+
+The description is complete: show says what it means, and plan what apply would do.
+mesh> list
+  1  aplane network v1
+  2  network mainnet
+  3  signer vault
+  4  account a, b : ed25519 anchor, guarded by falcon
+  5  account d : falcon, unrestricted
+  6  a, b may send algo to each other
+  7  a, b may be rekeyed only to d
+  8  a, b fee at most 0.01 algo
+mesh> show
+Network mainnet, signer vault
+
+a: ed25519 anchor, guarded by falcon
+  may pay only b                                             on chain, permanent
+  sends algo to b, and nothing else                          signer policy, can be changed
+  may be rekeyed only to d                                   on chain, permanent
+  pays at most 0.01 ALGO in fees on a transaction            on chain, permanent
+  makes no close-out, clawback or other type of transaction  on chain, permanent
+
+b: ed25519 anchor, guarded by falcon
+  may pay only a                                             on chain, permanent
+  sends algo to a, and nothing else                          signer policy, can be changed
+  may be rekeyed only to d                                   on chain, permanent
+  pays at most 0.01 ALGO in fees on a transaction            on chain, permanent
+  makes no close-out, clawback or other type of transaction  on chain, permanent
+
+d: falcon, unrestricted
+  follows vault's default policy: each transaction is as its operator decides
+  a and b may be rekeyed to it, and then follow its rules, not their own
+
+The rules of a and b are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.
+No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.
+mesh> help
+Type a statement, and it is added to the file. Tab shows what may come next.
+
+  network NAME
+  signer NODE
+  account NAMES : ed25519, unrestricted | falcon, unrestricted | falcon, bounded | ed25519 anchor, guarded by falcon
+  NAMES may send ASSETS to NAMES | each other | anyone
+  NAMES may be rekeyed only to NAMES
+  NAMES may never be rekeyed
+  NAMES fee at most N algo
+
+  list       the file's lines, numbered
+  remove N   take line N out
+  show       what the file means, account by account
+  plan       what apply would do on the nodes; it changes nothing
+  apply      show the plan, ask, and carry it out
+  exit       leave; the file has every line you added
+mesh> exit

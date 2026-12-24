@@ -116,7 +116,7 @@ func TestOfferAliases(t *testing.T) {
 	offer := func(aliases []apdeployapp.SuggestedAlias, answer string) string {
 		t.Helper()
 		var out strings.Builder
-		if err := offerAliases(agent, aliases, strings.NewReader(answer), &out); err != nil {
+		if err := offerAliases(agent, aliases, func(string) bool { return isYes(answer) }, &out); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()

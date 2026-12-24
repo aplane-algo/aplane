@@ -26,8 +26,8 @@ const (
 	Extension = ".net"
 	// MaxFileBytes bounds a network file.
 	MaxFileBytes = 64 << 10
-	// header is the first statement, the language's version.
-	header = "aplane network v1"
+	// Header is the first statement, the language's version.
+	Header = "aplane network v1"
 	// guardSuffix makes an anchor's name its guard's.
 	guardSuffix = "-guard"
 	// maxRekeyTargets is the most addresses a program's rekey-to list holds.
@@ -43,6 +43,12 @@ var ErrInvalid = errors.New("invalid network file")
 type Problem struct {
 	Line   int
 	Detail string
+	// Lacks names what the file has yet to say, of Account if it is of one. It
+	// is empty for a problem with what the file does say.
+	Lacks   string
+	Account string
+	// Unread marks a line that is no statement: StatementForms has them all.
+	Unread bool
 }
 
 // Error is every problem found in a network file, by line.
@@ -56,18 +62,27 @@ func (e *Error) Error() string {
 			lines[i] = fmt.Sprintf("line %d: %s", p.Line, p.Detail)
 		}
 	}
+	if e.Unread() {
+		lines = append(lines, "a statement is one of:\n"+StatementForms)
+	}
 	return fmt.Sprintf("%v: %s", ErrInvalid, strings.Join(lines, "; "))
+}
+
+// Unread reports whether a line is no statement at all.
+func (e *Error) Unread() bool {
+	return slices.ContainsFunc(e.Problems, func(p Problem) bool { return p.Unread })
 }
 
 func (e *Error) Is(target error) bool { return target == ErrInvalid }
 
-type problems []Problem
+// Problems are what is wrong with a network file, or missing from it.
+type Problems []Problem
 
-func (ps *problems) add(line int, format string, args ...any) {
+func (ps *Problems) add(line int, format string, args ...any) {
 	*ps = append(*ps, Problem{Line: line, Detail: fmt.Sprintf(format, args...)})
 }
 
-func (ps problems) err() error {
+func (ps Problems) err() error {
 	if len(ps) == 0 {
 		return nil
 	}
@@ -138,8 +153,8 @@ type feeStatement struct {
 // reads two ways.
 var reserved = []string{"account", "algo", "anyone", "aplane", "cosigner", "each", "network", "signer"}
 
-const statementForms = `a statement is one of:
-  network NAME
+// StatementForms are the language's statements, a line each.
+const StatementForms = `  network NAME
   signer NODE
   account NAMES : ed25519, unrestricted | falcon, unrestricted | falcon, bounded | ed25519 anchor, guarded by falcon
   NAMES may send ASSETS to NAMES | each other | anyone
@@ -148,14 +163,14 @@ const statementForms = `a statement is one of:
   NAMES fee at most N algo`
 
 // parse reads a network file's statements.
-func parse(data []byte) (*file, problems) {
-	var ps problems
+func parse(data []byte) (*file, Problems) {
+	var ps Problems
 	if len(data) > MaxFileBytes {
 		ps.add(0, "the file is %d bytes, more than %d", len(data), MaxFileBytes)
 		return nil, ps
 	}
 	f := &file{byName: map[string]*account{}}
-	started, unknown := false, false
+	started := false
 	for i, text := range strings.Split(string(data), "\n") {
 		line := i + 1
 		words, err := split(text)
@@ -167,8 +182,8 @@ func parse(data []byte) (*file, problems) {
 			continue
 		}
 		if !started {
-			if strings.Join(words, " ") != header {
-				ps.add(line, "the first statement is %q", header)
+			if strings.Join(words, " ") != Header {
+				ps.add(line, "the first statement is %q", Header)
 				return nil, ps
 			}
 			started = true
@@ -176,16 +191,11 @@ func parse(data []byte) (*file, problems) {
 		}
 		s := &statement{file: f, line: line, words: words, problems: &ps}
 		if !s.read() {
-			if unknown {
-				ps.add(line, "not a statement of the language")
-				continue
-			}
-			ps.add(line, "not a statement of the language: %s", statementForms)
-			unknown = true
+			ps = append(ps, Problem{Line: line, Detail: "not a statement of the language", Unread: true})
 		}
 	}
 	if !started {
-		ps.add(0, "the file is empty: its first statement is %q", header)
+		ps.add(0, "the file is empty: its first statement is %q", Header)
 	}
 	return f, ps
 }
@@ -213,7 +223,7 @@ type statement struct {
 	file     *file
 	line     int
 	words    []string
-	problems *problems
+	problems *Problems
 }
 
 func (s *statement) fail(format string, args ...any) { s.problems.add(s.line, format, args...) }

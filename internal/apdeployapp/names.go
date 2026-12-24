@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aplane-algo/aplane/internal/asa/registry"
 	"github.com/aplane-algo/aplane/internal/cache"
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/refname"
@@ -21,6 +22,8 @@ type clientNames struct {
 	store   *cache.Store
 	aliases cache.AliasCache
 	sets    cache.SetCache
+	// assets are what Asset has loaded, by network.
+	assets map[string]cache.ASACache
 }
 
 func (a *Agent) clientNames() (*clientNames, error) {
@@ -32,6 +35,7 @@ func (a *Agent) clientNames() (*clientNames, error) {
 	return &clientNames{
 		config: cfg, store: store,
 		aliases: cache.LoadAliasCacheFromStore(store), sets: cache.LoadSetCacheFromStore(store),
+		assets: map[string]cache.ASACache{},
 	}, nil
 }
 
@@ -67,6 +71,61 @@ func (n *clientNames) Set(name string) ([]string, error) {
 }
 
 func (n *clientNames) Asset(ref, network string) (uint64, error) {
-	assets := cache.LoadASACacheFromStore(n.store, network)
+	assets := n.networkAssets(network)
 	return assets.ResolveASAReference(ref, network)
+}
+
+func (n *clientNames) networkAssets(network string) cache.ASACache {
+	assets, loaded := n.assets[network]
+	if !loaded {
+		assets = cache.LoadASACacheFromStore(n.store, network)
+		n.assets[network] = assets
+	}
+	return assets
+}
+
+// vocabulary lists what a network file may name: apshell's names, and nodes.
+type vocabulary struct {
+	*clientNames
+	nodes []Node
+}
+
+func (v vocabulary) Networks() []string {
+	networks := slices.Collect(maps.Keys(v.config.Networks))
+	networks = append(networks, config.NetworkMainnet, config.NetworkTestnet, config.NetworkBetanet)
+	slices.Sort(networks)
+	return slices.DeleteFunc(slices.Compact(networks), func(network string) bool { return v.CheckNetwork(network) != nil })
+}
+
+func (v vocabulary) Signers() []string {
+	var out []string
+	for _, node := range v.nodes {
+		if node.role != config.ClientEndpointRoleCosigner {
+			out = append(out, node.Name)
+		}
+	}
+	return out
+}
+
+func (v vocabulary) Aliases() []string { return slices.Sorted(maps.Keys(v.aliases.Aliases)) }
+
+func (v vocabulary) Sets() []string { return slices.Sorted(maps.Keys(v.sets.Sets)) }
+
+// Assets are the unit names that stand for one asset on network.
+func (v vocabulary) Assets(network string) []string {
+	var out []string
+	add := func(unit string) {
+		unit = strings.ToLower(strings.TrimSpace(unit))
+		if _, err := v.Asset(unit, network); err == nil {
+			out = append(out, unit)
+		}
+	}
+	for _, asset := range v.networkAssets(network).Assets {
+		add(asset.UnitName)
+	}
+	for _, asset := range registry.AllBuiltinMetadata(network) {
+		add(asset.UnitName)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

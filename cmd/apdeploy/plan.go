@@ -45,15 +45,21 @@ func openForDeployment(dir, file string) (*apdeployapp.Agent, string, error) {
 }
 
 func runPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr io.Writer) int {
+	_, code := showPlan(ctx, dir, file, asJSON, stdout, stderr)
+	return code
+}
+
+// showPlan is runPlan, and returns the plan it showed.
+func showPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr io.Writer) (*apdeployapp.Plan, int) {
 	ctx, stop := interruptible(ctx)
 	defer stop()
 	agent, file, err := openForDeployment(dir, file)
 	if err != nil {
-		return fail(stderr, err)
+		return nil, fail(stderr, err)
 	}
 	plan, err := agent.Plan(ctx, apdeployapp.PlanRequest{File: file})
 	if err != nil {
-		return fail(stderr, err)
+		return nil, fail(stderr, err)
 	}
 	if asJSON {
 		writeJSON(stdout, plan)
@@ -61,9 +67,9 @@ func runPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr 
 		renderPlan(stdout, plan)
 	}
 	if !plan.Settled() {
-		return exitFailed
+		return &plan, exitFailed
 	}
-	return exitOK
+	return &plan, exitOK
 }
 
 // writeJSON prints a result with nothing in it that acts on a terminal. The
