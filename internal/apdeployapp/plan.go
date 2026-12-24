@@ -597,12 +597,20 @@ func (a *Agent) deploymentNodes(bundle *deployment.Bundle) (map[string]Node, err
 		byName[node.Name] = node
 	}
 	var problems []deployment.Problem
+	bound := map[string]string{}
 	for _, declared := range bundle.Nodes {
-		if _, ok := byName[declared.Endpoint]; !ok {
-			problems = append(problems, deployment.Problem{
-				Path: "nodes." + declared.Name + ".endpoint", Code: deployment.CodeEndpoint,
-				Detail: fmt.Sprintf("endpoint %s is no node apdeploy knows; add it with apdeploy node add", declared.Endpoint),
-			})
+		path := "nodes." + declared.Name + ".endpoint"
+		node, ok := byName[declared.Endpoint]
+		switch {
+		case !ok:
+			problems = append(problems, deployment.Problem{Path: path, Code: deployment.CodeEndpoint,
+				Detail: fmt.Sprintf("apshell has no endpoint %s; %s", declared.Endpoint, AddNodeAdvice)})
+		case bound[strings.ToLower(node.URL)] != "":
+			// Two aliases may name one node, which can hold one role only.
+			problems = append(problems, deployment.Problem{Path: path, Code: deployment.CodeEndpointBoundTwice,
+				Detail: fmt.Sprintf("endpoint %s is at %s, which node %s binds too", declared.Endpoint, node.URL, bound[strings.ToLower(node.URL)])})
+		default:
+			bound[strings.ToLower(node.URL)] = declared.Name
 		}
 	}
 	if problems != nil {

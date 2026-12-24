@@ -18,6 +18,10 @@ const (
 
 	ClientEndpointRoleSigner   = "signer"
 	ClientEndpointRoleCosigner = "cosigner"
+	// ClientEndpointRoleOtherSigner is a further signer, such as one that
+	// holds a recovery key: apdeploy uses it as any node, and apshell
+	// connects to it only by its alias.
+	ClientEndpointRoleOtherSigner = "other-signer"
 
 	ClientEndpointSchemaVersion = 2
 	MaxClientCosignerEndpoints  = 12
@@ -33,7 +37,7 @@ type ClientEndpointRegistry struct {
 // ClientEndpointConfig describes one signer endpoint connection profile.
 type ClientEndpointConfig struct {
 	// Role declares how apshell may use this endpoint. A client has at most one
-	// signer endpoint and any number of cosigner endpoints.
+	// signer endpoint, its default, and any number of other signers.
 	Role           string `yaml:"role"`
 	URL            string `yaml:"url" description:"Endpoint URL: ssh://host[:port]"`
 	IdentityFile   string `yaml:"identity_file,omitempty" description:"SSH private key path; the enrolled client key"`
@@ -106,12 +110,12 @@ func ValidateClientEndpointAlias(alias string) error {
 
 func ValidateClientEndpointRole(role string) error {
 	switch strings.TrimSpace(role) {
-	case ClientEndpointRoleSigner, ClientEndpointRoleCosigner:
+	case ClientEndpointRoleSigner, ClientEndpointRoleOtherSigner, ClientEndpointRoleCosigner:
 		return nil
 	case "":
-		return fmt.Errorf("role is required (expected %q or %q)", ClientEndpointRoleSigner, ClientEndpointRoleCosigner)
+		return fmt.Errorf("role is required (expected %q, %q or %q)", ClientEndpointRoleSigner, ClientEndpointRoleOtherSigner, ClientEndpointRoleCosigner)
 	default:
-		return fmt.Errorf("unsupported role %q (expected %q or %q)", role, ClientEndpointRoleSigner, ClientEndpointRoleCosigner)
+		return fmt.Errorf("unsupported role %q (expected %q, %q or %q)", role, ClientEndpointRoleSigner, ClientEndpointRoleOtherSigner, ClientEndpointRoleCosigner)
 	}
 }
 

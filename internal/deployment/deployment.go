@@ -448,8 +448,8 @@ func (d *Deployment) parseNodes(entries map[string]nodeEntry, ps *problems) {
 			ok = false
 		}
 		switch {
-		case !keylabel.Valid(entry.Endpoint):
-			ps.add(path+".endpoint", CodeEndpoint, "endpoint %q is not a node alias: %v", entry.Endpoint, keylabel.ErrInvalid)
+		case apconfig.ValidateClientEndpointAlias(entry.Endpoint) != nil:
+			ps.add(path+".endpoint", CodeEndpoint, "endpoint: %v", apconfig.ValidateClientEndpointAlias(entry.Endpoint))
 			ok = false
 		case endpoints[entry.Endpoint] != "":
 			ps.add(path+".endpoint", CodeEndpointBoundTwice, "endpoint %s is bound by node %s too", entry.Endpoint, endpoints[entry.Endpoint])

@@ -22,8 +22,8 @@ const endpointsUsage = "endpoints list | " +
 	"endpoints show <alias> | " +
 	"endpoints public-key [<alias>] | " +
 	endpointsAddUsage + " | " +
-	"endpoints create --alias <alias> --role signer|cosigner --endpoint <url> [--dry-run] | " +
-	"endpoints import --alias <alias> --role signer|cosigner [--dry-run] <endpoint-json> | " +
+	"endpoints create --alias <alias> --role signer|other-signer|cosigner --endpoint <url> [--dry-run] | " +
+	"endpoints import --alias <alias> --role signer|other-signer|cosigner [--dry-run] <endpoint-json> | " +
 	"endpoints discover-cosigners | " +
 	"endpoints delete <alias>"
 
@@ -338,7 +338,7 @@ func (r *REPLState) cmdConfig(_ []string, _ *command.Context) (command.Result, e
 
 func parseEndpointImportArgs(args []string) (apshellapp.EndpointImportRequest, error) {
 	var req apshellapp.EndpointImportRequest
-	const usage = "usage: endpoints import --alias <alias> --role signer|cosigner [--dry-run] <endpoint-json>"
+	const usage = "usage: endpoints import --alias <alias> --role signer|other-signer|cosigner [--dry-run] <endpoint-json>"
 	for i := 0; i < len(args); i++ {
 		var err error
 		switch arg := args[i]; arg {
@@ -369,7 +369,7 @@ func parseEndpointImportArgs(args []string) (apshellapp.EndpointImportRequest, e
 
 func parseEndpointCreateArgs(args []string) (apshellapp.EndpointCreateRequest, error) {
 	var req apshellapp.EndpointCreateRequest
-	const usage = "usage: endpoints create --alias <alias> --role signer|cosigner --endpoint <url> [--dry-run]"
+	const usage = "usage: endpoints create --alias <alias> --role signer|other-signer|cosigner --endpoint <url> [--dry-run]"
 	for i := 0; i < len(args); i++ {
 		var err error
 		switch arg := args[i]; arg {

@@ -125,7 +125,7 @@ func renderNodes(w io.Writer, plan apdeployapp.Plan) {
 	writeln(table, "\nNODE\tROLE\tREAD\tSTATE\tCHANGES\tROUNDS\tENDPOINT")
 	for _, node := range plan.Nodes {
 		writef(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s %s\n", node.Name, node.Role, node.Read,
-			field(node.State), field(node.AgentChanges), node.Rounds, node.Endpoint, node.URL)
+			field(node.State), field(node.AgentChanges), node.Rounds, node.Endpoint, termsafe.Line(node.URL))
 	}
 	_ = table.Flush()
 	for _, node := range plan.Nodes {

@@ -22,7 +22,7 @@ import (
 func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, control, _ := fakeNodes(t, dir)
-	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, credentialDir, "id_ed25519"))
+	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(apdeployapp.CredentialDir(dir), "id_ed25519"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 		CreatedAt: time.Date(2026, 12, 20, 23, 22, 58, 0, time.UTC), Reason: "not this one\x07",
 		Reference: &signerapi.ReferenceChange{Name: "ops-witness", KeyType: witness.Ed25519V1, WitnessKeyID: witnessKey.Address}})
 
-	agent, err := apdeployapp.Open(filepath.Join(dir, credentialDir))
+	agent, err := apdeployapp.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestChangeListPages(t *testing.T) {
 			t.Errorf("%v with a hostile cursor = %+v", args, got)
 		}
 	}
-	agent, err := apdeployapp.Open(filepath.Join(dir, credentialDir))
+	agent, err := apdeployapp.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

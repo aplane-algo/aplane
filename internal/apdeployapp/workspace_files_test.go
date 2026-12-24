@@ -271,19 +271,22 @@ func TestReadFilesBounds(t *testing.T) {
 	}
 }
 
-// The workspace is refused when it and the credential directory hold one
-// another, however either is named.
+// The workspace is refused when it and the client data directory, where the
+// credentials, the endpoints and the pins are, hold one another, however either
+// is named, and though no file shows yet what the directory is.
 func TestToolsetRefusesTheCredentialDirectory(t *testing.T) {
 	agent, _ := initAgent(t)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(agent.dir, link); err != nil {
 		t.Fatal(err)
 	}
-	inner := filepath.Join(agent.dir, "ws")
-	if err := os.Mkdir(inner, 0o700); err != nil {
-		t.Fatal(err)
+	inner, beside := filepath.Join(agent.dir, "ws"), filepath.Join(agent.clientData, ".ssh")
+	for _, dir := range []string{inner, beside} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, dir := range []string{agent.dir, inner, filepath.Dir(agent.dir), link, filepath.Join(agent.dir, "missing"), filepath.Join(agent.dir, "nodes.yaml")} {
+	for _, dir := range []string{agent.dir, inner, beside, agent.clientData, filepath.Dir(agent.clientData), link, filepath.Join(agent.dir, "missing"), agent.path(identityFile)} {
 		if set, err := NewToolset(agent, dir); err == nil {
 			t.Errorf("NewToolset(%s) = %+v", dir, set)
 		}

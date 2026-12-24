@@ -74,7 +74,9 @@ func NewToolset(agent *Agent, dir string) (*Toolset, error) {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWorkspace, err)
 	}
-	ws, err := openWorkspace(dir, agent.dir)
+	// An assistant's files stay out of all the client data directory: it holds
+	// the endpoints, the pinned host keys and the plugins too.
+	ws, err := openWorkspace(dir, agent.clientData)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +90,7 @@ func NewToolset(agent *Agent, dir string) (*Toolset, error) {
 // Tools returns every tool, in the order a client lists them.
 func (t *Toolset) Tools() []Tool {
 	return []Tool{
-		tool(t, "nodes", true, "List the nodes this agent works with: the name each was given with apdeploy node add, which every other tool takes, and its URL. Only a person adds or removes a node.", t.nodes),
+		tool(t, "nodes", true, "List the nodes this agent works with: each one's name, an endpoint alias in apshell, which every other tool takes, and its URL. Only a person adds or removes a node.", t.nodes),
 		tool(t, "node_status", true, "Read each node's status, or one node's: its role, whether it is locked, whether it holds this agent's key as an agent's (code ok), and how this agent's changes take effect there: review, where its operator approves each in apadmin, or direct, where the node applies them at once.", t.nodeStatus),
 		tool(t, "list_keys", true, "List the keys a node shows: each one's selector (an address on a signer, a Witness Key ID on a cosigner), label, type, public facts, and the principal that generated it. It never gives a private key or a mnemonic.", t.listKeys),
 		tool(t, "list_keytypes", true, "List the key types a node can generate, each with the parameters it takes.", t.listKeyTypes),

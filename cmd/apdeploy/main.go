@@ -36,14 +36,9 @@ const (
 	exitUsage  = 2
 )
 
-// credentialDir is the agent's credential directory in the client data
-// directory, which apshell and apdeploy share.
-const credentialDir = "apdeploy"
-
 // synopses are each command's usage line.
 var synopses = map[string]string{
 	"init":       "apdeploy [-d DIR] init",
-	"node":       "apdeploy [-d DIR] node add NAME ssh://host[:port] | node remove NAME | node list",
 	"enroll":     "apdeploy [-d DIR] enroll NAME [--label TEXT]",
 	"status":     "apdeploy [-d DIR] status [NAME]",
 	"keys":       "apdeploy [-d DIR] keys NODE [--json]",
@@ -97,11 +92,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			// It reads the files it is given, and no credential directory.
 			return command("")
 		}
-		return inCredentialDirectory(clientData, command, stderr)
+		return inClientData(clientData, command, stderr)
 	case flags.Arg(0) == "chat":
 		var code int
 		var ok bool
-		if command, code, ok = parseChat(ctx, clientData, flags.Args()[1:], stdin, stdout, stderr); !ok {
+		if command, code, ok = parseChat(ctx, flags.Args()[1:], stdin, stdout, stderr); !ok {
 			return code
 		}
 	default:
@@ -111,23 +106,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return code
 		}
 	}
-	return inCredentialDirectory(clientData, command, stderr)
+	return inClientData(clientData, command, stderr)
 }
 
-// inCredentialDirectory runs command in clientData's credential directory.
-func inCredentialDirectory(clientData string, command func(dir string) int, stderr io.Writer) int {
+// inClientData runs command in the client data directory clientData.
+func inClientData(clientData string, command func(dir string) int, stderr io.Writer) int {
 	if clientData == "" {
 		writeln(stderr, "apdeploy: no client data directory: use -d DIR or set APCLIENT_DATA")
 		return exitUsage
 	}
-	dir, err := filepath.Abs(filepath.Join(clientData, credentialDir))
+	dir, err := filepath.Abs(clientData)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	return command(dir)
 }
 
-// parseCommand parses a command's arguments, before the credential
+// parseCommand parses a command's arguments, before the client data
 // directory is looked for, and returns what runs the command in it. It
 // reports false, with the code to exit with, when parsing ends the run: 0
 // after -h, which prints apdeploy's usage as it does for apdeploy -h.
@@ -162,16 +157,8 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	switch {
 	case name == "init" && len(operands) == 0:
 		return func(dir string) int { return runInit(dir, stdout, stderr) }, exitOK, true
-	case name == "node" && len(operands) == 3 && operands[0] == "add":
-		return func(dir string) int {
-			return runNodeAdd(ctx, dir, operands[1], operands[2], stdin, stdout, stderr)
-		}, exitOK, true
-	case name == "node" && len(operands) == 2 && operands[0] == "remove":
-		return func(dir string) int { return runNodeRemove(dir, operands[1], stdout, stderr) }, exitOK, true
-	case name == "node" && len(operands) == 1 && operands[0] == "list":
-		return func(dir string) int { return runNodeList(dir, stdout, stderr) }, exitOK, true
 	case name == "enroll" && len(operands) == 1:
-		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdout, stderr) }, exitOK, true
+		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdin, stdout, stderr) }, exitOK, true
 	case name == "status" && len(operands) <= 1:
 		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
 	case name == "change" && len(operands) == 2 && operands[0] == "list":
@@ -196,11 +183,10 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	return nil, exitUsage, false
 }
 
-// parseChat parses chat's arguments; clientData is the client data
-// directory, where its model provider plugin is.
-func parseChat(ctx context.Context, clientData string, args []string, stdin io.Reader, stdout, stderr io.Writer) (func(dir string) int, int, bool) {
+// parseChat parses chat's arguments.
+func parseChat(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) (func(dir string) int, int, bool) {
 	flags := newFlagSet("apdeploy chat", stderr)
-	options := chatOptions{clientData: clientData}
+	var options chatOptions
 	flags.StringVar(&options.workspace, "workspace", "", "the directory the model's files are in")
 	flags.BoolVar(&options.plain, "plain", false, "talk line by line, without the window")
 	operands, code, ok := parseOperands(flags, args)
@@ -251,9 +237,6 @@ func parseExit(err error) int {
 func usage(w io.Writer) {
 	writes(w, `Usage:
   apdeploy [-d DIR] init
-  apdeploy [-d DIR] node add NAME ssh://host[:port]
-  apdeploy [-d DIR] node remove NAME
-  apdeploy [-d DIR] node list
   apdeploy [-d DIR] enroll NAME [--label TEXT]
   apdeploy [-d DIR] status [NAME]
   apdeploy [-d DIR] keys NODE [--json]
@@ -277,27 +260,24 @@ func usage(w io.Writer) {
   apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
   apdeploy --version
 
-DIR is the client data directory apshell uses, or $APCLIENT_DATA. The agent's
-own credentials are in its apdeploy directory: its SSH key, the host keys of
-its nodes, and the nodes it knows. That one must be 0700, and only init
-accepts it otherwise, narrowing it. chat runs a model provider of DIR's
-plugins.yaml.
+DIR is the client data directory apshell uses, or $APCLIENT_DATA. A node is one
+of its endpoints, by alias: add one in apshell, with endpoints create, and
+endpoints list shows them. A pinned host key is apshell's too. The agent's own
+SSH key is in DIR's apdeploy directory, which must be 0700: only init accepts it
+otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
 
   init     create the directory and the agent's SSH key, or show the key
            there already, and write the key's public half to
            id_ed25519.pub. Its fingerprint is what each node's operator
            compares before enrolling the agent.
-  node     add a node under a NAME of your choosing: apdeploy connects once,
-           shows the node's host key for you to compare with its operator,
-           and pins it. No other command trusts a new host key. remove
-           forgets the node and its pinned host key; to pin a changed one,
-           check it with the operator, then remove the node and add it
-           again. list shows the nodes added.
   enroll   ask the node to enroll this agent's key as an agent. The node
            queues the request and answers at once, pending, and its
            operator approves it later in apadmin: status shows when they
            have. A node that has not answered in 60 seconds is given up
-           on. The default label is apdeploy-<hostname>.
+           on. The default label is apdeploy-<hostname>. For a node with no
+           pinned host key it first shows the key for you to compare with
+           the operator, and pins it. No other command trusts a new host
+           key, and none replaces a pinned one.
   status   read each node's status, or NAME's: its role, whether it is
            locked, the role it holds this agent's key in, and how the
            agent's changes take effect there (review or direct).
@@ -335,9 +315,8 @@ plugins.yaml.
            one was rekeyed: deployment status does. Exit 0 when the
            deployment is in place, or waits for others or for apply to be
            run again, 1 when an operation is blocked or in conflict, the
-           run was interrupted, or another apply, or a node add or
-           remove, with the same credentials is running, 2 when the file
-           is invalid.
+           run was interrupted, or another apply with the same
+           credentials is running, 2 when the file is invalid.
   deployment status
            say where the deployment stands: converged, pending, blocked or
            conflict. It reads what plan reads and, for each account the
@@ -359,7 +338,7 @@ plugins.yaml.
            that printed it.
   change withdraw
            withdraw the agent's own pending change ID on the node NODE, a
-           name node list shows, and show what it was for. Changes the
+           name status shows, and show what it was for. Changes the
            operator decided, or the node is applying, stay as they are.
   policy   check, explain or try the policy file POLICY, offline, as the
            deployment FILE names it: each @node.label in it stands for that
@@ -408,10 +387,11 @@ plugins.yaml.
 }
 
 func runInit(dir string, stdout, stderr io.Writer) int {
+	credentials := apdeployapp.CredentialDir(dir)
 	result, err := apdeployapp.Init(dir)
 	// The narrowing is done even when init then fails, so it is told first.
 	if result.Narrowed {
-		warnNarrowed(stderr, dir, result.PreviousMode, err == nil)
+		warnNarrowed(stderr, credentials, result.PreviousMode, err == nil)
 	}
 	if err != nil {
 		return fail(stderr, err)
@@ -420,9 +400,9 @@ func runInit(dir string, stdout, stderr io.Writer) int {
 		writeln(stderr, "id_ed25519.pub held another key or other text: init wrote the key's public half over it.")
 	}
 	if result.Created {
-		writef(stdout, "Created the agent's SSH key in %s\n", termsafe.Line(dir))
+		writef(stdout, "Created the agent's SSH key in %s\n", termsafe.Line(credentials))
 	} else {
-		writef(stdout, "The agent's SSH key is already in %s\n", termsafe.Line(dir))
+		writef(stdout, "The agent's SSH key is already in %s\n", termsafe.Line(credentials))
 	}
 	writef(stdout, "Fingerprint  %s\n", result.Fingerprint)
 	writef(stdout, "Public key   %s\n", result.PublicKey)
@@ -435,47 +415,19 @@ func runInit(dir string, stdout, stderr io.Writer) int {
 // when it did not.
 func warnNarrowed(stderr io.Writer, dir string, previous os.FileMode, finished bool) {
 	writef(stderr, "Narrowed %s from %04o to 0700.\n", termsafe.Line(dir), previous)
-	if previous&0o022 == 0 {
-		return
+	if previous&0o022 != 0 && !finished {
+		writeln(stderr, "Another user could have changed its files meanwhile: check id_ed25519.pub.")
 	}
-	if finished {
-		writeln(stderr, "Another user could have changed its files meanwhile: check known_hosts and nodes.yaml. init wrote id_ed25519.pub again from the key.")
-		return
-	}
-	writeln(stderr, "Another user could have changed its files meanwhile: check id_ed25519.pub, known_hosts and nodes.yaml.")
 }
 
-// runNodeAdd adds a node. A node URL, like a name, is printed unescaped:
-// parseNode admits only a host safe to show.
-func runNodeAdd(ctx context.Context, dir, name, url string, stdin io.Reader, stdout, stderr io.Writer) int {
-	agent, err := apdeployapp.Open(dir)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	result, err := agent.AddNode(ctx, apdeployapp.AddNodeRequest{Name: name, URL: url}, hostKeyPrompt(stdin, stderr))
-	if err != nil {
-		return fail(stderr, err)
-	}
-	writef(stdout, "Added %s  %s\n", result.Node.Name, result.Node.URL)
-	if result.Pinned {
-		writef(stdout, "Pinned its host key %s\n", result.HostKeyFingerprint)
-	} else {
-		writef(stdout, "Its host key %s was pinned already\n", result.HostKeyFingerprint)
-	}
-	if result.NotDurable {
-		writeln(stderr, "warning: nodes.yaml holds the node, but syncing it to disk failed: a crash could lose it")
-	}
-	return exitOK
-}
-
-// hostKeyPrompt asks whether to trust a host key node add has not seen. The
+// hostKeyPrompt asks whether to trust the host key of a node with none pinned. The
 // prompt goes to stderr and the answer comes from stdin; anything but yes,
 // an unreadable answer included, refuses the key. host is the node's host
-// and port, which parseNode admits only in a form safe to show.
+// and port.
 func hostKeyPrompt(stdin io.Reader, stderr io.Writer) sshtunnel.HostKeyApprovalHandler {
 	answers := bufio.NewReader(stdin)
 	return func(host, fingerprint string) (bool, error) {
-		writef(stderr, "No host key is pinned for %s.\n", host)
+		writef(stderr, "No host key is pinned for %s.\n", termsafe.Line(host))
 		writef(stderr, "Its host key is %s.\n", fingerprint)
 		writeln(stderr, "Compare it with the node's operator before you trust it.")
 		writeln(stderr, sshtunnel.HostKeyApprovalTimeoutNotice())
@@ -489,59 +441,20 @@ func hostKeyPrompt(stdin io.Reader, stderr io.Writer) sshtunnel.HostKeyApprovalH
 	}
 }
 
-// runNodeRemove removes a node.
-func runNodeRemove(dir, name string, stdout, stderr io.Writer) int {
-	agent, err := apdeployapp.Open(dir)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	result, err := agent.RemoveNode(name)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	writef(stdout, "Removed %s  %s\n", result.Node.Name, result.Node.URL)
-	for _, fingerprint := range result.HostKeys {
-		writef(stdout, "Its host key %s is no longer pinned\n", fingerprint)
-	}
-	writeln(stdout, "The node may still enroll this agent's key: its operator revokes it in apadmin.")
-	if result.NotDurable {
-		writeln(stderr, "warning: the node is removed, but syncing nodes.yaml to disk failed: a crash could bring it back")
-	}
-	return exitOK
-}
-
-func runNodeList(dir string, stdout, stderr io.Writer) int {
-	agent, err := apdeployapp.Open(dir)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	nodes, err := agent.Nodes()
-	if err != nil {
-		return fail(stderr, err)
-	}
-	if len(nodes) == 0 {
-		writeln(stdout, "No nodes: add one with apdeploy node add NAME ssh://host[:port]")
-		return exitOK
-	}
-	table := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	for _, node := range nodes {
-		writef(table, "%s\t%s\n", node.Name, node.URL)
-	}
-	_ = table.Flush()
-	return exitOK
-}
-
 // runEnroll asks a node to enroll the agent. The label is printed
 // unescaped: a node admits only printable ASCII, so one the request carried
 // is.
-func runEnroll(ctx context.Context, dir, name, label string, stdout, stderr io.Writer) int {
+func runEnroll(ctx context.Context, dir, name, label string, stdin io.Reader, stdout, stderr io.Writer) int {
 	agent, err := apdeployapp.Open(dir)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	result, err := agent.Enroll(ctx, apdeployapp.EnrollRequest{Node: name, Label: label})
+	result, err := agent.Enroll(ctx, apdeployapp.EnrollRequest{Node: name, Label: label}, hostKeyPrompt(stdin, stderr))
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if result.PinnedHostKey != "" {
+		writef(stdout, "Pinned its host key %s\n", result.PinnedHostKey)
 	}
 	if !result.Pending {
 		writef(stdout, "enrolled %s\n", result.Fingerprint)
@@ -567,7 +480,7 @@ func runStatus(ctx context.Context, dir string, operands []string, stdout, stder
 		return fail(stderr, err)
 	}
 	if len(result.Nodes) == 0 {
-		writeln(stdout, "No nodes: add one with apdeploy node add NAME ssh://host[:port]")
+		writeln(stdout, "No nodes: "+apdeployapp.AddNodeAdvice)
 		return exitOK
 	}
 	return renderStatus(stdout, result)
@@ -633,7 +546,7 @@ func fail(stderr io.Writer, err error) int {
 		return exitUsage
 	}
 	writef(stderr, "apdeploy: %s\n", termsafe.Line(err.Error()))
-	if errors.Is(err, apdeployapp.ErrInvalidNode) || errors.Is(err, apdeployapp.ErrWorkspace) || errors.Is(err, apdeployapp.ErrInvalidChangeID) ||
+	if errors.Is(err, apdeployapp.ErrWorkspace) || errors.Is(err, apdeployapp.ErrInvalidChangeID) ||
 		errors.Is(err, apdeployapp.ErrInvalidArgument) {
 		return exitUsage
 	}

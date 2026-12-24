@@ -130,7 +130,7 @@ func (a *Agent) deploymentStatus(ctx context.Context, ws *workspace, name, resol
 	}
 	status := p.status()
 	for i := range status.Handoff {
-		if status.Handoff[i].HostKeys, err = a.pinnedFingerprints(targets[i].node); err != nil {
+		if status.Handoff[i].HostKeys, err = pinnedFingerprints(targets[i].node); err != nil {
 			return DeploymentStatus{}, err
 		}
 	}

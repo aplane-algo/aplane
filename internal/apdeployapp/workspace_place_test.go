@@ -318,12 +318,12 @@ func TestWriteFilesTakesItsKinds(t *testing.T) {
 // from outside.
 func TestToolsReadNoHardLink(t *testing.T) {
 	n := newToolNet(t)
-	if err := os.Link(filepath.Join(n.set.agent.dir, nodesFile), filepath.Join(n.workspace, "nodes.yaml")); err != nil {
+	if err := os.Link(config.GetClientEndpointsPath(n.set.agent.clientData), filepath.Join(n.workspace, "linked.yaml")); err != nil {
 		t.Skip(err)
 	}
-	n.refused("read_files", args{"paths": []string{"nodes.yaml"}}, ToolWorkspaceRefused)
-	n.refused("write_files", bundle(map[string]string{"nodes.yaml": draftDeployment}), ToolWorkspaceRefused)
-	n.refused("deployment_plan", args{"file": "nodes.yaml"}, ToolWorkspaceRefused)
+	n.refused("read_files", args{"paths": []string{"linked.yaml"}}, ToolWorkspaceRefused)
+	n.refused("write_files", bundle(map[string]string{"linked.yaml": draftDeployment}), ToolWorkspaceRefused)
+	n.refused("deployment_plan", args{"file": "linked.yaml"}, ToolWorkspaceRefused)
 	var listed ReadFilesResult
 	if n.do("read_files", args{}, &listed); len(listed.Files) != 0 {
 		t.Fatalf("read_files = %+v", listed)

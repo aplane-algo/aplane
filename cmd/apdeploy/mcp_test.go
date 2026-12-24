@@ -472,11 +472,11 @@ func TestMCPRefusesToStart(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no credentials":        {"-d", filepath.Join(t.TempDir(), "none"), "--mcp", "--workspace", t.TempDir()},
 		"no workspace there":    {"-d", dir, "--mcp", "--workspace", filepath.Join(t.TempDir(), "none")},
-		"the credentials' own":  {"-d", dir, "--mcp", "--workspace", filepath.Join(dir, credentialDir)},
+		"the credentials' own":  {"-d", dir, "--mcp", "--workspace", apdeployapp.CredentialDir(dir)},
 		"the directory above":   {"-d", dir, "--mcp", "--workspace", dir},
-		"a directory inside it": {"-d", dir, "--mcp", "--workspace", filepath.Join(dir, credentialDir, "ws")},
+		"a directory inside it": {"-d", dir, "--mcp", "--workspace", filepath.Join(apdeployapp.CredentialDir(dir), "ws")},
 	} {
-		if err := os.MkdirAll(filepath.Join(dir, credentialDir, "ws"), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Join(apdeployapp.CredentialDir(dir), "ws"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if got := runApdeploy(t, "", args...); got.code == exitOK || got.stdout != "" || got.stderr == "" {

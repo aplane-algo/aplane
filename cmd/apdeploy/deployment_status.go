@@ -77,7 +77,7 @@ func renderHandoff(w io.Writer, status apdeployapp.DeploymentStatus) {
 	writeln(w, "\nHandoff, for each node's operator to compare in apadmin")
 	for i, handoff := range status.Handoff {
 		node := status.Plan.Nodes[i]
-		writef(w, "\n%s  %s %s\n", node.Name, node.Endpoint, node.URL)
+		writef(w, "\n%s  %s %s\n", node.Name, node.Endpoint, termsafe.Line(node.URL))
 		writef(w, "  host key  %s\n", strings.Join(handoff.HostKeys, ", "))
 		writef(w, "  role      %s, agent changes %s\n", node.Role, field(node.AgentChanges))
 		writef(w, "  default   sha256 %s\n", field(node.DefaultSHA256))

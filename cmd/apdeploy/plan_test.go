@@ -117,10 +117,8 @@ func serveFakeNodes(t *testing.T, dir string) (vault, control *fakenode.Node, se
 	served = map[string]*sshtest.Node{}
 	for name, node := range map[string]*fakenode.Node{"vault": vault, "control": control} {
 		served[name] = sshtest.ServeWithOptions(t, node, sshtest.Options{Unenrolled: true})
-		if got := runApdeploy(t, "y\n", "-d", dir, "node", "add", name, served[name].URL); got.code != exitOK {
-			t.Fatalf("node add %s = %+v", name, got)
-		}
-		if got := runApdeploy(t, "", "-d", dir, "enroll", name); got.code != exitOK {
+		addEndpoint(t, dir, name, served[name].URL)
+		if got := runApdeploy(t, "y\n", "-d", dir, "enroll", name); got.code != exitOK {
 			t.Fatalf("enroll %s = %+v", name, got)
 		}
 	}
@@ -153,7 +151,7 @@ func TestDeploymentPlan(t *testing.T) {
 
 	// A key the agent holds there is compared as its own: the plan knows the
 	// agent by the key it connects with.
-	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, credentialDir, "id_ed25519"))
+	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(apdeployapp.CredentialDir(dir), "id_ed25519"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,15 +212,8 @@ func TestDeploymentPlanExitsOneWhenNotSettled(t *testing.T) {
 // A node that cannot be reached is reported, and the others are planned.
 func TestDeploymentPlanWithANodeOutOfReach(t *testing.T) {
 	dir, _ := initDir(t)
-	_, _, urls := fakeNodes(t, dir)
-	nodes := filepath.Join(dir, credentialDir, "nodes.yaml")
-	data, err := os.ReadFile(nodes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(nodes, bytes.Replace(data, []byte(urls["vault"]), []byte("ssh://127.0.0.1:1"), 1), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	fakeNodes(t, dir)
+	addEndpoint(t, dir, "vault", "ssh://127.0.0.1:1")
 	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", planWorkspace(t, planDeployment))
 	if got.code != exitFailed || !strings.Contains(got.stdout, "node_unreadable") || !strings.Contains(got.stdout, "Create now\n  gen:control.ops") {
 		t.Fatalf("deployment plan = %+v", got)
@@ -281,7 +272,7 @@ func TestDeploymentPlanRefusals(t *testing.T) {
 	}
 
 	// A workspace inside the credential directory is refused.
-	inside := filepath.Join(dir, credentialDir, "deployment.yaml")
+	inside := filepath.Join(apdeployapp.CredentialDir(dir), "deployment.yaml")
 	if err := os.WriteFile(inside, []byte(planDeployment), 0o600); err != nil {
 		t.Fatal(err)
 	}

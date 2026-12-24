@@ -276,7 +276,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 // /balance asks the provider for the balance again.
 func TestApdeployChatShowsThePayersBalanceThroughThePlugin(t *testing.T) {
 	clientData := newClientData(t)
-	if _, err := apdeployapp.Init(filepath.Join(clientData, "apdeploy")); err != nil {
+	if _, err := apdeployapp.Init(clientData); err != nil {
 		t.Fatal(err)
 	}
 	payer := &jsonrpc.ProviderPayer{Network: "localnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",

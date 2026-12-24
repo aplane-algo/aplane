@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
@@ -263,7 +264,7 @@ func TestChatEndsATurnWhoseScopeChanged(t *testing.T) {
 	model := newChatModel(t)
 	chat, net := agreedChat(t, model)
 	model.then(func(params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
-		if _, err := net.set.agent.RemoveNode("finance-cosigner"); err != nil {
+		if err := config.RemoveStoredClientEndpoint(net.set.agent.clientData, "finance-cosigner"); err != nil {
 			t.Fatal(err)
 		}
 		return calls(`nodes {}`, `node_status {}`)(params)
