@@ -71,7 +71,12 @@ func (w *window) statusLine(width int) string {
 	case w.state == windowLeaving:
 		activity = "leave while a turn runs? " + w.pickText() + " · esc: stay"
 	case w.asked != nil:
-		activity = "question below · " + w.pickText() + " · esc: no · ctrl+c: cancel"
+		// Its prompt is its last line, so whether that is in view is said here.
+		activity = "question below"
+		if below := w.linesBelow(); below > 0 {
+			activity = "pgdown: " + moreLines(below)
+		}
+		activity += " · " + w.pickText() + " · esc: no · ctrl+c: cancel"
 	case w.hostActivity != "" && !w.cancelling:
 		activity = w.hostActivity
 	}

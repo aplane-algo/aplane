@@ -168,6 +168,52 @@ func TestWindowShowsTheHostsActivity(t *testing.T) {
 	}
 }
 
+// A question to be read in order opens at its beginning, says how much is below
+// it, and once answered the window is back where the turn goes on.
+func TestWindowShowsAQuestionFromItsBeginning(t *testing.T) {
+	var review strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&review, "script line %d.\n", i+1)
+	}
+	for _, tc := range []struct {
+		height    int
+		here, not string
+	}{{24, "script line 1.", "Apply? [y/N]"}, {100, "Apply? [y/N]", "pgdown"}} {
+		got := make(chan reply, 1)
+		session := &fakeSession{t: t}
+		session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){asking(session, Question{Text: review.String(), Prompt: "Apply? [y/N] ", FromTop: true}, got)}
+		p := agreed(t, session, 80, tc.height)
+		p.typed("Go.")
+		p.keys(enter)
+		p.waitForQuestion()
+		screen := p.w.View()
+		requireFits(t, screen, 80, tc.height)
+		if !strings.Contains(screen, "script line 1.") || !strings.Contains(screen, tc.here) || strings.Contains(screen, tc.not) {
+			t.Fatalf("at %d lines the question opens as:\n%s", tc.height, screen)
+		}
+		if tc.height == 24 {
+			if !strings.Contains(screen, "pgdown: 47 more lines · y or n, then enter") {
+				t.Errorf("the status line does not say there is more:\n%s", screen)
+			}
+			p.keys(tea.KeyMsg{Type: tea.KeyPgDown})
+			if strings.Contains(p.w.View(), "script line 1.") {
+				t.Error("pgdown did not move on")
+			}
+		}
+		p.settle()
+		p.keys(yes)
+		p.settle()
+		p.keys(enter)
+		if answer := <-got; !answer.yes {
+			t.Fatalf("the call got %+v", answer)
+		}
+		p.until("the turn to end", p.idle)
+		if !p.w.viewport.AtBottom() {
+			t.Error("the answered question leaves the window scrolled up")
+		}
+	}
+}
+
 // Plain mode asks below what the question is about, escaped, and takes the next
 // line as the answer: only y or yes agrees.
 func TestPlainAsksAQuestionDuringATurn(t *testing.T) {

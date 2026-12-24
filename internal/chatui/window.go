@@ -399,9 +399,9 @@ func (w *window) ask(ctx context.Context, q Question) (bool, error) {
 	}
 }
 
-// raise shows a question below the transcript, its end in view: what is
-// nearest the prompt, which the host writes last, is seen first. The
-// composer keeps its message for after, and takes no keys meanwhile.
+// raise shows a question below the transcript, its end in view unless it is
+// FromTop: what is nearest the prompt, which the host writes last, is seen
+// first. The composer keeps its message for after, and takes no keys meanwhile.
 func (w *window) raise(q *question) tea.Cmd {
 	if w.asked != nil {
 		w.asked.answer <- reply{err: ErrQuestionClosed}
@@ -409,6 +409,10 @@ func (w *window) raise(q *question) tea.Cmd {
 	w.asked, w.picked, w.transcriptKeys, w.selected = q, 0, false, -1
 	w.refresh()
 	w.viewport.GotoBottom()
+	if q.FromTop {
+		// The end stays in view when all of it fits.
+		w.viewport.SetYOffset(min(w.viewport.YOffset, q.top))
+	}
 	w.syncQuestionHint()
 	if w.state == windowLeaving {
 		return nil
@@ -425,10 +429,13 @@ func (w *window) answer(yes bool, err error) {
 	w.withdraw()
 }
 
-// withdraw takes the question down.
+// withdraw takes the question down, and shows the end of the transcript, where
+// the turn goes on.
 func (w *window) withdraw() {
 	w.asked = nil
 	w.picked = 0
+	w.refresh()
+	w.viewport.GotoBottom()
 }
 
 // await drops the keys for what the window now asks until it has been
@@ -879,17 +886,21 @@ func (w *window) questionHint() string {
 	if q.height < w.viewport.Height {
 		return ""
 	}
-	// Its text starts below its top border and, with the hint, ends a
-	// line further than plain does, above its bottom border.
+	// Its text starts below its top border.
 	above := w.viewport.YOffset - (q.top + 1)
-	below := q.top + q.height - (w.viewport.YOffset + w.viewport.Height)
-	switch {
+	switch below := w.linesBelow(); {
 	case above > 0:
 		return "pgup: " + moreLines(above) + " above"
 	case below > 0:
 		return "pgdown: " + moreLines(below) + " below"
 	}
 	return "pgup, pgdown: scroll"
+}
+
+// linesBelow is how much of the question is out of view below. With its hint it
+// ends a line further than plain does, above its bottom border.
+func (w *window) linesBelow() int {
+	return max(w.asked.top+w.asked.height-(w.viewport.YOffset+w.viewport.Height), 0)
 }
 
 func moreLines(n int) string {

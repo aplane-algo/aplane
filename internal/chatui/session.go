@@ -68,6 +68,9 @@ type Question struct {
 	Text string
 	// Prompt is the question itself.
 	Prompt string
+	// FromTop shows a question taller than the window from its beginning, for
+	// text to be read in order. Any other is shown from its end.
+	FromTop bool
 }
 
 var (

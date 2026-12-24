@@ -286,12 +286,12 @@ func consentText(provider string, consent *apdeployapp.ChatConsent) string {
 	}
 	b.WriteString(`
 Everything the model reads leaves this machine for the provider: what you
-type, the workspace's files, apshell's aliases and sets with their addresses,
-and each node's inventory, policies and status. The model acts as this agent:
-it reads the nodes and writes the workspace's files, and it generates keys and
-files changes for the nodes' operators once you say yes: apdeploy shows you
-the file, what it means and the plan, and asks. It never signs. Text it reads
-from a node or a file can steer it.
+type, the workspace's files, apshell's aliases and sets with their
+addresses, and each node's inventory, policies and status. The model acts as
+this agent: it reads the nodes, writes the workspace's files and, once you
+say yes, generates keys and files changes for the nodes' operators. apdeploy
+shows you the file, what it means and the plan before it asks. The model
+never signs. Text it reads from a node or a file can steer it.
 `)
 	if !status.TEERequired {
 		b.WriteString(`The provider does not require TEE attestation, so the machine that runs the
@@ -483,11 +483,11 @@ func question(p apdeployapp.Proposal) chatui.Question {
 		renderDescription(&b, *p.Network)
 	}
 	if p.Plan == nil {
-		return chatui.Question{Text: b.String(), Prompt: "Do it? [y/N] "}
+		return chatui.Question{Text: b.String(), Prompt: "Do it? [y/N] ", FromTop: true}
 	}
 	writeln(&b, "")
 	renderPlan(&b, *p.Plan)
-	return chatui.Question{Text: b.String(), Prompt: fmt.Sprintf("Apply %s as shown? [y/N] ", p.File)}
+	return chatui.Question{Text: b.String(), Prompt: fmt.Sprintf("Apply %s as shown? [y/N] ", p.File), FromTop: true}
 }
 
 // statusText is a deployment's status as the command line prints it.

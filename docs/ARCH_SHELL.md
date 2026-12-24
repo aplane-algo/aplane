@@ -3231,7 +3231,8 @@ last (`termsafe.Screen`), after the host escaped its text and chatui the
 model's. It reads the consent, the leave prompt and a host's questions as
 [apshell's chat](#chat-chat) describes under *Answering a question*: `y` or
 `n` alone, then a separate Enter, and no key before the question has been
-shown. Plain mode (`chatui.RunPlain`) runs the same session line by line,
+shown. A question taller than the window shows its end, or with `FromTop`, as
+apdeploy's do, its beginning, and the status line how much is below. Plain mode (`chatui.RunPlain`) runs the same session line by line,
 when asked for or when stdin or stdout is no terminal; a question takes the
 next line as its answer. The conversation is
 kept in memory only; `/save` writes it to the workspace as Markdown, 0600,
