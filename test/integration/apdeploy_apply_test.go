@@ -51,7 +51,8 @@ func (w *planWorld) requireWrites(result apdeployapp.ApplyResult, want ...string
 }
 
 // approveNext approves what an apply's next steps ask each operator to
-// review, and nothing else.
+// review, and nothing else. A deployment file names a node as the test does; a
+// network file names it by its endpoint (addNode).
 func (w *planWorld) approveNext(result apdeployapp.ApplyResult) {
 	w.t.Helper()
 	for _, step := range result.Next {
@@ -59,7 +60,7 @@ func (w *planWorld) approveNext(result apdeployapp.ApplyResult) {
 			w.t.Fatalf("next = %+v, want reviews only", result.Next)
 		}
 		for _, id := range step.Changes {
-			w.approve(step.Node, id)
+			w.approve(strings.TrimSuffix(step.Node, "-node"), id)
 		}
 	}
 }
