@@ -172,7 +172,7 @@ func (c *chatProcess) agree(file string) string {
 	return shown
 }
 
-// numberedLines is text as the chat shows a file, if none of its lines is long.
+// numberedLines is text as the chat shows a file, its long lines not broken.
 func numberedLines(text string) string {
 	var out strings.Builder
 	for i, line := range strings.Split(strings.TrimSpace(text), "\n") {
@@ -259,7 +259,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 	}
 	chat.typed("Yes, apply it.")
 	for range 2 {
-		if shown := chat.agree("deployment.yaml"); !strings.Contains(shown, numberedLines(text)) || !strings.Contains(shown, "What an apply would do") {
+		if shown := chat.agree("deployment.yaml"); !strings.Contains(strings.ReplaceAll(shown, "\n     > ", ""), numberedLines(text)) || !strings.Contains(shown, "What an apply would do") {
 			t.Fatal("the person was not shown the file and its plan")
 		}
 		if applied := chat.prompt("> "); !strings.Contains(applied, "reviews") || !strings.Contains(applied, "in apadmin") {
@@ -268,7 +268,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 		w.approvePending()
 		chat.typed("Done.")
 	}
-	chat.agree("deployment.yaml")
+	// The last apply has nothing to write, so it asks nothing.
 	if converged := chat.prompt("> "); !strings.Contains(converged, "deployment_status deployment.yaml  converged") {
 		t.Fatalf("the last turn did not find the deployment in place")
 	}
@@ -504,7 +504,6 @@ notes:
 	chat.prompt("> ")
 	w.approvePending()
 	chat.typed("Done.")
-	chat.agree("deployment.yaml")
 	if converged := chat.prompt("> "); !strings.Contains(converged, "deployment_status deployment.yaml  converged") {
 		t.Fatal("the last turn did not find the deployment in place")
 	}
