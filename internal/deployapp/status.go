@@ -45,6 +45,10 @@ type Status struct {
 	StepNotes []string
 }
 
+// InPlace reports that the nodes hold everything the file asks for, with no
+// change open, so that only its rekeys may be left.
+func (s Status) InPlace() bool { return s.Plan.inPlace() }
+
 // Status reads the network file at path and every node it uses, as Plan does,
 // and the authorizers of the accounts it rekeys, and says where it stands. It
 // writes nothing, and looks no asset up.

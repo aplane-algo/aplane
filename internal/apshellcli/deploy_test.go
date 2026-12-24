@@ -23,7 +23,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/deployapp/fakenode"
 	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/noderole"
-	"github.com/aplane-algo/aplane/internal/sshtunnel/sshtest"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -107,29 +106,9 @@ func (s *deployShell) write(network string) {
 func (s *deployShell) serve() *deployShell {
 	s.t.Helper()
 	s.vault, s.control = fakenode.New(noderole.RoleSigner), fakenode.New(noderole.RoleCosigner)
-	s.vault.AddKeyType(signerapi.KeyTypeInfo{KeyType: "native.ed25519", ValidRekeyTarget: true})
-	s.vault.AddKeyType(signerapi.KeyTypeInfo{KeyType: "aplane.falcon1024.v1", ValidRekeyTarget: true, CreationParams: []signerapi.CreationParamInfo{
-		{Name: "spend_effects", Type: "string"}, {Name: "recipients", Type: "address[]"}, {Name: "max_fee", Type: "uint64"},
-		{Name: "rekey_authority", Type: "string"}, {Name: "rekey_to", Type: "address[]"}, {Name: "cosigner", Type: "string"},
-	}})
+	s.vault.AddMeshKeyTypes()
 	s.control.AddKeyType(signerapi.KeyTypeInfo{KeyType: witness.Falcon1024V1})
-	for name, node := range map[string]*fakenode.Node{"vault": s.vault, "control": s.control} {
-		served := sshtest.Serve(s.t, node)
-		role := config.ClientEndpointRoleSigner
-		if name == "control" {
-			role = config.ClientEndpointRoleCosigner
-		}
-		plan, err := config.PlanStoredClientEndpointUpsert(s.dir, name, config.ClientEndpointConfig{
-			Role: role, URL: served.URL, IdentityFile: served.IdentityFile, KnownHostsPath: served.KnownHostsPath,
-		}, true)
-		if err == nil {
-			err = config.SaveStoredClientEndpointRegistry(s.dir, plan.Registry)
-		}
-		if err != nil {
-			s.t.Fatal(err)
-		}
-		s.urls[name] = served.URL
-	}
+	s.urls["vault"], s.urls["control"] = s.vault.ServeEndpoint(s.t, s.dir, "vault"), s.control.ServeEndpoint(s.t, s.dir, "control")
 	return s
 }
 
@@ -196,6 +175,7 @@ func (s *deployShell) stable(text string) string {
 	for name, url := range s.urls {
 		text = strings.ReplaceAll(text, url, "ssh://"+name+":PORT")
 	}
+	text = strings.ReplaceAll(text, filepath.Dir(s.file)+"/", "")
 	return fingerprintPattern.ReplaceAllString(text, "SHA256:FINGERPRINT")
 }
 
@@ -298,15 +278,15 @@ func TestDeployShow(t *testing.T) {
 	s := newDeployShell(t, meshNetwork)
 	requireDeployGolden(t, "show", s.ok("deploy show "+s.file))
 	// No node is an endpoint yet: that is for the commands that read them.
-	for _, command := range []string{"plan", "apply", "status"} {
+	for _, command := range []string{"plan", "apply", "status", "finish"} {
 		if out, err := s.run("deploy " + command + " " + s.file); err == nil || !strings.Contains(err.Error(), "vault") {
 			t.Errorf("%s with no endpoint = %v\n%s", command, err, out)
 		}
 	}
 	s.write(strings.Replace(meshNetwork, "to cold", "to warm", 1) + "a, b can pay c\n")
-	for _, command := range []string{"show", "plan", "apply", "status"} {
+	for _, command := range []string{"show", "plan", "apply", "status", "finish"} {
 		out, err := s.run("deploy " + command + " " + s.file)
-		if err == nil || out != "" || !strings.HasPrefix(err.Error(), "the network file is not valid:\n  line ") ||
+		if err == nil || out != "" || !strings.Contains(err.Error(), "the network file is not valid:\n  line ") ||
 			!strings.Contains(err.Error(), "\n  line 13: not a statement of the language") {
 			t.Errorf("%s of a bad file = %v\n%s", command, err, out)
 		}
@@ -332,7 +312,7 @@ func TestDeployRunsOnlyWhenTyped(t *testing.T) {
 	state := s.state
 	state.LineReader = func() (string, error) { t.Error("a prompt was read"); return "y", nil }
 	script := filepath.Join(t.TempDir(), "deploy.apshell")
-	for _, sub := range []string{"edit", "show", "plan", "apply", "status"} {
+	for _, sub := range []string{"edit", "show", "plan", "apply", "status", "finish"} {
 		line := "deploy " + sub + " " + s.file
 		cmd, err := parseShellCommand(line)
 		if err != nil {
@@ -367,7 +347,7 @@ func TestDeployIsClosedToModels(t *testing.T) {
 		s := newDeployShell(t, "aplane network v1\nnetwork mainnet\nsigner vault\naccount x : ed25519, unrestricted\n").serve()
 		apply := "deploy apply " + s.file
 		state, plugins, _ := newAskTestState(t,
-			askCalls(executeCall(apply), executeCall("deploy show "+s.file), jsCall(`plugin("deploy", "apply", "`+s.file+`")`)),
+			askCalls(executeCall(apply), executeCall("deploy finish "+s.file), jsCall(`plugin("deploy", "apply", "`+s.file+`")`)),
 			askAnswer("Done."),
 		)
 		state.App.DataDir = s.dir
@@ -427,5 +407,59 @@ func TestDeployInAPane(t *testing.T) {
 	}
 	if text := shown.String(); !strings.Contains(text, "gen:vault.y") || strings.Contains(text, "Tab") || len(s.vault.Keys()) != 2 {
 		t.Fatalf("shown:\n%s", text)
+	}
+}
+
+// finish says what is missing, then what each account lacks, then asks about one
+// rekey at a time, and once more takes up where it stopped.
+func TestDeployFinish(t *testing.T) {
+	s := newDeployShell(t, strings.NewReplacer("a, b, c", "a, b", ": falcon,", ": ed25519,").Replace(meshNetwork)).serve()
+	out, err := s.run("deploy finish " + s.file)
+	if err == nil || err.Error() != "nothing was rekeyed: "+apshellapp.ErrNotInPlace.Error() {
+		t.Fatalf("finish on an empty signer = %v", err)
+	}
+	requireDeployGolden(t, "finish_not_in_place", s.stable(out))
+
+	s.vault.SetAttended(true)
+	for range 5 {
+		if _, err := deployapp.New(s.dir).Apply(t.Context(), s.file, func(deployapp.Proposal) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.vault.PassMinute()
+	chain := s.vault.Chain(t, "mainnet")
+	eng := engine.NewEngine("mainnet", engine.WithCacheStore(cache.NewStore(s.dir)), engine.WithDataDir(s.dir), engine.WithAlgodClient(chain.Client))
+	cfg, err := config.LoadConfig(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.state.App = apshellapp.New(eng, cfg, s.dir)
+	t.Cleanup(eng.Disconnect)
+	if _, err := s.run("deploy finish " + s.file); err == nil || !strings.Contains(err.Error(), `Type "connect"`) {
+		t.Fatalf("finish while not connected = %v", err)
+	}
+	if _, err := s.state.App.ConnectEndpointAlias(t.Context(), "vault", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range s.vault.Keys() {
+		chain.Balances[key.Address] = 0
+		if key.Label == "a" {
+			chain.Balances[key.Address] = 5_000_000
+		}
+	}
+	requireDeployGolden(t, "finish_unfunded", s.stable(s.ok("deploy finish "+s.file, "")))
+	requireDeployGolden(t, "finish_made", s.stable(s.ok("deploy finish "+s.file, "y")))
+	s.vault.PassMinute()
+	for address := range chain.Balances {
+		chain.Balances[address] = 5_000_000
+	}
+	chain.SetLost(true)
+	out, err = s.run("deploy finish "+s.file, "y")
+	if err == nil || !strings.HasPrefix(err.Error(), "vault.b was not seen to be rekeyed, and may still be: ") || !strings.HasSuffix(err.Error(), "Run deploy finish again: it reads the chain first") {
+		t.Fatalf("finish whose answer was lost = %v", err)
+	}
+	requireDeployGolden(t, "finish_stopped", s.stable(out))
+	if out := s.ok("deploy finish " + s.file); strings.Contains(out, "[y/N]") || !strings.Contains(out, "No rekey is left to make.") {
+		t.Fatalf("finish with nothing left:\n%s", out)
 	}
 }

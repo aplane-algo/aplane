@@ -4,7 +4,6 @@
 package deployapp
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
@@ -69,11 +68,8 @@ const (
 	// StepFund: whoever funds Account sends it Amount, unless it already
 	// holds that much above its minimum balance, which is not read here.
 	StepFund HumanStepCode = "fund"
-	// StepDecideRekey: Account answers to an address on Target's rekey-to
-	// list, so it was probably recovered there, and rekeying it to Target
-	// would undo that. Its holder decides: no commands are given.
-	StepDecideRekey HumanStepCode = "decide_rekey"
-	// StepRekey: Account's holder rekeys it to Target.
+	// StepRekey: Account's holder rekeys it to Target, with deploy finish
+	// when Finish is set.
 	StepRekey HumanStepCode = "rekey"
 	// StepCheck: run status again, after the steps before it.
 	StepCheck HumanStepCode = "check"
@@ -92,16 +88,20 @@ type HumanStep struct {
 	// Node is the signer that signs a rekey: empty when no node of the
 	// deployment is known to.
 	Node string
-	// Op is the rekey that a fund, a decide_rekey or a rekey step is for, on
-	// Network, the chain of GenesisHash.
+	// Op is the rekey that a fund or a rekey step is for, on Network, the
+	// chain of GenesisHash.
 	Op          string
 	Network     string
 	GenesisHash string
-	// Warning is the plan's about who authorizes the account now, when that
-	// is neither itself nor Target.
-	Warning WarningCode
-	// Account is the rekeyed account's address.
+	// Finish reports a rekey that deploy finish makes: Account answers to its
+	// own key, which Target's node holds.
+	Finish bool
+	// OtherAuthorizer reports that Account answers to neither its own key nor
+	// Target.
+	OtherAuthorizer bool
+	// Account is the rekeyed account's address, and Name its declared key.
 	Account string
+	Name    string
 	// Amount is what a fund step sends, in microAlgos.
 	Amount uint64
 	// Target is the declared key the account is rekeyed to, and TargetAddress
@@ -109,13 +109,16 @@ type HumanStep struct {
 	Target        string
 	TargetAddress string
 	// Commands are typed into apshell, connecting to Node first; there are none
-	// when no node is known to sign. Those for an account that is rekeyed
+	// when deploy finish makes the rekey or no node is known to sign. Those for an account that is rekeyed
 	// already have apshell read its authorizer first. Refresh are typed into
 	// any other apshell that spends from the account: it keeps the authorizer
 	// it last read. They hold network names and addresses alone, each checked
 	// to be one, so nothing a node or a file says can add to them.
 	Commands []string
 	Refresh  []string
+	// Effect is what a rekey leads to, in words, a line each: how the signer
+	// meets it, and what governs the account afterwards.
+	Effect []string
 	// Text is the step in words, a line each, for whoever does it: what to do
 	// and what to check first.
 	Text []string
@@ -180,10 +183,9 @@ func (p *planner) keyHandoff(key *deployment.Key) KeyHandoff {
 
 // humanSteps lists what is left to people, once every operation but the
 // rekeys is matched, and none before. Every account to rekey is funded before
-// the first is rekeyed. One that was probably recovered is neither: nothing
-// here says how to undo that.
+// the first is rekeyed.
 func (p *planner) humanSteps(handoffs []NodeHandoff) []HumanStep {
-	if slices.ContainsFunc(p.plan.Ops, func(op Op) bool { return op.Kind != OpRekey && op.Status != StatusMatched }) {
+	if !p.plan.inPlace() {
 		return nil
 	}
 	steps := []HumanStep{{Code: StepInspect}, {Code: StepBackUp}}
@@ -196,24 +198,18 @@ func (p *planner) humanSteps(handoffs []NodeHandoff) []HumanStep {
 		account, target := p.gen(rekey.Account).Selector, p.gen(rekey.To).Selector
 		genesis, _ := contextNetwork(p.views[rekey.To.Node].context, rekey.Network)
 		step := HumanStep{
-			Code: StepRekey, Op: op.ID, Network: rekey.Network, GenesisHash: genesis, Warning: op.otherAuthorizer,
-			Account: account, Target: rekey.To.String(), TargetAddress: target,
+			Code: StepRekey, Op: op.ID, Network: rekey.Network, GenesisHash: genesis,
+			Finish: op.finishable, OtherAuthorizer: op.Authorizer.Address != account,
+			Account: account, Name: rekey.Account.String(), Target: rekey.To.String(), TargetAddress: target,
 		}
-		if step.Warning == WarningRekeyFromListed {
-			step.Code = StepDecideRekey
-			rekeys = append(rekeys, step)
-			continue
-		}
-		steps = append(steps, HumanStep{
-			Code: StepFund, Op: op.ID, Network: rekey.Network, GenesisHash: genesis, Warning: op.otherAuthorizer,
-			Account: account, Amount: fundAmount,
-		})
+		fund := step
+		fund.Code, fund.Target, fund.TargetAddress, fund.Amount = StepFund, "", "", fundAmount
+		steps = append(steps, fund)
 		network, refresh := "network "+rekey.Network, "rekey refresh "+account
 		step.Refresh = []string{network, refresh}
-		if step.Node = op.Authorizer.Node; step.Node != "" {
-			signer := p.nodes[step.Node]
-			step.Commands = []string{connectCommand(signer.Endpoint, signer.endpointRole), network}
-			if op.Authorizer.Address != account {
+		if step.Node = op.Authorizer.Node; step.Node != "" && !step.Finish {
+			step.Commands = []string{p.nodes[step.Node].ConnectCommand(), network}
+			if step.OtherAuthorizer {
 				step.Commands = append(step.Commands, refresh)
 			}
 			step.Commands = append(step.Commands, "rekey "+account+" to "+target)

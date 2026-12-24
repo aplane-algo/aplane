@@ -35,7 +35,7 @@ const (
 	// OpPolicies: a node's policy documents are the declared ones.
 	OpPolicies OpKind = "policies"
 	// OpRekey: an account answers to a declared key on chain. Apply never
-	// rekeys: the account's holder does.
+	// rekeys: the account's holder does, with deploy finish.
 	OpRekey OpKind = "rekey"
 	// OpOpenChange: an open change of this client's that no other operation
 	// names. The file does not ask for it, or the plan cannot say yet.
@@ -193,6 +193,9 @@ const (
 	CodeRekeyUnverifiable OpCode = "rekey_unverifiable"
 	// CodeRekeyPending: the account's holder rekeys it. Apply never does.
 	CodeRekeyPending OpCode = "rekey_pending"
+	// CodeRecovered: matched, though the account does not answer to the
+	// target. It was rekeyed on, to an address the file lets it go to.
+	CodeRecovered OpCode = "recovered"
 )
 
 // Op is one operation of a plan. Its ID is the same every run for the same
@@ -239,10 +242,10 @@ type Op struct {
 	generation       *signerapi.AdminGenerateRequest
 	filing, refiling *signerapi.FileChangeRequest
 
-	// otherAuthorizer is the warning about a rekey whose account answers to
-	// neither itself nor the target, WarningRekeyFromListed or
-	// WarningRekeyFromOther.
-	otherAuthorizer WarningCode
+	// finishable reports a pending rekey that deploy finish makes: the account
+	// answers to its own key, which is on the target's node. Any other is a
+	// decision for whoever holds the account.
+	finishable bool
 }
 
 // RekeyAuthorizer is an account's authorizer on chain, the account itself
@@ -298,6 +301,9 @@ type NodeSummary struct {
 	// assets, then policies, more when they exceed the open-change limit.
 	Rounds int
 }
+
+// ConnectCommand is what is typed in apshell to connect to the node, a signer.
+func (n NodeSummary) ConnectCommand() string { return connectCommand(n.Endpoint, n.endpointRole) }
 
 // NetworkSummary is a network the deployment names: its chain, which every
 // node that maps the name agrees on.
@@ -356,11 +362,8 @@ const (
 	// its policy, as the file has it, refuses to pay an address outside the
 	// file from an account rekeyed to it, so the recovery may free nothing.
 	WarningRecoveryKeyShut WarningCode = "recovery_key_shut"
-	// WarningRekeyFromListed: a rekeyed account answers to an address on the
-	// target's own rekey-to list, so it may have been recovered there.
-	WarningRekeyFromListed WarningCode = "rekey_from_listed_address"
 	// WarningRekeyFromOther: a rekeyed account answers to neither its own key
-	// nor the target, nor an address the target lists.
+	// nor the target, nor an address the file lets it be rekeyed to.
 	WarningRekeyFromOther WarningCode = "rekey_from_other_address"
 	// WarningStillPayable: an account under WarningRekeyFromOther is one
 	// that other declared keys' programs, or the file's policies, still let
@@ -394,6 +397,12 @@ type Plan struct {
 	Ops        []Op
 	Unresolved []Unresolved
 	Warnings   []Warning
+}
+
+// inPlace reports that every operation but the rekeys is matched: an account
+// rekeyed before then would answer to a policy that is not in force.
+func (p Plan) inPlace() bool {
+	return !slices.ContainsFunc(p.Ops, func(op Op) bool { return op.Kind != OpRekey && op.Status != StatusMatched })
 }
 
 // writes reports whether an apply that makes this plan would write anything.

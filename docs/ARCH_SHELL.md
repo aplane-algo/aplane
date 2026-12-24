@@ -2348,11 +2348,12 @@ deploy show FILE.net     what the file means, account by account; it reads no no
 deploy plan FILE.net     what apply would do; it writes nothing
 deploy apply FILE.net    show the file and the plan, ask, and carry it out
 deploy status FILE.net   where the deployment stands, and what is left to people
+deploy finish FILE.net   make the rekeys, asking before each
 ```
 
 ```
 internal/apshellcli      the command, its prompts and its output (deploy*.go)
-internal/apshellapp      App.Deployer, App.SaveNewAliases
+internal/apshellapp      App.Deployer, App.SaveNewAliases, App.FinishDeployment
 internal/deployapp       plan, apply, status, network files, handoff (typed results)
 internal/netlang         the network language: parse, compile, describe (text and names in, files out)
 internal/deployment      what a network file compiles to: parse, validate, references, order (bytes in, values out)
@@ -2362,7 +2363,8 @@ internal/deployment      what a network file compiles to: parse, validate, refer
 
 - **A node is an endpoint** of the client data directory, by its alias. It is
   dialed with that endpoint's own SSH settings (`config.ResolveClientEndpointSSH`),
-  over a connection of deploy's own, whatever `connect` holds. API requests
+  over a connection of deploy's own, whatever `connect` holds. Only the rekeys
+  of `finish` go over apshell's. API requests
   name the authority `node.aplane.invalid:80`, which
   `sshtunnel.NewHTTPTransport` carries over an SSH channel, so nothing listens
   locally.
@@ -2464,7 +2466,7 @@ a status and a code (`deployapp.OpCode`, a closed set):
 | `reference` | `ref:vault/ops-cosigner` | A cosigner reference on a signer |
 | `asset` | `asset:vault/mainnet/1234567` | An asset in a node's ASA set |
 | `policies` | `pol:vault` | The keys' own policy documents on a node, in one change |
-| `rekey` | `rekey:mainnet/@vault.ops` | An account's authorizer, by a person's hand |
+| `rekey` | `rekey:mainnet/@vault.ops` | An account's authorizer, by `finish` or a person's hand |
 | `network` | `net:mainnet` | Listed only when nodes map one network name to different chains |
 | `change` | `change:vault/<change ID>` | Nothing: an open change of this client's that no other operation names |
 
@@ -2539,7 +2541,12 @@ a status and a code (`deployapp.OpCode`, a closed set):
   node_slow`, and the plan is partial. An authorizer is what that node's algod
   says at a round (`authorizer`: the address, the round, and the node and label
   that hold it), not proof of it, and the output says so.
-  - `matched` when it is the rekey's target, and only then.
+  - `matched` when it is the rekey's target.
+  - `matched recovered` when it is an address the file lets the account be
+    rekeyed to: one on the target's rekey-to list, one the target's cosigner's
+    policy allows the account to go to (`rekey_policy.allowed`), or one that a
+    declared key reached so lets it go on to. The account has left as the file
+    allows, and the detail gives the `rekey` that would bring it back.
   - `waiting authorizer_unread`, to be tried again, when the node answers
     `unavailable`, as it does when its algod fails or it has none for the
     network, when its answer does not arrive, or when it lists the account as
@@ -2548,11 +2555,9 @@ a status and a code (`deployapp.OpCode`, a closed set):
     the network's, a refusal, text that is no response, or one that leaves an
     account out or gives an authorizer that is no address.
   - Otherwise `waiting rekey_pending`, for the account's holder. An account
-    authorized by neither its own key nor the target is still pending, with the
-    warning `rekey_from_listed_address` when the authorizer is on the target's
-    own rekey-to list, which is how a recovery looks, and
-    `rekey_from_other_address` when it is not. Its detail, and its `fund` and
-    `rekey` steps, say to leave an account that left on purpose as it is.
+    authorized by any other key has the warning `rekey_from_other_address`. Its
+    detail, and its `fund` and `rekey` steps, say to leave an account that left
+    on purpose as it is.
     Beside it, `still_payable` names the declared keys whose generation
     parameters, other than a rekey-to list or a cosigner, and the policy files
     whose route destinations, directly or through an address set they name
@@ -2728,7 +2733,8 @@ left, and is run again once the operators decided.
 - **Next steps** (`NextCode`) name who acts: `resolve_conflict`,
   `review_changes` (with the node and its change IDs), `node_operator`,
   `allow_deploy` (the operator turns "may deploy" on), `fix_deployment`,
-  `apply`, `apply_again`, `status`, `decide_rekey`, `rekey`. `status` is a
+  `apply`, `apply_again`, `status`, `rekey`, `decide_rekey`. `rekey` is `deploy
+  finish` to run, and `decide_rekey` a rekey `finish` leaves alone. `status` is a
   deployment status to run: the one after an apply, or another after a minute
   when a status could not read every authorizer. `apply` comes from a status,
   for what apply would write. Nothing is applied while there is a conflict.
@@ -2741,13 +2747,13 @@ chain says of it. It shows every operation, matched ones too.
 
 | State (`DeploymentState`) | When |
 |---|---|
-| `converged` | Every operation is `matched`, the rekeys included, and nothing is `unresolved`. Every node was read, and no change of this client's is open: either would be an operation that is not matched |
+| `converged` | Every operation is `matched`, the rekeys included, made or `recovered`, and nothing is `unresolved`. Every node was read, and no change of this client's is open: either would be an operation that is not matched |
 | `pending` | Apply, an operator or an account's holder has something left to do, or a check was not made in full |
 | `blocked` | An operator, or the file, must act first |
 | `conflict` | A node holds something the file contradicts |
 
 The worst operation decides. `converged` is a statement about one read: who
-authorizes an account is each node's own algod's word, and deploy reads no
+authorizes an account is each node's own algod's word, and a status reads no
 balance, and not whether an account can spend.
 
 - **The handoff** (`handoff`) is what each node holds of the deployment, for
@@ -2771,31 +2777,61 @@ balance, and not whether an account can spend.
   covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any
   key type, about 0.016 ALGO at most, a full group of 16, at the normal minimum
   fee. What is left stays in the account. The step is there for every account
-  to be rekeyed, since deploy reads no balance, and says to skip it for one
+  to be rekeyed, since a status reads no balance, and says to skip it for one
   that holds that much above its minimum balance.
-- **An account that was probably recovered**, one that answers to an address on
-  the target's own rekey-to list, gets neither a `fund` nor a `rekey` step but
-  `decide_rekey`: it says what the rekey would undo and that the holder must
-  decide, and gives no command. The operation stays `waiting rekey_pending`
-  with its warning. An account under any other authorizer keeps its steps, and
-  the `fund` and `rekey` ones repeat the warning.
-- **Rekeys are handed over, never made.** A `rekey` step names the node whose
-  signer holds the account's authorizer now, with the commands to type in
-  apshell, beginning with the `connect` to that node, and `rekey refresh` for
-  any other apshell that spends from the account, which would go on asking for
-  the old authorizer. The commands for an account that is rekeyed already begin
-  with that refresh too. An authorizer held by no node of the deployment, or
-  undeclared by several, gets no command but that one: its wallet, or the node
-  its holder picks, signs the transaction described. The text says what to
-  check in apshell first, since apshell sends a rekey without asking; what
-  answers for the account afterwards; and whether it can be rekeyed again,
-  calling the rekey one-way only when the target's program allows no rekey at
-  all. A node's label that is none is quoted and cut short, and a policy
-  source, digest or key type is cut to the width a real one takes, so padding
-  cannot look like a row. Commands hold only addresses, network names and the
-  words of the command. Each selector, authorizer and change ID a node sends is
-  checked to be one when it is read, so no text of a node's or a file's can add
-  to a command.
+- **Rekeys.** A `rekey` step whose account answers to its own key, on the node
+  that holds the target, is one that `finish` makes, and says so. Any other is
+  made by hand. It names the node whose signer holds the account's authorizer
+  now, with the commands to type in apshell, beginning with the `connect` to
+  that node. The commands for an account that is rekeyed already begin with a
+  `rekey refresh`. An authorizer held by no node of the deployment, or
+  undeclared by several, gets no command: its wallet, or the node its holder
+  picks, signs the transaction described. A step made by hand says what to check
+  in apshell first, since `rekey` sends without asking. Every step gives the
+  `rekey refresh` for any other apshell that spends from the account, which
+  would go on asking for the old authorizer, and says what answers for the
+  account afterwards and whether it can be rekeyed again, calling the rekey
+  one-way only when the target's program allows no rekey at all. A node's label
+  that is none is quoted and cut short, and a policy source, digest or key type
+  is cut to the width a real one takes, so padding cannot look like a row.
+  Commands hold only addresses, network names and the words of the command. Each
+  selector, authorizer and change ID a node sends is checked to be one when it
+  is read, so no text of a node's or a file's can add to a command.
+
+### Finishing a Deployment
+
+`deploy finish` (`App.FinishDeployment`) makes the rekeys that put an anchor's
+rules in force. It keeps no state: each run begins with a status, so it goes on
+from what the chain shows.
+
+- **Nothing before everything is in place.** While any operation but a rekey is
+  not `matched`, an open change included, it rekeys nothing (`ErrNotInPlace`)
+  and prints what is missing with a status's advice.
+- **What it makes.** Only the rekeys the status has it make: the account answers
+  to its own key, on the node that holds the target. One that is made or
+  `recovered` is done, and any other is listed with the reason and left.
+- **apshell's own connection.** The rekeys are signed as `rekey`'s are, so
+  apshell must be connected to the file's signer, on the file's network, with an
+  algod that serves the chain the signer maps that network to
+  (`ErrFinishElsewhere` says what to type). It refuses in simulate mode
+  (`ErrFinishSimulated`). With no rekey to make it needs none of this.
+- **Funds.** It reads each account's balance through apshell's algod. An account
+  that does not hold its minimum balance, the minimum fee and what the signer
+  adds for its key lacks ALGO, and gets the `send` line to type, with a payer for
+  the person to fill in. One whose balance can't be read is listed as that. The
+  other accounts go on.
+- **Asking.** After the list and a line on backing up, it asks about one rekey
+  at a time, with the account, the key it goes to, how the signer's policy meets
+  it, and what then binds the account. Only a yes is one. Anything else ends the
+  run.
+- **Checking again.** After the yes, the signer must still list both keys and
+  the account must still answer to its own (`ErrRekeyChanged`). The target is the
+  address of the key the signer compared with the file, passed in full, so no
+  alias or label takes its place.
+- **Stopping.** Each rekey goes through `App.Rekey`, with the signer's policy
+  and approval, and waits for its confirmation. The first that is refused, or
+  not seen confirmed, ends the run with an error that says whether it may still
+  take effect. The next run reads the chain before it asks.
 
 ### Deployment Boundary Tests
 

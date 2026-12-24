@@ -1,10 +1,13 @@
-PENDING    1 node    0 keys    0 references    0 assets    1 change open    0 of 1 rekey made
+PENDING    1 node    0 keys    0 references    0 assets    1 change open    0 of 2 rekeys made, 1 recovered
 
 NODE   ROLE    READ  STATE  ROUNDS  ENDPOINT
 vault  signer  ok    -      0       v ssh://v:22
 
 Waiting
   rekey:mainnet/@vault.a  rekey_pending  
+
+Matched
+  rekey:mainnet/@vault.b  recovered  left\x1b[2J\u202e\r
 
 Handoff, for each node's operator to compare in apadmin
 

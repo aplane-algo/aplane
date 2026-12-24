@@ -143,7 +143,8 @@ func TestRenderDeployStatus(t *testing.T) {
 		State: deployapp.StatePending, OpenChanges: 1,
 		Plan: deployapp.Plan{
 			Nodes: []deployapp.NodeSummary{{Name: "vault", Endpoint: "v", URL: "ssh://v:22", Role: "signer", Read: deployapp.NodeOK}},
-			Ops:   []deployapp.Op{{ID: "rekey:mainnet/@vault.a", Node: "vault", Kind: deployapp.OpRekey, Status: deployapp.StatusWaiting, Code: deployapp.CodeRekeyPending}},
+			Ops: []deployapp.Op{{ID: "rekey:mainnet/@vault.a", Node: "vault", Kind: deployapp.OpRekey, Status: deployapp.StatusWaiting, Code: deployapp.CodeRekeyPending},
+				{ID: "rekey:mainnet/@vault.b", Node: "vault", Kind: deployapp.OpRekey, Status: deployapp.StatusMatched, Code: deployapp.CodeRecovered, Detail: "left" + hostile}},
 		},
 		Handoff: []deployapp.NodeHandoff{{Node: "vault", HostKeys: []string{"SHA256:k"}, Keys: []deployapp.KeyHandoff{
 			{Key: "vault.g", Selector: hostile, KeyType: hostile + padding, SpendEffects: []string{hostile}, Recipients: []string{hostile}, Rekey: "refused", Cosigner: hostile, PolicySource: hostile + padding, PolicySHA256: hostile + padding},

@@ -64,6 +64,7 @@ deploy edit mesh.net      # write it at a prompt, with Tab for what may come nex
 deploy show mesh.net      # what it means, account by account
 deploy apply mesh.net     # show the plan, ask, and carry it out
 deploy status mesh.net    # where it stands, and what is left for you to do
+deploy finish mesh.net    # rekey the accounts to their rules, asking before each
 ```
 
 Each node's operator lets your key deploy there and approves every change.
