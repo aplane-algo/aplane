@@ -2,7 +2,7 @@
 
 `apdeploy` builds signer and cosigner nodes from a deployment file: one YAML
 file that says which keys, cosigner references, assets and policies each node
-should hold. For accounts on one signer, it can write that file from
+should hold. For accounts on one signer, cosigned or not, it can write that file from
 [a short description](#2-describe-a-network). This guide is for a person who works with `apdeploy` at a
 terminal, without an assistant. It sets up the tools, then builds two networks
 on LocalNet. [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md) is the
@@ -152,8 +152,8 @@ never asks: it signs what its policy allows and refuses the rest.
 
 ## 2. Describe a network
 
-For accounts on one signer that pay each other or a fixed list, write what
-each may do and let `apdeploy` make the deployment and its policies. The
+For accounts on one signer, with or without a cosigner, write what each may do
+and let `apdeploy` make the deployment and its policies. The
 description is a text file whose name ends in `.net`:
 
 ```text
@@ -178,8 +178,8 @@ apdeploy status mesh.net
 ```
 
 `show` says what the file means, account by account, and what holds each rule:
-the account's program, on chain and for good, or the signer's policy, which its
-operator can change. It reads no node. `plan`, `apply` and `status` work on the
+the account's program, on chain and for good, or the signer's or a cosigner's
+policy, which its operator can change. It reads no node. `plan`, `apply` and `status` work on the
 file as they do on a deployment file, which the rest of this guide uses.
 
 ### Write it at a prompt
@@ -190,7 +190,7 @@ apdeploy edit mesh.net
 
 opens a prompt that takes the same statements one at a time, for a new file or
 one you have. Tab shows what may come next: the words of the language, your
-accounts, and `apshell`'s signers, aliases, sets and assets.
+accounts, and `apshell`'s signers, cosigners, aliases, sets and assets.
 
 ```text
 mesh> a, b, c may <Tab>
@@ -228,7 +228,12 @@ list has commas between its names.
 | `NAMES may send ASSETS to WHO` | What they may send, to `each other`, `anyone`, or names. Several lines add up |
 | `NAMES may be rekeyed only to WHO` | The only addresses they can move to, at most 16 |
 | `NAMES may never be rekeyed` | No way to change their key |
-| `NAMES fee at most N algo` | The most each pays in fees on a transaction. One by a Falcon key costs 0.002 ALGO or more |
+| `NAMES fee at most N algo` | The most each pays in fees on a transaction. One by a Falcon key costs 0.002 ALGO or more, and one a cosigner signs too up to 0.004 |
+| `cosigner NODE` | A cosigner, by its endpoint's name in `apshell`. A file may have several |
+| `NAMES needs COSIGNER for payments` | No payment or opt-in without the cosigner's signature too |
+| `COSIGNER refuses over N ASSET from NAMES` | The most the cosigner signs for in one payment. Several payments can add up to more |
+| `NAMES may be rekeyed anywhere with COSIGNER` | Any address, but only with the cosigner's signature, and it signs none until a line allows it |
+| `COSIGNER allows NAMES to be rekeyed to NAMES` | Where the cosigner lets them move to |
 
 | Kind | Is |
 |---|---|
@@ -240,6 +245,57 @@ Every anchor and bounded account needs a line on what it may send, one on
 rekeying and one on fees: `apdeploy` names what is missing and guesses nothing.
 What the lines do not allow is refused, close-outs and clawbacks included. An
 account may opt in to the ASAs it sends or that the file has another send it.
+
+### Cosigners
+
+A treasury that pays one account, each payment signed by the cosigner too and
+none of them over 0.5 ALGO, is walkthrough 1 below:
+
+```text
+aplane network v1
+network  mainnet
+signer   finance-signer
+cosigner finance-cosigner
+
+account hot      : ed25519, unrestricted
+account treasury : falcon, bounded
+
+treasury may send algo to hot
+treasury needs finance-cosigner for payments
+finance-cosigner refuses over 0.5 algo from treasury
+treasury may never be rekeyed
+treasury fee at most 0.02 algo
+```
+
+Accounts that pay each other freely and leave only with the cosigner are
+walkthrough 2. In place of `may be rekeyed only to`, their file has:
+
+```text
+a, b, c may be rekeyed anywhere with finance-cosigner
+```
+
+To open one exit, add a line and apply again; only the cosigner's policy
+changes. To close it, take the line out and apply:
+
+```text
+finance-cosigner allows a to be rekeyed to cold
+```
+
+- **A listed address needs no cosigner.** An account that `needs` a cosigner
+  for payments and `may be rekeyed only to d` moves to `d` with its own key
+  alone, and then follows `d`'s rules.
+- **The program holds the signature, the policy the rest.** That a cosigner
+  must sign is on chain for good. How much it signs for and where it lets an
+  account go is its policy, which its operator can change.
+- **Each account has a cosigner key of its own**, named after the signer and the
+  account, so a change for one touches no other. The signer's operator approves
+  one reference for each.
+- **Back up the cosigner.** An account that needs it for payments and has no
+  listed address can move nothing without it: `show` names those accounts.
+
+An account's program holds one cosigner. The nodes need your agent key as any
+node does ([Enrollment](#enrollment)), and the client that spends enrolls at
+both: see [The client](#the-client).
 
 ### Names
 
@@ -267,7 +323,7 @@ apdeploy export mesh.net mesh/
 
 writes the `deployment.yaml` and policy files the description stands for, and
 replaces no file. Go on from them for what the language does not say, such as
-cosigners, amount limits or more than one node.
+amounts the signer reviews or refuses, or accounts on several signers.
 
 ## 3. Walkthrough 1: a cosigned treasury
 

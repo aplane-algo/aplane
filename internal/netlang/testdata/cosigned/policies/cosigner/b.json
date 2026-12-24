@@ -6,7 +6,7 @@
   "reject_asset_close": true,
   "reject_clawback": true,
   "reject_rekey": true,
-  "max_fee_microalgos": "20000",
+  "max_fee_microalgos": "4000",
   "transaction_types": {
     "*": "reject",
     "pay": "allow"

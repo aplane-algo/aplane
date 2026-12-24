@@ -58,8 +58,16 @@ keys:
       rekey_authority: spending_key
       cosigner: "@finance-cosigner.vault-b"
       cosigner_scope: rekey_only
-      max_fee: "20000"
+      max_fee: "4000"
     policy: policies/b-guard.json
+  "vault.till":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay"
+      recipients: ["@vault.hot"]
+      rekey_authority: refused
+      max_fee: "3000"
+    policy: policies/till.json
 references:
   - {node: "vault", name: "vault-treasury", witness: "@finance-cosigner.vault-treasury"}
   - {node: "vault", name: "vault-pool", witness: "@cosigner.vault-pool"}

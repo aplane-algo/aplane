@@ -42,7 +42,13 @@ b: ed25519 anchor, guarded by falcon
   sends algo to a, and nothing else [policy]
   may be rekeyed to any address, if finance-cosigner signs the rekey too [program]
   finance-cosigner signs no rekey [cosigner]
-  pays at most 0.02 ALGO in fees on a transaction [program]
+  pays at most 0.004 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+till: falcon, bounded
+  may pay only hot [program]
+  sends algo to hot, and nothing else [policy]
+  may never be rekeyed [program]
+  pays at most 0.003 ALGO in fees on a transaction [program]
   makes no close-out, clawback or other type of transaction [program]
 The rules of a and b are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.
 The fee limit of pool may be too low: a transaction that a cosigner signs too can cost 0.004 ALGO.

@@ -113,7 +113,11 @@ cosigner Control.2
 account hot : ed25519, unrestricted
 account treasury, pool, reserve : falcon, bounded
 account a, b : ed25519 anchor, guarded by falcon
+account till : falcon, bounded
 
+till may send algo to hot
+till may never be rekeyed
+till fee at most 0.003 algo
 treasury may send algo to hot
 treasury needs finance-cosigner for payments
 finance-cosigner refuses over 0.5 algo from treasury
@@ -132,7 +136,8 @@ reserve may send algo to anyone
 reserve needs Control.2 for payments
 reserve may be rekeyed anywhere with Control.2
 Control.2 allows reserve to be rekeyed to hot
-treasury, a, b, reserve fee at most 0.02 algo
+treasury, a, reserve fee at most 0.02 algo
+b fee at most 0.004 algo
 pool fee at most 0.003 algo
 `
 
@@ -437,6 +442,7 @@ func TestCosignerRefusals(t *testing.T) {
 		"more than a policy's":  {base + rest + "c1 refuses over 18446744073709551616 gold from x\n", "line 14: 18446744073709551616 is more gold than there is"},
 		"an unknown asset":      {base + rest + "c1 refuses over 1 silver from x\n", "line 14: no asset silver"},
 		"an exit it can't open": {base + rest + "c1 allows x to be rekeyed to p\n", "line 14: c1 signs no rekey of x"},
+		"another's exit":        {base + rest + "c1 allows y to be rekeyed to p\n", "line 14: c1 signs no rekey of y"},
 		"an exit to nobody":     {base + rest + "c2 allows y to be rekeyed to who\n", "line 14: who is no account"},
 		"an exit to itself":     {base + rest + "c2 allows y to be rekeyed to y\n", "line 14: y would be rekeyed to itself"},
 		"an exit to an anchor":  {base + rest + "account h : ed25519 anchor, guarded by falcon\nh may send algo to p\nh may never be rekeyed\nh fee at most 1 algo\nc2 allows y to be rekeyed to h\n", "line 18: h is an anchor"},

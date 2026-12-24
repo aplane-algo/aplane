@@ -2519,7 +2519,8 @@ invalid deployment or network file and a path its workspace refuses included.
 ### Network File
 
 A file whose name ends in `.net` is in the network language: one-line
-statements that describe accounts on one signer and what each may do.
+statements that describe accounts on one signer, what each may do, and what
+cosigners sign for them.
 `internal/netlang` compiles it to an `aplane.deployment.v1` file and the policy
 files that names, in memory; `plan`, `apply` and `status` then parse and bind
 those as they do files, so every check of a deployment applies. The statements
@@ -2536,9 +2537,19 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
 - **Nothing is guessed.** An account the file's rules limit needs a statement on
   sending, on rekeying and on fees. A problem is a `netlang.Problem` with its
   line; all are reported at once, and exit 2.
-- **Two layers.** The account's program holds who it may pay, its rekey-to list
-  and its fee limit. The policy repeats these and adds which asset may go to
-  whom, which a program cannot say. `Describe` names the layer of each rule.
+- **Layers.** The account's program holds who it may pay, its rekey-to list,
+  its fee limit and what its cosigner must sign. The signer's policy repeats
+  these and adds which asset may go to whom, which a program cannot say; the
+  cosigner's adds the most it signs for and the rekeys it allows. `Describe`
+  names the layer of each rule.
+- **Cosigners.** `needs X for payments` compiles to a cosigner of the default
+  scope, and `may be rekeyed anywhere with X` to `rekey_authority:
+  spending_key` with one, scoped `rekey_only` when payments need none. No
+  statement says that a cosigner signs everything: a rekey to a listed address
+  never asks it. Each account has a witness key and a reference of its own,
+  `SIGNER-ACCOUNT`, so a cosigner's document governs one account and those that
+  may be rekeyed to it. A limit is the document's, on every route. An ASA's
+  decimals come from apshell's built-ins or cache.
 - **Anchors.** `ed25519 anchor, guarded by falcon` makes a native key and a
   bounded key `NAME-guard`, and a rekey from one to the other. An anchor's
   address does not depend on its rules, so anchors can name each other; bounded
