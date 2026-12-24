@@ -2544,6 +2544,14 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
   address does not depend on its rules, so anchors can name each other; bounded
   accounts that do are refused as a cycle. No account may be rekeyed to an
   anchor, whose plain key nothing limits.
+- **The prompt.** `apdeploy edit` (`cmd/apdeploy/edit.go`, readline) adds lines
+  through `apdeployapp.NetworkEdit`, which keeps no copy: each call reads the
+  file, and a change is written before it returns. `netlang.Check` compiles an
+  unfinished file, and marks a problem that is something missing
+  (`Problem.Lacks`) apart from one that is wrong; `Add` refuses a line that
+  makes a new one of the second sort. `netlang.Complete` gives what may come
+  next from the statements and a `Vocabulary`, apshell's names and nodes. It
+  needs a terminal.
 - **Aliases for the new accounts.** An apply's result suggests one for each
   account whose key exists, after the file and the account: `mesh-a`. `apply`
   at a terminal asks before `SaveAliases` writes them, under the client data

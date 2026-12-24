@@ -47,7 +47,9 @@ before it was renamed `enroll`.
   and what each may send, to whom, whom it may be rekeyed to and what fee it may
   pay. It writes the deployment and the policies itself, the same way each
   time, with no model. `apdeploy show` says what the file means and whether an
-  account's program or the signer's policy holds each rule, and `apdeploy
+  account's program or the signer's policy holds each rule. `apdeploy edit`
+  writes the file with you at a prompt, where Tab shows what may come next and
+  each line is checked and explained as you give it. `apdeploy
   export` writes the files, to go on from by hand. Recipients and assets may be
   apshell's aliases, sets and asset names, and `apply` offers to save the new
   accounts as aliases. See

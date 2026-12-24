@@ -67,10 +67,14 @@ type Account struct {
 	OptIn []Asset
 	// RekeyTo is who it may be rekeyed to, or empty for never.
 	RekeyTo []Party
-	MaxFee  uint64
+	// MaxFee is 0 until the file gives one.
+	MaxFee uint64
 	// Recovers are the accounts that may be rekeyed to it, by one rekey or
 	// several, in the file's order. Its policy then governs them.
 	Recovers []string
+
+	// rekeyRule reports that the file says who it may be rekeyed to, or never.
+	rekeyRule bool
 }
 
 // Guard is the label of the key that signs for the account once it is rekeyed,
@@ -104,19 +108,26 @@ type ResolvedName struct {
 // Compile reads a network file, looking up in names what it does not declare,
 // and returns every problem as an *Error.
 func Compile(data []byte, names Names) (*Network, error) {
+	network, ps := Check(data, names)
+	if err := ps.err(); err != nil {
+		return nil, err
+	}
+	return network, nil
+}
+
+// Check is Compile for a file still being written: it returns what the file
+// says so far beside its problems, or no network if a line is no statement.
+func Check(data []byte, names Names) (*Network, Problems) {
 	f, ps := parse(data)
 	if len(ps) > 0 {
-		return nil, ps.err()
+		return nil, ps
 	}
 	c := &compiler{
 		file: f, names: names, resolved: map[string][]string{}, accounts: map[string]*Account{},
 		network: &Network{Name: f.network.name, Signer: f.signer.name},
 	}
 	c.compile()
-	if err := c.problems.err(); err != nil {
-		return nil, err
-	}
-	return c.network, nil
+	return c.network, c.problems
 }
 
 type compiler struct {
@@ -126,11 +137,21 @@ type compiler struct {
 	accounts map[string]*Account
 	// resolved are the aliases and sets looked up so far.
 	resolved map[string][]string
-	problems problems
+	problems Problems
 }
 
 func (c *compiler) fail(line int, format string, args ...any) {
 	c.problems.add(line, format, args...)
+}
+
+// lacks reports what the file has yet to say, of account if it is of one.
+func (c *compiler) lacks(line int, account, what, format string, args ...any) {
+	c.problems = append(c.problems, Problem{Line: line, Detail: fmt.Sprintf(format, args...), Lacks: what, Account: account})
+}
+
+// wrong reports whether something the file does say is refused.
+func (c *compiler) wrong() bool {
+	return slices.ContainsFunc(c.problems, func(p Problem) bool { return p.Lacks == "" })
 }
 
 func (c *compiler) compile() {
@@ -150,14 +171,12 @@ func (c *compiler) compile() {
 			}
 		}
 	}
-	if len(c.problems) == 0 {
+	c.addRecovers()
+	c.addOptIns()
+	if !c.wrong() {
 		for i, a := range c.network.Accounts {
-			c.complete(c.file.accounts[i].line, a, rekeyLines[a.Name] != 0, feeLines[a.Name] != 0)
+			c.complete(c.file.accounts[i].line, a)
 		}
-	}
-	if len(c.problems) == 0 {
-		c.addRecovers()
-		c.addOptIns()
 		c.refuseCycle()
 	}
 	for name, addresses := range c.resolved {
@@ -169,12 +188,12 @@ func (c *compiler) compile() {
 // declare checks the network and the signer, and makes every account.
 func (c *compiler) declare() {
 	if network := c.file.network; network.line == 0 {
-		c.fail(0, "the network is missing: add a line such as: network mainnet")
+		c.lacks(0, "", "the network", "the network is missing: add a line such as: network mainnet")
 	} else if err := c.names.CheckNetwork(network.name); err != nil {
 		c.fail(network.line, "%v", err)
 	}
 	if c.file.signer.line == 0 {
-		c.fail(0, "the signer is missing: add a line such as: signer NODE")
+		c.lacks(0, "", "the signer", "the signer is missing: add a line such as: signer NODE")
 	}
 	// The deployment names the node as the client does where a key's name may
 	// hold that name, which the operator then reads in both.
@@ -182,7 +201,7 @@ func (c *compiler) declare() {
 		c.network.node = "signer"
 	}
 	if len(c.file.accounts) == 0 {
-		c.fail(0, "the file declares no account")
+		c.lacks(0, "", "an account", "the file declares no account")
 	}
 	for _, declared := range c.file.accounts {
 		a := &Account{Name: declared.name, Kind: declared.kind}
@@ -264,6 +283,10 @@ func (c *compiler) assets(statement sendStatement) []Asset {
 	for _, ref := range statement.assets {
 		asset := Asset{Name: "algo"}
 		if !strings.EqualFold(ref, asset.Name) {
+			if c.network.Name == "" {
+				c.fail(statement.line, "asset %s can't be looked up without the network: add that line first", ref)
+				continue
+			}
 			id, err := c.names.Asset(ref, c.network.Name)
 			switch {
 			case err != nil:
@@ -299,7 +322,7 @@ func (c *compiler) rekey(statement rekeyStatement, lines map[string]int) {
 		if !c.once(statement.line, lines, a, "a rule on rekeying") {
 			continue
 		}
-		a.RekeyTo = to
+		a.RekeyTo, a.rekeyRule = to, true
 		for _, party := range to {
 			if c.accounts[party.Account] == a {
 				c.fail(statement.line, "%s would be rekeyed to itself", a.Name)
@@ -373,18 +396,18 @@ func (c *compiler) address(line int, name, text string) string {
 }
 
 // complete refuses an account that lacks a rule, since nothing is guessed.
-func (c *compiler) complete(line int, a *Account, rekey, fee bool) {
+func (c *compiler) complete(line int, a *Account) {
 	if !a.Kind.ruled() {
 		return
 	}
 	if len(a.Sends) == 0 {
-		c.fail(line, "nothing says what %s may send: add a line such as: %s may send algo to WHO", a.Name, a.Name)
+		c.lacks(line, a.Name, "what it may send", "nothing says what %s may send: add a line such as: %s may send algo to WHO", a.Name, a.Name)
 	}
-	if !rekey {
-		c.fail(line, "nothing says whether %s may be rekeyed: add \"%s may be rekeyed only to WHO\" or \"%s may never be rekeyed\"", a.Name, a.Name, a.Name)
+	if !a.rekeyRule {
+		c.lacks(line, a.Name, "whether it may be rekeyed", "nothing says whether %s may be rekeyed: add \"%s may be rekeyed only to WHO\" or \"%s may never be rekeyed\"", a.Name, a.Name, a.Name)
 	}
-	if !fee {
-		c.fail(line, "%s has no fee limit: add a line such as: %s fee at most 0.01 algo", a.Name, a.Name)
+	if a.MaxFee == 0 {
+		c.lacks(line, a.Name, "a fee limit", "%s has no fee limit: add a line such as: %s fee at most 0.01 algo", a.Name, a.Name)
 	}
 }
 

@@ -45,6 +45,7 @@ var synopses = map[string]string{
 	"keys":       "apdeploy [-d DIR] keys NODE [--json]",
 	"keytypes":   "apdeploy [-d DIR] keytypes NODE [--json]",
 	"references": "apdeploy [-d DIR] references NODE [--json]",
+	"edit":       "apdeploy [-d DIR] edit NETWORK",
 	"show":       "apdeploy [-d DIR] show NETWORK [--json]",
 	"export":     "apdeploy [-d DIR] export NETWORK DEPLOYMENT-DIR",
 	"plan":       "apdeploy [-d DIR] plan FILE [--json]",
@@ -174,6 +175,8 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runChangeWithdraw(ctx, dir, operands[1], operands[2], stdout, stderr) }, exitOK, true
 	case (name == "keys" || name == "keytypes" || name == "references") && len(operands) == 1:
 		return readCommand(ctx, name, operands[0], *asJSON, stdout, stderr), exitOK, true
+	case name == "edit" && len(operands) == 1:
+		return func(dir string) int { return runEdit(ctx, dir, operands[0], stdin, stdout, stderr) }, exitOK, true
 	case name == "show" && len(operands) == 1:
 		return func(dir string) int { return runShow(dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
 	case name == "export" && len(operands) == 2:
@@ -185,7 +188,9 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	case name == "plan" && len(operands) == 1:
 		return func(dir string) int { return runPlan(ctx, dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
 	case name == "apply" && len(operands) == 1:
-		return func(dir string) int { return runApply(ctx, dir, operands[0], *asJSON, stdin, stdout, stderr) }, exitOK, true
+		return func(dir string) int {
+			return runApply(ctx, dir, operands[0], *asJSON, askAt(stdin, stdout), stdout, stderr)
+		}, exitOK, true
 	}
 	writeln(stderr, "usage: "+synopsis)
 	return nil, exitUsage, false
@@ -250,6 +255,7 @@ func usage(w io.Writer) {
   apdeploy [-d DIR] keys NODE [--json]
   apdeploy [-d DIR] keytypes NODE [--json]
   apdeploy [-d DIR] references NODE [--json]
+  apdeploy [-d DIR] edit NETWORK
   apdeploy [-d DIR] show NETWORK [--json]
   apdeploy [-d DIR] export NETWORK DEPLOYMENT-DIR
   apdeploy [-d DIR] plan FILE [--json]
@@ -302,6 +308,10 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
   references
            list the cosigner references of the signer NODE: the witness
            keys an account on it can embed, each under a name.
+  edit     describe a network a line at a time, at a prompt where Tab shows
+           what may come next. Each line is checked, written to NETWORK and
+           explained, with what is still missing. The prompt's own plan and
+           apply are those below; nothing else there reaches a node.
   show     say what the network file NETWORK means, account by account, and
            what holds each rule: the account's program, for good, or the
            signer's policy, which can change. It reads no node. NETWORK is
@@ -455,11 +465,12 @@ func hostKeyPrompt(stdin io.Reader, stderr io.Writer) sshtunnel.HostKeyApprovalH
 // saysYes reads a line, and reports whether it is y or yes.
 func saysYes(answers *bufio.Reader) bool {
 	answer, _ := answers.ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes":
-		return true
-	}
-	return false
+	return isYes(answer)
+}
+
+func isYes(answer string) bool {
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
 }
 
 // runEnroll asks a node to enroll the agent. The label is printed
@@ -569,12 +580,9 @@ func fail(stderr io.Writer, err error) int {
 	var network *netlang.Error
 	if errors.As(err, &network) {
 		writeln(stderr, "apdeploy: invalid network file:")
-		for _, problem := range network.Problems {
-			at := ""
-			if problem.Line > 0 {
-				at = fmt.Sprintf("line %d: ", problem.Line)
-			}
-			writeLines(stderr, "  "+at, problem.Detail)
+		writeNetworkProblems(stderr, network.Problems)
+		if network.Unread() {
+			writeln(stderr, "A statement is one of:\n"+netlang.StatementForms)
 		}
 		return exitUsage
 	}

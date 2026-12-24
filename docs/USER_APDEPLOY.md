@@ -182,6 +182,37 @@ the account's program, on chain and for good, or the signer's policy, which its
 operator can change. It reads no node. `plan`, `apply` and `status` work on the
 file as they do on a deployment file, which the rest of this guide uses.
 
+### Write it at a prompt
+
+```bash
+apdeploy edit mesh.net
+```
+
+opens a prompt that takes the same statements one at a time, for a new file or
+one you have. Tab shows what may come next: the words of the language, your
+accounts, and `apshell`'s signers, aliases, sets and assets.
+
+```text
+mesh> a, b, c may <Tab>
+may send                may be rekeyed only to  may never be rekeyed
+
+mesh> a, b, c may be rekeyed only to d
+
+a, b, c: ed25519 anchor, guarded by falcon
+  may be rekeyed only to d  on chain, permanent
+
+d: falcon, unrestricted
+  a, b and c may be rekeyed to it, and then follow its rules, not their own
+
+Still needed for a, b, c: a fee limit
+```
+
+A line that is right is written to the file at once, and one that is wrong is
+not. `list` numbers the lines and `remove N` takes one out, to give it again
+another way. `show`, `plan` and `apply` are the commands above for this file;
+`apply` shows the plan and asks first, and nothing else at the prompt reaches a
+node. Declare an account before you name it.
+
 ### Statements
 
 One statement a line, in any order after the first. `#` starts a comment, and a

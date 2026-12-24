@@ -73,7 +73,7 @@ func (a *Agent) Export(path, dir string) ([]string, error) {
 // openNetwork reads and compiles the network file at path.
 func (a *Agent) openNetwork(path string) (*netlang.Network, error) {
 	if !isNetworkFile(path) {
-		return nil, invalidArgument("%s: a network file's name ends in %s", filepath.Base(path), netlang.Extension)
+		return nil, notNetworkFile(path)
 	}
 	ws, err := openWorkspace(filepath.Dir(path), a.dir)
 	if err != nil {
