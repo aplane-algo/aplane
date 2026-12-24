@@ -5,6 +5,7 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	"golang.org/x/sys/unix"
+
+	"github.com/aplane-algo/aplane/internal/plugin/integrity"
 )
 
 // terminalProcess is a program on a pseudo-terminal of its own, which a
@@ -183,6 +186,70 @@ func (p *terminalProcess) typed(text string) {
 	}
 }
 
+// buildBinary builds the module's package pkg to path.
+func buildBinary(t *testing.T, pkg, path string) {
+	t.Helper()
+	build := exec.Command("go", "build", "-o", path, pkg)
+	build.Dir = filepath.Join("..", "..")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", pkg, err, output)
+	}
+}
+
+// newClientData makes an empty client data directory.
+func newClientData(t *testing.T) string {
+	t.Helper()
+	// The plugin sandbox mounts its own /tmp over the host's, which hides a
+	// plugin directory there, so the directory is where a person's is: under
+	// their home.
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp(cache, "aplane-chat-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	return root
+}
+
+// installScriptedModel installs the fake model provider in the client data
+// directory root, enabled, with steps as its model's turns.
+func installScriptedModel(t *testing.T, root string, steps []map[string]any) {
+	t.Helper()
+	dir := filepath.Join(root, "plugins.available", "fakemodel")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buildBinary(t, "./test/integration/cmd/fakemodel", filepath.Join(dir, "fakemodel"))
+	data, err := json.Marshal(map[string]any{"steps": steps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name": "fakemodel", "version": "1.0.0", "description": "a scripted model", "executable": "./fakemodel",
+ "model_provider": true, "commands": [{"name": "fakemodel", "description": "none", "usage": "fakemodel"}], "timeout": 60, "manifest_format": "2.0"}`
+	for name, content := range map[string][]byte{"script.json": data, "manifest.json": []byte(manifest)} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checksums, err := integrity.GenerateChecksums(dir, []string{"manifest.json", "fakemodel", "script.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "checksums.sha256"), []byte(checksums), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "plugins.yaml"), []byte("enabled_plugins:\n  - fakemodel\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // lookalikeAddress is an address that is not addr's but shares its ends,
 // which a send to asks about.
 func lookalikeAddress(t *testing.T, addr string) string {
@@ -205,7 +272,7 @@ func TestApshellChatConfirmsASendInTheWindow(t *testing.T) {
 	to := lookalikeAddress(t, env.fundingAddr)
 	send := map[string]any{"name": "execute", "arguments": map[string]any{"command": fmt.Sprintf("send 0.2 algo from %s to %s", env.fundingAddr, to)}}
 	root := newClientData(t)
-	installScriptedModel(t, root, nil, []map[string]any{
+	installScriptedModel(t, root, []map[string]any{
 		{"calls": []any{send}},
 		{"say": "Sent the 0.2 ALGO."},
 		{"calls": []any{send}},

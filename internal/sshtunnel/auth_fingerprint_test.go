@@ -306,85 +306,8 @@ func fakeAgentSocket(t *testing.T) func() bool {
 	}
 }
 
-// Under RequireIdentityFile the identity file is the only credential: a
-// missing file is an error and is not created, and the SSH agent that
-// SSH_AUTH_SOCK names is never consulted, whether the file is missing or
-// none is configured.
-func TestRequiredIdentityFileIsTheOnlyCredential(t *testing.T) {
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "missing", "id_ed25519")
-	for name, identity := range map[string]string{"missing file": missing, "no file configured": ""} {
-		t.Run(name, func(t *testing.T) {
-			agentDialed := fakeAgentSocket(t)
-			client := NewClient("example.com", 22, identity, filepath.Join(dir, "known_hosts"))
-			client.RequireIdentityFile()
-			created := false
-			client.SetIdentityCreatedCallback(func(IdentityCreated) { created = true })
-
-			method, conn, err := client.authMethod(nil)
-			if conn != nil {
-				_ = conn.Close()
-			}
-			if !errors.Is(err, ErrNoIdentityKey) || method != nil || conn != nil {
-				t.Fatalf("authMethod() = %v, %v, %v; want ErrNoIdentityKey", method, conn, err)
-			}
-			if agentDialed() {
-				t.Fatal("the SSH agent was consulted")
-			}
-			if _, err := os.Stat(filepath.Dir(missing)); !os.IsNotExist(err) || created {
-				t.Fatalf("identity created (announced %v, stat %v), want nothing made", created, err)
-			}
-		})
-	}
-}
-
-// Under RequireIdentityFile an identity file that is there but can't be used,
-// unreadable, unparsable or encrypted, is an error, and the SSH agent is
-// never consulted in its place.
-func TestRequiredIdentityFileThatCannotBeUsedIsAnError(t *testing.T) {
-	dir := t.TempDir()
-	// Reading a directory fails, for root too.
-	unreadable := filepath.Join(dir, "unreadable")
-	if err := os.Mkdir(unreadable, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	unparsable := filepath.Join(dir, "unparsable")
-	if err := os.WriteFile(unparsable, []byte("not a key\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	encrypted, _ := writeIdentity(t, "passphrase")
-	for name, tc := range map[string]struct {
-		identity string
-		want     error
-	}{
-		"unreadable": {unreadable, nil},
-		"unparsable": {unparsable, nil},
-		"encrypted":  {encrypted, ErrIdentityKeyEncrypted},
-	} {
-		t.Run(name, func(t *testing.T) {
-			agentDialed := fakeAgentSocket(t)
-			client := NewClient("example.com", 22, tc.identity, filepath.Join(dir, "known_hosts"))
-			client.RequireIdentityFile()
-
-			method, conn, err := client.authMethod(nil)
-			if conn != nil {
-				_ = conn.Close()
-			}
-			if err == nil || method != nil || conn != nil || errors.Is(err, ErrNoIdentityKey) {
-				t.Fatalf("authMethod() = %v, %v, %v; want the file's own error", method, conn, err)
-			}
-			if tc.want != nil && !errors.Is(err, tc.want) {
-				t.Fatalf("authMethod() error = %v, want %v", err, tc.want)
-			}
-			if agentDialed() {
-				t.Fatal("the SSH agent was consulted")
-			}
-		})
-	}
-}
-
-// Without RequireIdentityFile nothing changes: a missing identity file is
-// created, and a client with none offers the SSH agent's keys.
+// A missing identity file is created, and a client with none offers the SSH
+// agent's keys.
 func TestIdentityDefaultsCreateTheFileOrUseTheAgent(t *testing.T) {
 	t.Run("missing file", func(t *testing.T) {
 		agentDialed := fakeAgentSocket(t)
@@ -420,50 +343,6 @@ func TestIdentityDefaultsCreateTheFileOrUseTheAgent(t *testing.T) {
 			t.Fatal("the SSH agent was not consulted")
 		}
 	})
-}
-
-// With RequireIdentityFile and the file missing, neither enrolling nor
-// connecting reaches the node; with the file there, enrollment offers its
-// key as without the option.
-func TestRequiredIdentityFileEnrollsOnlyTheFilesKey(t *testing.T) {
-	srv, dir := testServer(t)
-	asked := make(chan string, 2)
-	setEnrollmentHooks(srv, EnrollmentHooks{Request: func(key ssh.PublicKey, _ auth.Role, _, _ string) (bool, error) {
-		asked <- ssh.FingerprintSHA256(key)
-		return true, nil
-	}})
-	host, port, known := startServer(t, srv, dir)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	missing := filepath.Join(dir, "missing_id")
-	client := NewClient(host, port, missing, known)
-	client.RequireIdentityFile()
-	if result, err := client.RequestEnrollment(ctx, auth.RoleClient, ""); !errors.Is(err, ErrNoIdentityKey) {
-		t.Fatalf("RequestEnrollment() = %+v, %v; want ErrNoIdentityKey", result, err)
-	}
-	if err := client.ConnectWithKey(ctx); !errors.Is(err, ErrNoIdentityKey) {
-		t.Fatalf("ConnectWithKey() error = %v, want ErrNoIdentityKey", err)
-	}
-	if _, err := os.Stat(missing); !os.IsNotExist(err) {
-		t.Fatalf("stat %s: %v; want no identity created", missing, err)
-	}
-	select {
-	case fingerprint := <-asked:
-		t.Fatalf("the node was asked to enroll %s, want no request", fingerprint)
-	default:
-	}
-
-	_, public, identity := generateClientIdentityFile(t, dir)
-	client = NewClient(host, port, identity, known)
-	client.RequireIdentityFile()
-	result, err := client.RequestEnrollment(ctx, auth.RoleClient, "builder")
-	if err != nil || !result.Pending || result.Fingerprint != ssh.FingerprintSHA256(public) {
-		t.Fatalf("RequestEnrollment() = %+v, %v; want a pending request for the file's key", result, err)
-	}
-	if got := <-asked; got != ssh.FingerprintSHA256(public) {
-		t.Fatalf("the node was asked to enroll %s, want %s", got, ssh.FingerprintSHA256(public))
-	}
 }
 
 // An encrypted identity file is refused as ErrIdentityKeyEncrypted, naming the

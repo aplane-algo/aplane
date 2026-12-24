@@ -65,7 +65,6 @@ func startClientNode(t *testing.T) *clientNode {
 func (n *clientNode) request(label string) {
 	n.t.Helper()
 	client := sshtunnel.NewClient(n.sshCfg.Host, n.sshCfg.Port, n.keyPath, n.sshCfg.KnownHostsPath)
-	client.RequireIdentityFile()
 	result, err := client.RequestEnrollment(context.Background(), auth.RoleClient, label)
 	if err != nil || !result.Pending || result.Fingerprint != n.fingerprint {
 		n.t.Fatalf("enrollment request = %+v, %v; want pending for %s", result, err, n.fingerprint)
@@ -95,7 +94,6 @@ const signerAPIAuthority = "signer.aplane.invalid:80"
 func (n *clientNode) connect() *tunnelAPI {
 	n.t.Helper()
 	tunnel := sshtunnel.NewClient(n.sshCfg.Host, n.sshCfg.Port, n.keyPath, n.sshCfg.KnownHostsPath)
-	tunnel.RequireIdentityFile()
 	if err := tunnel.ConnectWithKey(context.Background()); err != nil {
 		n.t.Fatalf("tunnel: %v", err)
 	}

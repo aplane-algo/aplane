@@ -139,12 +139,11 @@ func binaryRules(signerapp []string) []binaryRule {
 	client := append(slices.Clone(signerapp), signerStorePackages...)
 	unlockConfig := signerappPackage("unlockconfig")
 	return []binaryRule{
-		{binary: "apshell", forbidden: client},
-		// apdeploy reaches nodes over SSH as an enrolled client: it
-		// never links the signer's store or runtime. It checks a
-		// deployment's policy documents as appolicy does, offline, so it
-		// links the same policy packages.
-		{binary: "apdeploy", forbidden: signerStorePackages, allowed: []string{
+		// apshell reaches nodes over SSH as an enrolled client: it never links
+		// the signer's store or runtime. Its deploy commands check policy
+		// documents as appolicy does, offline, so it links the same policy
+		// packages.
+		{binary: "apshell", forbidden: signerStorePackages, allowed: []string{
 			signerappPackage("externalcheck"), signerappPackage("policyauthor"),
 			signerappPackage("policyeval"), signerappPackage("policytext"),
 		}},

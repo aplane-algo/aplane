@@ -1,0 +1,68 @@
+Fund        Send 2.5 ALGO to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis not recognised)
+Careful     It answers to neither its own key nor the key it is to be rekeyed to: whoever holds that authorizer can spend what you send. If it left on purpose, do not fund it: leave it as it is.
+It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
+Skip this if the account already holds 2.5 ALGO above its minimum balance: balances are not read here.
+Fund this account, never the key it is rekeyed to.
+
+Fund        Send 2.5 ALGO to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
+It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
+Skip this if the account already holds 2.5 ALGO above its minimum balance: balances are not read here.
+Fund this account, never the key it is rekeyed to.
+
+Decide      AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
+It answers to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE, on vault.i's rekey-to list, as of round 8: it was probably recovered to that address.
+The file rekeys it to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.i), which would undo the recovery: that key would authorize the account again, and it may be lost, or in other hands.
+The account's holder must decide, so no commands are given here. To leave the account as it is, do nothing: status goes on showing this.
+
+Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis not recognised) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.g)
+Careful     It answers to neither its own key nor vault.g: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: leave it as it is.
+First       Connect to hold, and check that the keys command lists AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4:
+    connect holder
+apshell does not ask before it sends a rekey. It warns "Rekeying to Address You Cannot Sign For": vault.g is on vault, which spenders connect to afterwards.
+Then, there:
+    network mainnet
+    rekey refresh A
+    rekey A to G
+Signed by   its authorizer AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, under a label not recognised on hold, as of round 7.
+Approval    hold's policy: \x1b[2J\u202e\r.
+One way     After this, only vault.g authorizes the account.
+    program  spends pay, 1 left out as not recognised, no fee limit; recipients AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, 2 left out as not recognised; rekeys never
+    policy   not recognised, sha256 not recognised
+Afterwards  In any other apshell that spends from the account:
+    network mainnet
+    rekey refresh A
+
+Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.j)
+Signed by   its own key, which no node of the deployment is known to hold, as of round 8.
+Its wallet signs a 0-ALGO payment from AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE to itself, with rekey-to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4.
+Approval    its signer's policy was not tried.
+Effect      After this, only vault.j authorizes the account.
+    program  one whose terms the node does not list: find out whether it allows a rekey before you make this one
+    policy   own, sha256 abababababababababababababababababababababababababababababababab
+Afterwards  In any other apshell that spends from the account:
+    network mainnet
+    rekey refresh A
+
+Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.k)
+Signed by   its authorizer AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, as of round 9, which hold and vault each hold and the file declares on none of them.
+Its holder decides which of them signs, and that node's policy then applies. It signs a 0-ALGO payment from AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE to itself, with rekey-to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4.
+Approval    its signer's policy was not tried.
+Effect      After this, only vault.k authorizes the account.
+    program  none: the key can rekey the account again, to any address its policy allows
+    policy   own, sha256 abababababababababababababababababababababababababababababababab
+Afterwards  In any other apshell that spends from the account:
+    network mainnet
+    rekey refresh A
+
+Inspect     Each node's operator compares the keys, programs and policies in apadmin with the handoff above.
+
+Back up     Each node's operator creates a backup and exports it: the keys exist only on their nodes.
+
+Check       Run deploy status again.
+
+Test        Fund each account with a small amount, and spend from it, before anything larger.
+A key that other accounts are rekeyed to is their authorizer, not an account to fund.
+
+No deploy command rekeys an account. An authorizer above is what the node's own algod says, as of the round given.
+Balances are not read here, nor whether the accounts can spend.
+While "may deploy" is on for this client's key, it can read every policy on a node and propose changes to it. Each node's operator can turn it off now.

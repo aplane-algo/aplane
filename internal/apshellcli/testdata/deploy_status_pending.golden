@@ -1,0 +1,41 @@
+PENDING    2 nodes    3 keys    1 reference    0 assets    0 changes open    0 of 0 rekeys made
+
+Names from apshell
+  cold                  AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE
+
+NODE     ROLE      READ  STATE     ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  1       control ssh://control:PORT
+vault    signer    ok    unlocked  2       vault ssh://vault:PORT
+
+NETWORK  GENESIS                                       AGREED BY
+mainnet  wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  control, vault
+
+Create now
+  gen:control.vault--treasury  -  creates a new aplane.witness-falcon1024.v1 key
+  gen:vault.till               -  creates a new native.ed25519 key
+
+Waiting
+  gen:vault.treasury         dependency  after ref:vault/vault--treasury
+  ref:vault/vault--treasury  dependency  after gen:control.vault--treasury
+  pol:control                dependency  after gen:control.vault--treasury, gen:vault.treasury
+  pol:vault                  dependency  after gen:vault.till, gen:vault.treasury
+
+Unresolved
+  pol:control  placeholders  checked with placeholders for control.vault--treasury, vault.treasury; checked again with the real selectors before filing
+  pol:vault    placeholders  checked with placeholders for vault.treasury; checked again with the real selectors before filing
+
+Next
+  Run deploy apply, for gen:control.vault--treasury, gen:vault.till.
+
+Handoff, for each node's operator to compare in apadmin
+
+control  control ssh://control:PORT
+  host key  SHA256:FINGERPRINT
+  role      cosigner
+  default   sha256 567c9a6b6d48b5e556524c61740a97b936ad053c35667a9b47fe404672b54475
+  A witness route limits transfer senders, but it can't identify who authorized a rekeyed sender. Review rekey rules and the allowed non-transfer types separately.
+
+vault  vault ssh://vault:PORT
+  host key  SHA256:FINGERPRINT
+  role      signer
+  default   sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de

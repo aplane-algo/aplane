@@ -1,0 +1,43 @@
+PENDING    1 node    0 keys    0 references    0 assets    1 change open    0 of 1 rekey made
+
+NODE   ROLE    READ  STATE  ROUNDS  ENDPOINT
+vault  signer  ok    -      0       v ssh://v:22
+
+Waiting
+  rekey:mainnet/@vault.a  rekey_pending  
+
+Handoff, for each node's operator to compare in apadmin
+
+vault  v ssh://v:22
+  host key  SHA256:k
+  role      signer
+  default   sha256 -
+  vault.g  \x1b[2J\u202e\r
+    type      \x1b[2J\u202e\r                                              ...
+    program   spends 1 left out as not recognised, no fee limit; recipients 1 left out as not recognised; rekeys never
+    cosigner  not recognised, on no node of the deployment
+    policy    not recognised, sha256 not recognised
+  vault.h  H
+    type      t
+    program   spends pay, fee at most 1000 microAlgos; the node lists no recipients; rekeys to the 1 on its rekey-to list (AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4), or to any address by its spending key, with the cosigner if it has one
+    policy    own, sha256 abababababababababababababababababababababababababababababababab
+  vault.i  I
+    type      t
+    program   rekeys by its spending key, with the cosigner if it has one, to any address
+    cosigner  AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, on c1 and c2
+    policy    own, sha256 abababababababababababababababababababababababababababababababab
+  vault.j  J
+    type      t
+    policy    own, sha256 abababababababababababababababababababababababababababababababab
+  vault.k  K
+    type      t
+    policy    own, sha256 abababababababababababababababababababababababababababababababab
+
+Human steps, in this order
+ 1  First
+        a command
+    more
+ 2  Second
+
+A note.
+Another.

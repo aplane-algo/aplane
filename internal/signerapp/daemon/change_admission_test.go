@@ -6,8 +6,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,20 +19,29 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
+	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// operatorSummary is change id as the operator's listing shows it.
-func operatorSummary(t *testing.T, server *Signer, id string) adminproto.ChangeSummary {
-	t.Helper()
-	list := server.adminServices().adminApp().ListChanges(adminproto.ListChangesRequest{Limit: 100})
-	for _, change := range list.Changes {
-		if change.ID == id {
-			return change
+// failRecording has the node fail to record what became of a change: its
+// change queue is not durable or, once the store has committed when committed
+// is set, not written, until fsutil.TestHook is cleared.
+func failRecording(t *testing.T, committed bool) {
+	stored, queue := false, false
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		if op == fsutil.OpRename {
+			queue = filepath.Base(path) == storepaths.ChangeQueueName
+			if committed && stored && queue {
+				return errors.New("injected rename failure")
+			}
+			stored = stored || filepath.Base(path) == "store-root.enc"
 		}
+		if op == fsutil.OpDirSync && queue && !committed {
+			return errors.New("injected directory sync failure")
+		}
+		return nil
 	}
-	t.Fatalf("the operator's listing has no change %s: %+v", id, list)
-	return adminproto.ChangeSummary{}
+	t.Cleanup(func() { fsutil.TestHook = nil })
 }
 
 // Both holds of an asset filing resolve the changes left applying before

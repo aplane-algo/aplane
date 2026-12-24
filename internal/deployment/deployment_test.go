@@ -11,15 +11,13 @@ import (
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
-
-	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 // example is the proposal's deployment: a signer, a cosigner whose witness
 // the signer's treasury embeds, and the reference that brings it there.
 const example = `schema: aplane.deployment.v1
 nodes:
-  vault: {endpoint: finance-signer, role: signer, default: policies/signer-default.json}
+  vault: {endpoint: finance-signer, role: signer}
   control: {endpoint: finance-cosigner, role: cosigner}
 keys:
   control.ops: {key_type: aplane.witness-falcon1024.v1, policy: policies/witness.json}
@@ -76,7 +74,7 @@ func requireCode(t *testing.T, problems []Problem, code Code, path string) {
 
 func TestParseTheExample(t *testing.T) {
 	d := parse(t, example)
-	if len(d.Nodes) != 2 || d.Nodes[0].Name != "control" || d.Nodes[1].Default != "policies/signer-default.json" {
+	if len(d.Nodes) != 2 || d.Nodes[0].Name != "control" || d.Nodes[1].Name != "vault" {
 		t.Fatalf("nodes = %+v", d.Nodes)
 	}
 	treasury, ok := d.Key(KeyID{Node: "vault", Label: "treasury"})
@@ -91,7 +89,7 @@ func TestParseTheExample(t *testing.T) {
 	if !ops.Witness() || hot.Witness() {
 		t.Fatal("witness kinds are wrong")
 	}
-	if want := []string{"policies/signer-default.json", "policies/treasury.json", "policies/witness.json"}; !slices.Equal(d.PolicyFiles(), want) {
+	if want := []string{"policies/treasury.json", "policies/witness.json"}; !slices.Equal(d.PolicyFiles(), want) {
 		t.Fatalf("PolicyFiles = %q", d.PolicyFiles())
 	}
 	if len(d.References) != 1 || d.References[0].Witness != (KeyID{Node: "control", Label: "ops"}) {
@@ -116,7 +114,6 @@ func TestParseRefusesLooseYAML(t *testing.T) {
 		"not a mapping":     "- a\n- b\n",
 		"nested parameter":  strings.Replace(example, "spend_effects: pay", "spend_effects: {a: b}", 1),
 		"nested list":       strings.Replace(example, "spend_effects: pay", "spend_effects: [[pay]]", 1),
-		"number pin":        strings.Replace(example, "policy: inherit", "policy: inherit, expected_selector: 5", 1),
 		"asset ID quoted":   strings.Replace(example, "1234567", `"1234567"`, 1),
 		"asset ID hex":      strings.Replace(example, "1234567", "0x10", 1),
 		"asset ID octal":    strings.Replace(example, "1234567", "010", 1),
@@ -138,7 +135,11 @@ func TestParseRefusesLooseYAML(t *testing.T) {
 func TestParseBoundsTheRekeysOfANode(t *testing.T) {
 	file := func(a, b int) string {
 		text := "schema: aplane.deployment.v1\nnodes: {v: {endpoint: v, role: signer}, w: {endpoint: w, role: signer}}\n" +
-			"keys: {v.k: {key_type: t, policy: inherit}, w.k: {key_type: t, policy: inherit}}\nrekeys:\n"
+			"keys:\n  v.k: {key_type: t, policy: inherit}\n  w.k: {key_type: t, policy: inherit}\n"
+		for i := range a + b {
+			text += fmt.Sprintf("  v.a%d: {key_type: t, policy: inherit}\n", i)
+		}
+		text += "rekeys:\n"
 		for i := range a + b {
 			to, network := "v.k", "mainnet"
 			if i >= a {
@@ -148,7 +149,7 @@ func TestParseBoundsTheRekeysOfANode(t *testing.T) {
 			if i%2 == 1 {
 				network = "testnet"
 			}
-			text += fmt.Sprintf("  - {network: %s, account: %s, to: \"@%s\"}\n", network, types.Address{byte(i + 1)}, to)
+			text += fmt.Sprintf("  - {network: %s, account: \"@v.a%d\", to: \"@%s\"}\n", network, i, to)
 		}
 		return text
 	}
@@ -200,17 +201,12 @@ keys:
 		{"reference in a literal list", base + "  vault.c: {key_type: x, policy: inherit, parameters: {recipients: \"" + addressA + ", @vault.b\"}}\n", CodeReference, "keys.vault.c.parameters.recipients"},
 		{"reference with a space", base + "  vault.c: {key_type: x, policy: inherit, parameters: {recipients: [\" @vault.a\"]}}\n", CodeReference, "keys.vault.c.parameters.recipients[0]"},
 		{"reference without a label", base + "  vault.c: {key_type: x, policy: inherit, parameters: {cosigner: \"@control\"}}\n", CodeReference, "keys.vault.c.parameters.cosigner"},
-		{"witness pin not canonical", base + "  control.v: {key_type: aplane.witness-ed25519.v1, policy: inherit, expected_selector: \" " + witness.DeriveID(witness.Ed25519V1, make([]byte, 32)) + "\"}\n", CodeExpectedSelector, "keys.control.v.expected_selector"},
 		{"two references to a witness", base + "references: [{node: vault, name: w, witness: \"@control.w\"}, {node: vault, name: v, witness: \"@control.w\"}]\n", CodeDuplicate, "references[1].witness"},
-		{"parameters and boundary", base + "  vault.c: {key_type: x, parameters: {a: b}, boundary: b.yaml, policy: inherit}\n", CodeParametersAndBoundary, "keys.vault.c"},
 		{"policy", base + "  vault.c: {key_type: x}\n", CodePolicy, "keys.vault.c.policy"},
-		{"pin not an address", base + "  vault.c: {key_type: x, policy: inherit, expected_selector: abc}\n", CodeExpectedSelector, "keys.vault.c.expected_selector"},
-		{"witness pinned to an address", base + "  control.v: {key_type: aplane.witness-ed25519.v1, policy: inherit, expected_selector: " + addressA + "}\n", CodeExpectedSelector, "keys.control.v.expected_selector"},
 		{"inline undeclared", base + "  vault.c: {key_type: x, policy: inherit, parameters: {recipients: [\"@vault.z\"]}}\n", CodeUndeclaredKey, "keys.vault.c.parameters.recipients[0]"},
 		{"inline witness as account", base + "  vault.c: {key_type: x, policy: inherit, parameters: {recipients: \"@control.w\"}}\n", CodeWitnessNotAccount, "keys.vault.c.parameters.recipients"},
 		{"inline account as cosigner", base + "  vault.c: {key_type: x, policy: inherit, parameters: {cosigner: \"@vault.a\"}}\n", CodeAccountNotWitness, "keys.vault.c.parameters.cosigner"},
-		{"cosigner by name", base + "  vault.c: {key_type: x, policy: inherit, parameters: {cosigner: ops}}\n", CodeCosigner, "keys.vault.c.parameters.cosigner"},
-		{"cosigner by public key", base + "  vault.c: {key_type: x, policy: inherit, parameters: {cosigner_public_key: \"00ff\"}}\n", CodeCosigner, "keys.vault.c.parameters.cosigner_public_key"},
+		{"cosigner by name", base + "  vault.c: {key_type: x, policy: inherit, parameters: {cosigner: ops}}\n", CodeAccountNotWitness, "keys.vault.c.parameters.cosigner"},
 		{"reference node", base + "references: [{node: other, name: w, witness: \"@control.w\"}]\n", CodeUndeclaredNode, "references[0].node"},
 		{"reference name", base + "references: [{node: vault, name: Ops, witness: \"@control.w\"}]\n", CodeReferenceName, "references[0].name"},
 		{"reference name length", base + "references: [{node: vault, name: " + strings.Repeat("a", 65) + ", witness: \"@control.w\"}]\n", CodeReferenceName, "references[0].name"},
@@ -250,14 +246,8 @@ func TestParseReferencesOneWitnessOnTwoNodes(t *testing.T) {
 	}
 }
 
-// A cosigner may be a literal Witness Key ID: one no declared key holds.
-func TestParseTakesALiteralCosigner(t *testing.T) {
-	id := witness.DeriveID(witness.Ed25519V1, make([]byte, 32))
-	parse(t, strings.Replace(example, `"@control.ops"`, id, 1))
-}
-
-// One account may be rekeyed on two networks, a target on one may be
-// rekeyed on another, and a literal account is kept.
+// One account may be rekeyed on two networks, and a target on one may be
+// rekeyed on another.
 func TestParseRekeys(t *testing.T) {
 	d := parse(t, `schema: aplane.deployment.v1
 nodes: {vault: {endpoint: e, role: signer}}
@@ -267,14 +257,10 @@ keys:
 rekeys:
   - {network: mainnet, account: "@vault.a", to: "@vault.g"}
   - {network: testnet, account: "@vault.a", to: "@vault.g"}
-  - {network: mainnet, account: `+addressA+`, to: "@vault.g"}
   - {network: betanet, account: "@vault.g", to: "@vault.a"}
 `)
-	if len(d.Rekeys) != 4 || d.Rekeys[0].AccountKey == nil || *d.Rekeys[0].AccountKey != (KeyID{"vault", "a"}) {
+	if len(d.Rekeys) != 3 || d.Rekeys[1] != (Rekey{Network: "testnet", Account: KeyID{"vault", "a"}, To: KeyID{"vault", "g"}}) {
 		t.Fatalf("rekeys = %+v", d.Rekeys)
-	}
-	if literal := d.Rekeys[2]; literal.AccountKey != nil || literal.Account != addressA || literal.To != (KeyID{"vault", "g"}) {
-		t.Fatalf("literal rekey = %+v", literal)
 	}
 }
 

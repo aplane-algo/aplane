@@ -9,7 +9,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,32 +41,6 @@ func productionFiles(t *testing.T, dirs ...string) map[string]*ast.File {
 	return files
 }
 
-// TestApdeployRunsModelProvidersOnly keeps apdeploy a host of model
-// providers and nothing more: its chat asks a provider for its status and
-// for model turns, and it never runs a plugin's commands, asks one to sign,
-// starts a plugin by itself or offers plugin commands to the model. No
-// identifier of those names appears anywhere in it: not a call, a method
-// value, a function value, nor an interface's method.
-func TestApdeployRunsModelProvidersOnly(t *testing.T) {
-	// The plugin manager's ways to run a plugin other than as a model
-	// provider, and apshell's list of the plugins whose commands its model
-	// may run.
-	forbidden := []string{"ExecuteCommand", "SignTransactions", "StartPlugin", "FindByCommand", "FindByName", "AgentPlugins"}
-	files := productionFiles(t, "cmd/apdeploy", "internal/apdeployapp", "internal/chatui")
-	if len(files) == 0 {
-		t.Fatal("no apdeploy file was read")
-	}
-	for path, file := range files {
-		ast.Inspect(file, func(node ast.Node) bool {
-			// A selector's name is an identifier too.
-			if ident, ok := node.(*ast.Ident); ok && slices.Contains(forbidden, ident.Name) {
-				t.Errorf("%s names %s: apdeploy runs model providers only, for their status and model turns", path, ident.Name)
-			}
-			return true
-		})
-	}
-}
-
 // TestChatUIKnowsNoHost keeps the chat window neutral: the host gives it
 // what to show, so it imports no host's workflows and no plugin package but
 // the JSON-RPC types.
@@ -82,7 +55,7 @@ func TestChatUIKnowsNoHost(t *testing.T) {
 			switch {
 			case rel == "internal/plugin/jsonrpc":
 			case strings.HasPrefix(rel, "internal/plugin"), strings.HasPrefix(rel, "plugins/"),
-				strings.HasPrefix(rel, "internal/apdeployapp"), strings.HasPrefix(rel, "internal/apshellapp"),
+				strings.HasPrefix(rel, "internal/apshellapp"),
 				strings.HasPrefix(rel, "internal/apshellcli"), strings.HasPrefix(rel, "internal/engine"), strings.HasPrefix(rel, "cmd/"):
 				t.Errorf("%s imports %s: chatui knows no host and no plugin", path, name)
 			}

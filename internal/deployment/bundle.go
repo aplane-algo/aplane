@@ -43,26 +43,17 @@ type Bundle struct {
 	Order    []KeyID
 	Warnings []Warning
 
-	boundaries map[KeyID][]byte
 	// policies holds each policy file's draft, or nil for a file that is
 	// not strict JSON.
 	policies map[string]*policy.Draft
 	raw      map[string][]byte
-	needs    map[KeyID]Needs
 }
 
-// Bind checks a deployment with the files it names, by workspace path: every
-// file PolicyFiles and BoundaryFiles list, each policy file with its
-// comments removed. It returns every problem as an *Error.
+// Bind checks a deployment with the policy files it names, by path. It returns
+// every problem as an *Error.
 func Bind(d *Deployment, files map[string][]byte) (*Bundle, error) {
-	b := &Bundle{
-		Deployment: d, boundaries: map[KeyID][]byte{}, policies: map[string]*policy.Draft{},
-		raw: files, needs: map[KeyID]Needs{},
-	}
+	b := &Bundle{Deployment: d, policies: map[string]*policy.Draft{}, raw: files}
 	var ps problems
-	for _, key := range d.Keys {
-		b.bindKey(key, &ps)
-	}
 	for _, path := range b.PolicyFiles() {
 		b.bindPolicy(path, &ps)
 	}
@@ -72,32 +63,6 @@ func Bind(d *Deployment, files map[string][]byte) (*Bundle, error) {
 	}
 	b.warn()
 	return b, nil
-}
-
-func (b *Bundle) bindKey(key *Key, ps *problems) {
-	// A key has inline parameters or a boundary file, never both.
-	needs := key.inlineNeeds
-	if key.Boundary != "" {
-		data := b.raw[key.Boundary]
-		file, err := boundary.ParseFile(data)
-		if err != nil {
-			ps.add(key.Boundary, CodeBoundary, "%v", err)
-			return
-		}
-		b.boundaries[key.ID] = data
-		for _, entry := range file.Addresses() {
-			if id, ok := b.generationValue(key.Boundary, *entry, positionAccount, ps); ok {
-				needs.add(id, positionAccount)
-			}
-		}
-		if file.Cosigner != nil {
-			if id, ok := b.generationValue(key.Boundary+": cosigner", *file.Cosigner, positionWitness, ps); ok {
-				needs.add(id, positionWitness)
-			}
-		}
-	}
-	slices.SortFunc(needs.Accounts, compareKeyIDs)
-	b.needs[key.ID] = needs
 }
 
 func (b *Bundle) bindPolicy(path string, ps *problems) {
@@ -118,7 +83,7 @@ func (b *Bundle) bindPolicy(path string, ps *problems) {
 }
 
 // Needs returns what a declared key's generation waits for.
-func (b *Bundle) Needs(id KeyID) Needs { return b.needs[id] }
+func (b *Bundle) Needs(id KeyID) Needs { return b.keys[id].needs }
 
 // dependsOn is every key a key's generation waits for.
 func (n Needs) dependsOn() []KeyID {
@@ -151,7 +116,7 @@ func (b *Bundle) order(ps *problems) {
 		}
 		state[id] = visiting
 		stack = append(stack, id)
-		for _, dep := range b.needs[id].dependsOn() {
+		for _, dep := range b.keys[id].needs.dependsOn() {
 			if !visit(dep) {
 				return false
 			}
@@ -186,36 +151,27 @@ func (b *Bundle) cycle(path []KeyID, ps *problems) {
 		for _, rekey := range b.Rekeys {
 			if rekey.To == id {
 				guard = true
-				detail += fmt.Sprintf("; %s guards %s: name %s", id, rekey.Account, rekey.Account)
+				detail += fmt.Sprintf("; %s guards %s: name %s", id, rekey.Account.Ref(), rekey.Account.Ref())
 			}
 		}
 		guards = guards && guard
 		recipients = recipients && slices.Contains(b.recipients(path[i]), id.Ref())
 	}
 	if !guards && recipients {
-		detail += "; accounts can be limited to each other all the same: declare an ordinary account for each, whose address stays the same, name those accounts in these parameters, and rekey each to the key that limits it (the manual's section on anchor accounts)"
+		detail += "; accounts can be limited to each other all the same: declare an ordinary account for each, whose address stays the same, name those accounts in these parameters, and rekey each to the key that limits it"
 	}
 	ps.add("keys."+path[0].String(), CodeCycle, "generation parameters form a cycle: %s", detail)
 }
 
-// recipients are a key's recipients as the file writes them, inline or in its
-// boundary file.
+// recipients are a key's recipients as the file writes them.
 func (b *Bundle) recipients(id KeyID) []string {
-	key := b.keys[id]
-	if key.Boundary == "" {
-		return key.Parameters[boundary.ParameterRecipients].Items
-	}
-	file, err := boundary.ParseFile(b.boundaries[id])
-	if err != nil {
-		return nil
-	}
-	return file.Recipients
+	return b.keys[id].Parameters[boundary.ParameterRecipients].Items
 }
 
 // Payers are where the file lets a payment reach an account it names by any
 // of names, references or addresses: the declared keys whose generation
-// parameters name it, other than a rekey-to list or a cosigner, inline or in
-// a boundary file's recipients; and the policy files that name it in a
+// parameters name it, other than a rekey-to list or a cosigner; and the policy
+// files that name it in a
 // route's destinations, directly or in an address set they name.
 func (b *Bundle) Payers(names []string) (keys []KeyID, files []string) {
 	named := func(text string) bool { return slices.Contains(names, text) }
@@ -237,16 +193,10 @@ func (b *Bundle) Payers(names []string) (keys []KeyID, files []string) {
 }
 
 // payees are the addresses a key's generation parameters name, as the file
-// writes them, other than its rekey-to list and cosigner: a boundary file's
-// recipients, or any inline parameter's, such as an HTLC's recipient and
-// refund address.
+// writes them, other than its rekey-to list and cosigner.
 func (b *Bundle) payees(id KeyID) []string {
-	key := b.keys[id]
-	if key.Boundary != "" {
-		return b.recipients(id)
-	}
 	var out []string
-	for name, value := range key.Parameters {
+	for name, value := range b.keys[id].Parameters {
 		if name != boundary.ParameterRekeyTo && parameterPosition(name) == positionAccount {
 			out = append(out, value.Items...)
 		}
@@ -255,14 +205,13 @@ func (b *Bundle) payees(id KeyID) []string {
 }
 
 // warn adds names_authorizer for each address position that names a rekey
-// target: a parameter, a boundary file entry, or a policy document's
-// position other than its key.
+// target: a parameter, or a policy document's position other than its key.
 func (b *Bundle) warn() {
 	authorizes := map[KeyID][]string{}
 	for _, rekey := range b.Rekeys {
 		// One account may be rekeyed to it on several networks.
-		if !slices.Contains(authorizes[rekey.To], rekey.Account) {
-			authorizes[rekey.To] = append(authorizes[rekey.To], rekey.Account)
+		if !slices.Contains(authorizes[rekey.To], rekey.Account.Ref()) {
+			authorizes[rekey.To] = append(authorizes[rekey.To], rekey.Account.Ref())
 		}
 	}
 	check := func(path, text string) {
@@ -284,12 +233,6 @@ func (b *Bundle) warn() {
 				check(parameterPath(key, name, i, value.List), item)
 			}
 		}
-		if data, ok := b.boundaries[key.ID]; ok {
-			file, _ := boundary.ParseFile(data)
-			for _, entry := range file.Addresses() {
-				check(key.Boundary, *entry)
-			}
-		}
 	}
 	for _, path := range b.PolicyFiles() {
 		draft := b.policies[path]
@@ -308,16 +251,15 @@ func (b *Bundle) warn() {
 // Witness Key ID, once the key exists.
 type Resolver func(KeyID) (string, bool)
 
-// ErrUntypedReference refuses a reference in an inline parameter whose key
-// type does not take an address there: the node would read it as text.
+// ErrUntypedReference refuses a reference in a parameter whose key type does
+// not take an address there: the node would read it as text.
 var ErrUntypedReference = errors.New("reference in a parameter that takes no address")
 
 // Parameters returns a key's generation parameters with every reference
-// expanded: those in inline parameters (an address where addressParameter
-// says the key type takes one, a Witness Key ID in the cosigner), or those
-// in its boundary file's address lists and cosigner. Lists are joined with
-// commas, as a boundary file's are. When a key it names does not exist yet,
-// it returns those keys as pending, and no parameters.
+// expanded: an address where addressParameter says the key type takes one, a
+// Witness Key ID in the cosigner. Lists are joined with commas. When a key it
+// names does not exist yet, it returns those keys as pending, and no
+// parameters.
 func (b *Bundle) Parameters(id KeyID, addressParameter func(name string) bool, resolve Resolver) (map[string]string, []KeyID, error) {
 	key := b.keys[id]
 	var pending []KeyID
@@ -332,32 +274,17 @@ func (b *Bundle) Parameters(id KeyID, addressParameter func(name string) bool, r
 		}
 		return value
 	}
-	var params map[string]string
-	if data, ok := b.boundaries[id]; ok {
-		file, err := boundary.ParseFile(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, entry := range file.Addresses() {
-			*entry = expand(*entry)
-		}
-		if file.Cosigner != nil {
-			*file.Cosigner = expand(*file.Cosigner)
-		}
-		params = file.CreationParameters()
-	} else {
-		params = make(map[string]string, len(key.Parameters))
-		for _, name := range sortedNames(key.Parameters) {
-			value := key.Parameters[name]
-			items := make([]string, len(value.Items))
-			for i, item := range value.Items {
-				if _, isRef := ParseRef(item); isRef && parameterPosition(name) == positionAccount && !addressParameter(name) {
-					return nil, nil, fmt.Errorf("%w: %s.%s names %s", ErrUntypedReference, id, name, item)
-				}
-				items[i] = expand(item)
+	params := make(map[string]string, len(key.Parameters))
+	for _, name := range sortedNames(key.Parameters) {
+		value := key.Parameters[name]
+		items := make([]string, len(value.Items))
+		for i, item := range value.Items {
+			if _, isRef := ParseRef(item); isRef && parameterPosition(name) == positionAccount && !addressParameter(name) {
+				return nil, nil, fmt.Errorf("%w: %s.%s names %s", ErrUntypedReference, id, name, item)
 			}
-			params[name] = strings.Join(items, ",")
+			items[i] = expand(item)
 		}
+		params[name] = strings.Join(items, ",")
 	}
 	if len(pending) > 0 {
 		slices.SortFunc(pending, compareKeyIDs)

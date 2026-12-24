@@ -72,6 +72,7 @@ var builtInAutomationPolicies = map[string]command.AutomationPolicy{
 	"jslist":        command.BlockedAutomation("use the jslist MCP tool instead"),
 	"ask":           command.BlockedAutomation("ask needs a person at an interactive shell prompt"),
 	"chat":          command.BlockedAutomation("chat opens a window for a person at an interactive shell prompt"),
+	"deploy":        command.BlockedAutomation("deploy needs a person at an interactive shell prompt"),
 	"enroll":        command.BlockedAutomation("client enrollment requires an interactive apshell session"),
 	"clear":         command.BlockedAutomation("terminal clearing has no machine meaning"),
 	"quit":          command.BlockedAutomation("Use MCP disconnect instead"),
@@ -501,6 +502,27 @@ only from a line typed at the interactive prompt, on a terminal. ask is its one-
 		Description: "Manage client-local signer and cosigner endpoint profiles",
 		Category:    command.CategoryRemote,
 		Handler:     command.NewInternalHandler(r.cmdEndpoints),
+	})
+
+	mustRegister(registry, &command.Command{
+		Name:        "deploy",
+		Usage:       deployUsage,
+		Description: "Build what a network file describes on the configured signer and cosigners",
+		LongHelp: `A network file (.net) describes accounts, what each may do and which cosigner
+approves it, a statement a line.
+
+  deploy edit    describe a network at a prompt that explains each line
+  deploy show    say what a file means, account by account; it reads no node
+  deploy plan    compare a file with the nodes and say what apply would do
+  deploy apply   show the file and the plan, ask, and carry it out
+  deploy status  say where a deployment stands and what is left to people
+
+Each node must have this client's key enrolled, with "may deploy" turned on for it by
+the node's operator in apadmin. apply creates accounts, and files policies, assets and
+cosigner references for the operators to approve. It rekeys nothing: status gives the
+rekey commands. deploy runs only from a line typed at the prompt.`,
+		Category: command.CategoryRemote,
+		Handler:  command.NewInternalHandler(r.cmdDeploy),
 	})
 
 	mustRegister(registry, &command.Command{

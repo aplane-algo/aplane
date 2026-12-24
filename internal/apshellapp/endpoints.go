@@ -252,7 +252,7 @@ func (a *App) discoverEndpointCosigners(ctx context.Context) (*EndpointDiscoverC
 		if err != nil {
 			if !errors.Is(err, engine.ErrCosignerDiscoveryUnavailable) &&
 				!errors.Is(err, engine.ErrCosignerDiscoveryLocked) &&
-				// Not enrolled there: the endpoint may be apdeploy's alone.
+				// Not enrolled there, or not yet.
 				!errors.Is(err, engine.ErrCosignerDiscoveryAuth) {
 				return nil, fmt.Errorf("endpoint %q discovery failed: %w", alias, err)
 			}

@@ -19,8 +19,8 @@ const (
 	ClientEndpointRoleSigner   = "signer"
 	ClientEndpointRoleCosigner = "cosigner"
 	// ClientEndpointRoleOtherSigner is a further signer, such as one that
-	// holds a recovery key: apdeploy uses it as any node, and apshell
-	// connects to it only by its alias.
+	// holds a recovery key: a network file names it as any node, and connect
+	// reaches it only by its alias.
 	ClientEndpointRoleOtherSigner = "other-signer"
 
 	ClientEndpointSchemaVersion = 2

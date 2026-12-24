@@ -20,10 +20,10 @@ const modulePrefix = "github.com/aplane-algo/aplane"
 // entries here to make a build pass; either the new package belongs under
 // internal/signerapp, or the type it needs belongs in a neutral leaf package.
 var signerappExceptions = map[string][]string{
-	// apdeploy checks a deployment's policy documents before it files them,
+	// A deployment's policy documents are checked before they are filed,
 	// offline, as appolicy does: these are the packages of that check, and
-	// the only signerapp packages the binary rule lets apdeploy link.
-	modulePrefix + "/internal/apdeployapp": {
+	// the only signerapp packages the binary rule lets apshell link.
+	modulePrefix + "/internal/deployapp": {
 		modulePrefix + "/internal/signerapp/externalcheck",
 		modulePrefix + "/internal/signerapp/policyauthor",
 		modulePrefix + "/internal/signerapp/policyeval",

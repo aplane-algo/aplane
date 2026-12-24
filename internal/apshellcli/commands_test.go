@@ -92,6 +92,7 @@ func TestCommandRegistration(t *testing.T) {
 		// Remote commands
 		{"connect", command.CategoryRemote},
 		{"disconnect", command.CategoryRemote},
+		{"deploy", command.CategoryRemote},
 		{"enroll", command.CategoryRemote},
 	}
 

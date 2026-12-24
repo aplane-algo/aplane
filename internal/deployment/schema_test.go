@@ -9,18 +9,14 @@ import (
 	"testing"
 )
 
-// The fields of aplane.deployment.v1. The file is strict YAML, so a field
-// removed or renamed refuses files that have it: that takes a new schema.
+// The fields of aplane.deployment.v1.
 const schemaFields = `
 assets[].asset_id plain decimal integer
 assets[].network string
 assets[].node string
-keys.*.boundary string
-keys.*.expected_selector string
 keys.*.key_type string
 keys.*.parameters.* string or list of strings
 keys.*.policy string
-nodes.*.default string
 nodes.*.endpoint string
 nodes.*.role string
 references[].name string
