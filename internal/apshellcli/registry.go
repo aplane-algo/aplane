@@ -516,11 +516,12 @@ approves it, a statement a line.
   deploy plan    compare a file with the nodes and say what apply would do
   deploy apply   show the file and the plan, ask, and carry it out
   deploy status  say where a deployment stands and what is left to people
+  deploy finish  make the rekeys that put the rules in force, asking before each
 
 Each node must have this client's key enrolled, with "may deploy" turned on for it by
 the node's operator in apadmin. apply creates accounts, and files policies, assets and
-cosigner references for the operators to approve. It rekeys nothing: status gives the
-rekey commands. deploy runs only from a line typed at the prompt.`,
+cosigner references for the operators to approve. finish needs apshell connected to the
+file's signer and on its network. deploy runs only from a line typed at the prompt.`,
 		Category: command.CategoryRemote,
 		Handler:  command.NewInternalHandler(r.cmdDeploy),
 	})

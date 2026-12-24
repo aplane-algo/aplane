@@ -35,6 +35,8 @@ func TestDescribeSteps(t *testing.T) {
 			Authorizer: &RekeyAuthorizer{Address: account, Round: 8}},
 		{ID: "rekey:mainnet/@vault.c", Node: "vault", Kind: OpRekey, Status: StatusWaiting, Code: CodeRekeyPending, Review: "its signer's policy was not tried",
 			Authorizer: &RekeyAuthorizer{Address: other, Round: 9, Nodes: []string{"hold", "vault"}}},
+		{ID: "rekey:mainnet/@vault.d", Node: "vault", Kind: OpRekey, Status: StatusWaiting, Code: CodeRekeyPending, Review: "vault's policy leaves it to the operator default",
+			Authorizer: &RekeyAuthorizer{Address: account, Round: 9, Node: "vault", Label: "d"}},
 	} {
 		ops[op.ID] = &op
 	}
@@ -46,13 +48,13 @@ func TestDescribeSteps(t *testing.T) {
 		{Key: "vault.k", Selector: "K", KeyType: "t", PolicySource: "own", PolicySHA256: digest},
 	}}}
 	steps := []HumanStep{
-		{Code: StepFund, Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: say, Account: account, Amount: 2_500_000, Warning: WarningRekeyFromOther},
-		{Code: StepFund, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Amount: 2_500_000},
-		{Code: StepDecideRekey, Op: "rekey:mainnet/@vault.b", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.i", TargetAddress: other, Warning: WarningRekeyFromListed},
+		{Code: StepFund, Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: say, Account: account, Amount: 2_500_000, OtherAuthorizer: true},
+		{Code: StepFund, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Amount: 2_500_000, Finish: true},
+		{Code: StepRekey, Node: "vault", Op: "rekey:mainnet/@vault.d", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.i", TargetAddress: other, Finish: true, Refresh: []string{"network mainnet", "rekey refresh A"}},
 		{Code: StepRekey, Node: "hold", Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: hostile, Account: account, Target: "vault.g", TargetAddress: other,
-			Warning: WarningRekeyFromOther, Commands: []string{"connect holder", "network mainnet", "rekey refresh A", "rekey A to G"}, Refresh: []string{"network mainnet", "rekey refresh A"}},
+			OtherAuthorizer: true, Commands: []string{"connect holder", "network mainnet", "rekey refresh A", "rekey A to G"}, Refresh: []string{"network mainnet", "rekey refresh A"}},
 		{Code: StepRekey, Op: "rekey:mainnet/@vault.b", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.j", TargetAddress: other, Refresh: []string{"network mainnet", "rekey refresh A"}},
-		{Code: StepRekey, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.k", TargetAddress: other, Refresh: []string{"network mainnet", "rekey refresh A"}},
+		{Code: StepRekey, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.k", TargetAddress: other, OtherAuthorizer: true, Refresh: []string{"network mainnet", "rekey refresh A"}},
 		{Code: StepInspect}, {Code: StepBackUp}, {Code: StepCheck}, {Code: StepTestSpend},
 	}
 	describeSteps(steps, ops, handoffs)

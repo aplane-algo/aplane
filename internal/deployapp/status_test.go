@@ -50,8 +50,8 @@ func TestDeploymentStateAndSteps(t *testing.T) {
 	}
 	a, guard := findOp(status.Plan, "gen:vault.a").Selector, findOp(status.Plan, "gen:vault.a-guard").Selector
 	rekey := status.HumanSteps[3]
-	if rekey.Node != "vault" || rekey.Target != "vault.a-guard" || rekey.TargetAddress != guard ||
-		!slices.Equal(rekey.Commands, []string{"connect finance-signer", "network mainnet", "rekey " + a + " to " + guard}) ||
+	if rekey.Node != "vault" || rekey.Account != a || rekey.Name != "vault.a" || rekey.Target != "vault.a-guard" || rekey.TargetAddress != guard ||
+		!rekey.Finish || rekey.OtherAuthorizer || rekey.Commands != nil || len(rekey.Effect) != 4 || status.Next[0].Code != NextRekey ||
 		!slices.Equal(rekey.Refresh, []string{"network mainnet", "rekey refresh " + a}) {
 		t.Fatalf("rekey step = %+v", rekey)
 	}
@@ -61,7 +61,7 @@ func TestDeploymentStateAndSteps(t *testing.T) {
 
 	// Who signs a rekey decides where it is typed, if anywhere.
 	vault.Rekey("mainnet", a, addressOf(7))
-	if rekey := n.requireState(StatePending).HumanSteps[3]; rekey.Node != "" || rekey.Commands != nil || rekey.Refresh == nil {
+	if rekey := n.requireState(StatePending).HumanSteps[3]; rekey.Node != "" || rekey.Finish || rekey.Commands != nil || rekey.Refresh == nil {
 		t.Fatalf("rekey step of an external authorizer = %+v", rekey)
 	}
 
@@ -196,7 +196,7 @@ func TestDeploymentHandoffAcrossNodes(t *testing.T) {
 	if want := []HumanStepCode{StepInspect, StepBackUp, StepFund, StepRekey, StepCheck}; !slices.Equal(stepCodes(status), want) {
 		t.Fatalf("steps = %v, want %v", stepCodes(status), want)
 	}
-	if rekey := status.HumanSteps[3]; rekey.Node != "hold" || rekey.Target != "vault.a-guard" || rekey.Commands == nil {
+	if rekey := status.HumanSteps[3]; rekey.Node != "hold" || rekey.Target != "vault.a-guard" || rekey.Finish || rekey.Commands == nil {
 		t.Fatalf("rekey step = %+v", rekey)
 	}
 }

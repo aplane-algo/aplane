@@ -127,17 +127,6 @@ func (n *network) status(want deployapp.DeploymentState) deployapp.Status {
 	return status
 }
 
-// step is a status's step of code for the rekey of the signer's key label.
-func (n *network) step(status deployapp.Status, code deployapp.HumanStepCode, label string) deployapp.HumanStep {
-	n.w.t.Helper()
-	op := fmt.Sprintf("rekey:%s/@%s.%s", n.w.network, signerName, label)
-	i := slices.IndexFunc(status.HumanSteps, func(step deployapp.HumanStep) bool { return step.Code == code && step.Op == op })
-	if i < 0 {
-		n.w.t.Fatalf("no step %s for %s in %+v", code, label, status.HumanSteps)
-	}
-	return status.HumanSteps[i]
-}
-
 // requireCodes requires the operations of each code a plan has, and no other code.
 func (n *network) requireCodes(plan deployapp.Plan, want map[deployapp.OpCode][]string) {
 	n.w.t.Helper()
@@ -168,65 +157,102 @@ func (w *deployWorld) funderCloses(accounts ...string) {
 	}
 }
 
-// A person describes a mesh at the shell's prompt and applies it there. Its
-// accounts pay each other and nobody else, and leave to the account the file
-// names, which a later status does not offer to undo.
+// atPrompt is an apshell at a terminal, with the client's data directory.
+func (n *network) atPrompt() *terminalProcess {
+	n.w.t.Helper()
+	binary := filepath.Join(n.w.t.TempDir(), "apshell")
+	buildBinary(n.w.t, "./cmd/apshell", binary)
+	shell := startOnTerminal(n.w.t, binary, append(os.Environ(), "APCLIENT_DATA="+n.dir, "TERM=xterm-256color"))
+	shell.waitFor(n.w.network + "> ")
+	return shell
+}
+
+// turn is a line typed at a terminal, and what is waited for after it.
+type turn struct{ typed, answer string }
+
+func (p *terminalProcess) turns(turns ...turn) {
+	p.t.Helper()
+	for _, turn := range turns {
+		p.typed(turn.typed)
+		p.waitFor(turn.answer)
+	}
+}
+
+// A person builds a mesh at the shell's prompt, from an empty signer to
+// CONVERGED, with deploy commands and send alone. Its accounts pay each other
+// and nobody else, and leave to the account the file names, after which it is
+// CONVERGED still.
 func TestDeployMesh(t *testing.T) {
 	w := newDeployWorld(t)
 	w.addNode(signerName, "signer")
 	n := w.newNetwork()
-
-	binary := filepath.Join(t.TempDir(), "apshell")
-	buildBinary(t, "./cmd/apshell", binary)
-	shell := startOnTerminal(t, binary, append(os.Environ(), "APCLIENT_DATA="+n.dir, "TERM=xterm-256color"))
-	shell.waitFor(w.network + "> ")
-	for _, turn := range []struct{ typed, answer string }{
-		{"deploy edit " + n.file, "Still needed: the network"},
-		{"network " + w.network, "Still needed: the signer, an account"},
-		{"signer " + signerName, "Still needed: an account"},
-		{"account a, b : ed25519 anchor, guarded by falcon", "makes no close-out"},
-		{"account d : falcon, unrestricted", "default policy"},
-		{"a, b may send algo to each other", "and nothing else"},
-		{"a, b may be rekeyed only to d, home", "Still needed for a, b: a fee limit"},
-		{"a, b fee at most 0.02 algo", "The description is complete"},
-		{"apply", "Apply this? [y/N]: "},
-		{"y", "Save them as aliases? [y/N]: "},
-		{"y", "Saved "},
-		{"exit", w.network + "> "},
-	} {
-		shell.typed(turn.typed)
-		shell.waitFor(turn.answer)
-	}
-	shell.typed("quit")
-	select {
-	case err := <-shell.done:
-		shell.done <- err
-		if err != nil {
-			t.Fatalf("apshell ended with %v:\n%s", err, shell.screen())
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatalf("apshell did not quit:\n%s", shell.screen())
-	}
-
-	n.deploy()
-	a, b, d := n.key(signerName, "a"), n.key(signerName, "b"), n.key(signerName, "d")
+	shell := n.atPrompt()
+	shell.turns(
+		turn{"deploy edit " + n.file, "Still needed: the network"},
+		turn{"network " + w.network, "Still needed: the signer, an account"},
+		turn{"signer " + signerName, "Still needed: an account"},
+		turn{"account a, b : ed25519 anchor, guarded by falcon", "makes no close-out"},
+		turn{"account d : falcon, unrestricted", "default policy"},
+		turn{"account bank : ed25519, unrestricted", "default policy"},
+		turn{"a, b may send algo to each other", "and nothing else"},
+		turn{"a, b may be rekeyed only to d, home", "Still needed for a, b: a fee limit"},
+		turn{"a, b fee at most 0.02 algo", "The description is complete"},
+		turn{"apply", "Apply this? [y/N]: "},
+		turn{"y", "Save them as aliases? [y/N]: "},
+		turn{"y", "Saved "},
+		turn{"exit", w.network + "> "},
+		turn{"deploy finish " + n.file, "nothing was rekeyed: the nodes do not hold everything the file asks for yet"},
+	)
+	n.w.operatorsApprove(n.status(deployapp.StatePending).Next)
+	a, b, d, bank := n.key(signerName, "a"), n.key(signerName, "b"), n.key(signerName, "d"), n.key(signerName, "bank")
 	aliases := cache.LoadAliasCacheFromStore(cache.NewStore(n.dir)).Aliases
 	if aliases["mesh-a"] != a || aliases["mesh-b"] != b || aliases["mesh-d"] != d {
 		t.Fatalf("aliases = %v, want a %s, b %s and d %s", aliases, a, b, d)
 	}
-
-	status := n.status(deployapp.StatePending)
-	for label, account := range map[string]string{"a": a, "b": b} {
-		w.fund(n.step(status, deployapp.StepFund, label).Amount, account)
-	}
+	n.owns(bank)
+	w.fund(4_000_000, bank)
 	n.ownsListed(a, b)
-	for _, label := range []string{"a", "b"} {
-		n.run(n.step(status, deployapp.StepRekey, label).Commands...)
+
+	rekeyed := func(want ...string) {
+		t.Helper()
+		for i, account := range []string{a, b} {
+			if got := authAddress(t, w.chain, account); got != want[i] {
+				t.Fatalf("%s answers to %q, want %q", account, got, want[i])
+			}
+		}
 	}
-	n.status(deployapp.StateConverged)
+	shell.turns(
+		turn{"deploy apply " + n.file, "0 writes sent"},
+		turn{"disconnect", "Tunnel disconnected"},
+		turn{"deploy finish " + n.file, `it is not connected to ` + signerName},
+		turn{"connect", "Signer verified"},
+		turn{"deploy finish " + n.file, "send 1 algo from PAYER to " + b},
+		turn{"send 1 algo from mesh-bank to " + a, "Confirmed"},
+		turn{"send 1 algo from mesh-bank to " + b, "Confirmed"},
+		turn{"deploy finish " + n.file, "Rekey " + signerName + ".a? [y/N]: "},
+	)
+	rekeyed("", "")
+	// Interrupted at the second question, it has made the first rekey alone.
+	shell.turns(turn{"y", "Rekey " + signerName + ".b? [y/N]: "}, turn{"\x03", "Not every rekey is made."})
+	aGuard, bGuard := n.key(signerName, "a-guard"), n.key(signerName, "b-guard")
+	rekeyed(aGuard, "")
+	shell.typed("deploy finish " + n.file)
+	if again := shell.waitFor("[y/N]: "); !strings.Contains(again, "Rekey "+signerName+".b? ") || strings.Contains(again, "Rekey "+signerName+".a? ") {
+		t.Fatalf("finish taken up again asks:\n%s", again)
+	}
+	converged := func(rekeys string) {
+		t.Helper()
+		shell.typed("deploy status " + n.file)
+		if status := shell.waitFor(rekeys); !strings.Contains(status, "CONVERGED") {
+			t.Fatalf("the network is not converged:\n%s", status)
+		}
+	}
+	shell.turns(turn{"y", "No rekey is left to make."})
+	converged("2 of 2 rekeys made")
+	rekeyed(aGuard, bGuard)
 
 	before := w.balance(b)
-	n.run("send 0.25 algo from " + a + " to " + b)
+	shell.turns(turn{"send 0.25 algo from mesh-a to mesh-b", "Confirmed"})
 	if got := w.balance(b); got != before+250_000 {
 		t.Fatalf("b holds %d after 250000 came on top of %d", got, before)
 	}
@@ -241,18 +267,26 @@ func TestDeployMesh(t *testing.T) {
 	}
 
 	// The way out: rekeyed to d, b is d's to spend, and stays so.
-	n.run("rekey " + b + " to " + d)
+	shell.turns(turn{"rekey mesh-b to mesh-d", "is now rekeyed"})
 	n.owns(b)
-	if got := authAddress(t, w.chain, b); got != d {
-		t.Fatalf("b answers to %s, not d", got)
-	}
+	rekeyed(aGuard, d)
 	n.run("send 0.1 algo from " + b + " to " + w.funder.GetAddress())
-	decide := n.step(n.status(deployapp.StatePending), deployapp.StepDecideRekey, "b")
-	if decide.Commands != nil || decide.Warning != deployapp.WarningRekeyFromListed {
-		t.Fatalf("the recovered account is offered a rekey: %+v", decide)
-	}
-	if again := n.apply(); len(again.Writes) != 0 {
-		t.Fatalf("an apply after a recovery wrote %+v", again.Writes)
+	converged("1 of 2 rekeys made, 1 recovered")
+	shell.turns(
+		turn{"deploy finish " + n.file, "No rekey is left to make."},
+		turn{"deploy apply " + n.file, "0 writes sent"},
+	)
+	rekeyed(aGuard, d)
+
+	shell.typed("quit")
+	select {
+	case err := <-shell.done:
+		shell.done <- err
+		if err != nil {
+			t.Fatalf("apshell ended with %v:\n%s", err, shell.screen())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("apshell did not quit:\n%s", shell.screen())
 	}
 }
 
@@ -365,6 +399,12 @@ treasury, a, b fee at most 0.02 algo
 	for _, account := range []string{a, b} {
 		if got := authAddress(t, w.chain, account); got != home {
 			t.Fatalf("%s answers to %s, not home", account, got)
+		}
+	}
+	// Both left as the cosigner lets them, so nothing is left to do.
+	for _, op := range n.status(deployapp.StateConverged).Plan.Ops {
+		if op.Kind == deployapp.OpRekey && op.Code != deployapp.CodeRecovered {
+			t.Fatalf("%s = %s %s, not recovered", op.ID, op.Status, op.Code)
 		}
 	}
 }

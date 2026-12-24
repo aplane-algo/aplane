@@ -15,7 +15,7 @@ Complete command reference for the APlane shell (`apshell`).
 | **Rekeying** | `rekey list`, `rekey`, `unrekey` |
 | **ASA Management** | `asa list`, `asa add`, `asa remove`, `asa clear` |
 | **Configuration** | `network`, `connect`, `disconnect`, `enroll`, `endpoints`, `cosigner status`, `write`, `verbose`, `loglevel`, `simulate`, `config` |
-| **Deployments** | `deploy edit`, `deploy show`, `deploy plan`, `deploy apply`, `deploy status` |
+| **Deployments** | `deploy edit`, `deploy show`, `deploy plan`, `deploy apply`, `deploy status`, `deploy finish` |
 | **Automation** | `js`, `jssave`, `jslist`, `script`, `ask`, `chat` |
 | **Plugins** | `plugins` |
 | **Session** | `help`, `clear`, `quit` |
@@ -1187,6 +1187,7 @@ deploy show <file.net>
 deploy plan <file.net>
 deploy apply <file.net>
 deploy status <file.net>
+deploy finish <file.net>
 ```
 
 | Command | Does |
@@ -1195,19 +1196,22 @@ deploy status <file.net>
 | `show` | Says what the file means, account by account, and what holds each rule. It reads no node |
 | `plan` | Reads the file's signer and cosigners, and says what `apply` would do. It writes nothing |
 | `apply` | Shows the file and the plan, and asks. On `y` it creates the accounts and files the policies, assets and cosigner keys for the operators to approve. Run it again after they do. With nothing to write it asks nothing |
-| `status` | Says where the deployment stands, what each node holds, and what is left for people to do, with the commands for each rekey |
+| `status` | Says where the deployment stands, what each node holds, and what is left for people to do. An account that left for an address the file allows is `recovered`, and counts as done |
+| `finish` | Makes the rekeys that put the accounts' rules in force, once everything else is in place. It skips the ones the chain shows, says which accounts lack ALGO, with the `send` line for each, and asks before each rekey. It ends at the first you do not agree to, or that is not confirmed. Run it again to go on |
 
 `deploy` uses the endpoints of `endpoints list`, each over a connection of its
-own, so it needs no `connect` first. Each node must have your key enrolled
+own, so it needs no `connect` first. The rekeys of `finish` are the exception:
+they need `apshell` connected to the file's signer and on its network, and
+`simulate` off. Each node must have your key enrolled
 (`enroll`) and "may deploy" turned on for it by its operator, with
 [`apadmin clients deploy on`](#apadmin-clients). `plan` and `status` name each
 node that lacks either.
 
 `apply` asks twice at most: for the plan, and then whether to save aliases for
 the accounts it made. If the file, a name it uses or an endpoint changed after
-you were shown it, nothing is written. `deploy` never rekeys an account and
-never sends a payment. `Ctrl-C` ends a plan or an apply; what an apply had
-written stays, and the next one goes on from there.
+you were shown it, nothing is written. No `deploy` command sends money. `Ctrl-C`
+ends a plan, an apply or a finish; what was written or rekeyed stays, and the
+next run goes on from there.
 
 It runs only from a line you type at the prompt: not from `ask`, `chat`, MCP,
 `js`, `script` or a plugin, nor where apshell has no terminal.

@@ -1,0 +1,36 @@
+Rekeys of mesh.net
+  rekey:mainnet/@vault.a  to make     W4LV6OD2QEQI6NZESKZHEODX26OAQKNT7I7IPY57K56VCHITE47EXP4L7Q to 64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA (vault.a-guard)
+  rekey:mainnet/@vault.b  lacks ALGO  2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I holds 0 ALGO
+
+Fund those that lack ALGO from an account of yours, PAYER here:
+    send 1 algo from PAYER to 2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I
+
+Back vault up before you rekey, if you have not: the keys exist only there.
+
+Account     vault.a  W4LV6OD2QEQI6NZESKZHEODX26OAQKNT7I7IPY57K56VCHITE47EXP4L7Q
+Goes to     vault.a-guard  64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA
+Approval    vault's policy: review (always_review_warnings).
+Effect      After this, only vault.a-guard authorizes the account.
+    program  spends pay, fee at most 50000 microAlgos; recipients 2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I, AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE; rekeys only to the 1 on its rekey-to list (G5VKHP7JUID76ZACGIBDIDNBGBR4WTPO5LZM7YXMIAKWH73SX3QJUWCR4U)
+    policy   own, sha256 e2c19674953109b476e481a403e9bbd5d007e8eca6a01eaa233b4d1fab8d0ba2
+
+Rekey vault.a? [y/N]: y
+Rekeying account W4LV6OD2QEQI6NZESKZHEODX26OAQKNT7I7IPY57K56VCHITE47EXP4L7Q @ to lsig address 64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA @...
+WARNING: After this transaction, you must use the new auth address to sign!
+
+Submitting to network...
+✓ Transaction(s) submitted
+
+Transaction IDs:
+  1. SC34KDR5533JGBWQ6H6BRB2BJRLDBGZBZCKBUY2CNAIZU2O4XDEA
+
+Waiting for confirmation
+✓ Confirmed in round 100
+Rekey transaction submitted: SC34KDR5533JGBWQ6H6BRB2BJRLDBGZBZCKBUY2CNAIZU2O4XDEA
+Account W4LV6OD2QEQI6NZESKZHEODX26OAQKNT7I7IPY57K56VCHITE47EXP4L7Q @ is now rekeyed to lsig 64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA @
+
+Where the rekeys stand
+  rekey:mainnet/@vault.a  made now    W4LV6OD2QEQI6NZESKZHEODX26OAQKNT7I7IPY57K56VCHITE47EXP4L7Q to 64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA (vault.a-guard)
+  rekey:mainnet/@vault.b  lacks ALGO  2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I holds 0 ALGO
+
+Not every rekey is made. To go on, run deploy finish mesh.net again.

@@ -211,8 +211,11 @@ func (n *Node) addKey(req signerapi.AdminGenerateRequest) signerapi.KeyInfo {
 		info.Address = types.Address(digest).String()
 		info.PublicKeyHex = hex.EncodeToString(digest[:])
 	}
-	if req.KeyType == "native.ed25519" {
+	switch {
+	case req.KeyType == "native.ed25519":
 		info.AuthorizationKind = string(algorithm.AuthorizationEd25519)
+	case !info.IsWitnessKey:
+		info.AuthorizationKind = string(algorithm.AuthorizationLogicSig)
 	}
 	for _, kt := range n.keyTypes {
 		if kt.KeyType == req.KeyType {
@@ -555,6 +558,8 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n.serveChange(w, strings.TrimPrefix(r.URL.Path, "/changes/"))
 	case route == "POST /admin/generate/prepare":
 		n.serveFaulty(w, route, func(w http.ResponseWriter) { n.servePrepare(w, r) })
+	case route == "POST /sign":
+		n.serveFaulty(w, route, func(w http.ResponseWriter) { n.serveSign(w, r) })
 	case route == "POST /admin/generate/compare":
 		n.serveCompare(w, r)
 	case route == "POST /assets/lookup":

@@ -21,6 +21,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -81,11 +82,53 @@ func TestPlanReadsTheAuthorizerOfARekeyedAccount(t *testing.T) {
 	// The account was recovered to an address the guard lists.
 	vault.Rekey("mainnet", a, addressOf(5))
 	plan = n.plan()
-	op = requireOp(t, plan, rekeyOp, StatusWaiting, CodeRekeyPending)
-	if op.Authorizer.Node != "" || !strings.Contains(op.Detail, "which no node of the deployment is known to hold") || !slices.Equal(warningCodes(plan), []WarningCode{WarningRekeyFromListed}) {
-		t.Fatalf("op %+v, warnings %+v", op, plan.Warnings)
+	op = requireOp(t, plan, rekeyOp, StatusMatched, CodeRecovered)
+	if op.Authorizer.Node != "" || !strings.Contains(op.Detail, "To bring it back, with that key: rekey "+a+" to "+guard) || plan.Warnings != nil || plan.Unresolved != nil {
+		t.Fatalf("op %+v, warnings %+v, unresolved %+v", op, plan.Warnings, plan.Unresolved)
 	}
-	requireUnresolved(t, plan, rekeyOp, addressOf(5)+" is neither a declared key nor held by any node")
+	// An address nobody named is neither.
+	vault.Rekey("mainnet", a, addressOf(6))
+	requireUnresolved(t, n.plan(), rekeyOp, addressOf(6)+" is neither a declared key nor held by any node")
+}
+
+// An account may go where the file lets it and no further: along the rekey-to
+// lists of declared keys, and where a cosigner's policy names it.
+func TestRecoveredAsTheFileAllows(t *testing.T) {
+	text, files := rekeyNetwork(t, "", "")
+	text = strings.Replace(text, "["+addressOf(5)+"]", `["@vault.d"]`, 1)
+	text = strings.Replace(text, "rekeys:\n", `  vault.d:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.b"], rekey_authority: spending_key, cosigner: "@control.w"}
+    policy: inherit
+  control.w: {key_type: aplane.witness-ed25519.v1, policy: w.json}
+references:
+  - {node: vault, name: w, witness: "@control.w"}
+rekeys:
+`, 1)
+	text = strings.Replace(text, "keys:\n", "  control: {endpoint: finance-cosigner, role: cosigner}\nkeys:\n", 1)
+	files["w.json"] = policytest.Cosigner(t, "@control.w", fmt.Sprintf(`{"address_sets": {"exits": [%q]}, "rekey_policy": {"allowed": [
+		{"sender": "@vault.a", "targets": ["@exits"]}, {"sender": "@vault.b", "targets": [%q]}]}}`, addressOf(7), addressOf(8)))
+	n := newTestNet(t, text, files)
+	plan := n.converge()
+	a, d := findOp(plan, "gen:vault.a").Selector, findOp(plan, "gen:vault.d").Selector
+	for authorizer, allowed := range map[string]bool{d: true, addressOf(7): true, addressOf(8): false, addressOf(9): false} {
+		n.nodes["vault"].Rekey("mainnet", a, authorizer)
+		if !allowed {
+			requireOp(t, n.requireState(StatePending).Plan, rekeyOp, StatusWaiting, CodeRekeyPending)
+			continue
+		}
+		op := requireOp(t, n.requireState(StateConverged).Plan, rekeyOp, StatusMatched, CodeRecovered)
+		if authorizer == d && !strings.Contains(op.Detail, "d on vault") {
+			t.Errorf("op = %+v", op)
+		}
+	}
+	// Where the cosigner's key follows its node's default, the file allows nothing,
+	// whatever that says.
+	n.nodes["control"].SetPolicy(policy.DefaultKey, policytest.Cosigner(t, policy.DefaultKey, fmt.Sprintf(`{"rekey_policy": {"allowed": [
+		{"sender": %q, "targets": [%q]}]}}`, a, addressOf(7))))
+	n.text = strings.Replace(n.text, "policy: w.json", "policy: inherit", 1)
+	n.nodes["vault"].Rekey("mainnet", a, addressOf(7))
+	requireOp(t, n.plan(), rekeyOp, StatusWaiting, CodeRekeyPending)
 }
 
 // An account that answers to an address nobody here expects is warned of,
@@ -110,7 +153,7 @@ func TestPlanWarnsThatALeftAccountIsStillPayable(t *testing.T) {
 	}
 	// Its fund step says so too.
 	if !slices.ContainsFunc(n.status().HumanSteps, func(step HumanStep) bool {
-		return step.Code == StepFund && step.Warning == WarningRekeyFromOther && strings.Contains(strings.Join(step.Text, "\n"), "do not fund it")
+		return step.Code == StepFund && step.OtherAuthorizer && strings.Contains(strings.Join(step.Text, "\n"), "do not fund it")
 	}) {
 		t.Errorf("steps = %+v", n.status().HumanSteps)
 	}
@@ -121,7 +164,7 @@ func TestPlanWarnsThatALeftAccountIsStillPayable(t *testing.T) {
 	}
 	// A recovery to an address the guard lists is not warned of so.
 	n.nodes["vault"].Rekey("mainnet", a, addressOf(5))
-	if codes := warningCodes(n.plan()); !slices.Equal(codes, []WarningCode{WarningRekeyFromListed}) {
+	if codes := warningCodes(n.plan()); codes != nil {
 		t.Fatalf("warnings after a recovery = %v", codes)
 	}
 
@@ -379,8 +422,8 @@ func TestFundAmountCoversAnyRekey(t *testing.T) {
 	}
 }
 
-// An account that was recovered gets no command that would undo it, and one
-// that another key authorizes has its authorizer read again first.
+// An account that was recovered is done, with nothing left to do about it, and
+// one that another key authorizes has its authorizer read again first.
 func TestStepsOfAnAccountThatWasRekeyedBefore(t *testing.T) {
 	text, files := rekeyNetwork(t, "", "")
 	n := newTestNet(t, text, files)
@@ -390,35 +433,19 @@ func TestStepsOfAnAccountThatWasRekeyedBefore(t *testing.T) {
 	guard := findOp(plan, "gen:vault.a-guard").Selector
 
 	vault.Rekey("mainnet", a, addressOf(5))
-	status := n.requireState(StatePending)
-	op := requireOp(t, status.Plan, rekeyOp, StatusWaiting, CodeRekeyPending)
-	if !strings.Contains(op.Detail, "@vault.a's holder decides whether to rekey it to "+guard) || !slices.Equal(warningCodes(status.Plan), []WarningCode{WarningRekeyFromListed}) {
-		t.Fatalf("op %+v, warnings %+v", op, status.Plan.Warnings)
-	}
-	if want := []HumanStepCode{StepInspect, StepBackUp, StepDecideRekey, StepCheck}; !slices.Equal(stepCodes(status), want) {
-		t.Fatalf("steps = %v, want %v", stepCodes(status), want)
-	}
-	want := HumanStep{Code: StepDecideRekey, Op: rekeyOp, Network: "mainnet", GenesisHash: mainnetGenesis, Warning: WarningRekeyFromListed,
-		Account: a, Target: "vault.a-guard", TargetAddress: guard}
-	step := status.HumanSteps[2]
-	if text := strings.Join(step.Text, " "); !strings.Contains(text, "would undo the recovery") || strings.Contains(text, "rekey "+a) {
-		t.Fatalf("the step says %q", step.Text)
-	}
-	if step.Text = nil; !reflect.DeepEqual(step, want) {
-		t.Fatalf("step %+v, want %+v", step, want)
-	}
-	if len(status.Next) != 1 || status.Next[0].Code != NextDecideRekey {
-		t.Fatalf("next = %+v", status.Next)
+	status := n.requireState(StateConverged)
+	if want := []HumanStepCode{StepInspect, StepBackUp, StepTestSpend}; !slices.Equal(stepCodes(status), want) || status.Next != nil {
+		t.Fatalf("steps = %v, want %v; next %+v", stepCodes(status), want, status.Next)
 	}
 
 	vault.Rekey("mainnet", a, b)
 	status = n.requireState(StatePending)
 	rekey := status.HumanSteps[3]
-	if rekey.Code != StepRekey || rekey.Warning != WarningRekeyFromOther || rekey.GenesisHash != mainnetGenesis ||
+	if rekey.Code != StepRekey || !rekey.OtherAuthorizer || rekey.Finish || rekey.GenesisHash != mainnetGenesis ||
 		!slices.Equal(rekey.Commands, []string{"connect finance-signer", "network mainnet", "rekey refresh " + a, "rekey " + a + " to " + guard}) {
 		t.Fatalf("step = %+v", rekey)
 	}
-	if status.Next[0].Code != NextRekey || status.HumanSteps[2].Amount != fundAmount {
+	if status.Next[0].Code != NextDecideRekey || status.HumanSteps[2].Amount != fundAmount {
 		t.Fatalf("next %+v, fund %+v", status.Next, status.HumanSteps[2])
 	}
 }

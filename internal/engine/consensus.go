@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"sync"
 	"time"
@@ -120,6 +121,13 @@ func (e *Core) activeAlgodNetwork(ctx context.Context) (algodNetwork, error) {
 	}
 	e.consensusValidation.setLocked(client, params)
 	return e.consensusValidation.network, nil
+}
+
+// ActiveGenesisHash is the genesis hash, in base64, of the chain the active
+// algod serves.
+func (e *Core) ActiveGenesisHash(ctx context.Context) (string, error) {
+	network, err := e.activeAlgodNetwork(ctx)
+	return base64.StdEncoding.EncodeToString(network.genesisHash), err
 }
 
 func (e *Core) rememberAlgodConsensus(client *algod.Client, params types.SuggestedParams) error {

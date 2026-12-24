@@ -34,8 +34,8 @@ func stepNotes(steps []HumanStep) []string {
 	}
 	var notes []string
 	for _, step := range steps {
-		if step.Code == StepDecideRekey || step.Code == StepRekey {
-			notes = []string{"No deploy command rekeys an account. An authorizer above is what the node's own algod says, as of the round given."}
+		if step.Code == StepRekey {
+			notes = []string{"An authorizer above is what the node's own algod says, as of the round given."}
 			break
 		}
 	}
@@ -56,10 +56,11 @@ func describeSteps(steps []HumanStep, ops map[string]*Op, handoffs []NodeHandoff
 		switch step.Code {
 		case StepFund:
 			lines = fundLines(*step)
-		case StepDecideRekey:
-			lines = decideLines(*step, ops[step.Op].Authorizer)
 		case StepRekey:
-			lines = rekeyLines(*step, ops[step.Op], keyIn(handoffs, step.Target))
+			for _, line := range effectLines(*step, ops[step.Op], keyIn(handoffs, step.Target)) {
+				step.Effect = append(step.Effect, termsafe.Line(line))
+			}
+			lines = rekeyLines(*step, ops[step.Op])
 		default:
 			lines = stepLines(*step)
 		}
@@ -101,39 +102,32 @@ func chainOf(step HumanStep) string {
 	return fmt.Sprintf("%s (genesis %s)", step.Network, recognised(step.GenesisHash, err == nil))
 }
 
-// fundLines say what an account to be rekeyed is sent. Nothing here reads a
+// fundLines say what an account to be rekeyed is sent. A status reads no
 // balance, so whoever funds it decides whether it holds that already.
 func fundLines(step HumanStep) []string {
 	amount := asaset.FormatUnits(step.Amount, 6) + " ALGO"
 	lines := []string{fmt.Sprintf("Fund        Send %s to %s on %s", amount, step.Account, chainOf(step))}
-	if step.Warning == WarningRekeyFromOther {
+	if step.OtherAuthorizer {
 		lines = append(lines, "Careful     It answers to neither its own key nor the key it is to be rekeyed to: whoever holds that authorizer can spend what you send. If it left on purpose, do not fund it: leave it as it is.")
+	}
+	skip := "balances are not read here."
+	if step.Finish {
+		skip = "deploy finish says so when it does not."
 	}
 	return append(lines,
 		"It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.",
-		fmt.Sprintf("Skip this if the account already holds %s above its minimum balance: balances are not read here.", amount),
+		fmt.Sprintf("Skip this if the account already holds %s above its minimum balance: %s", amount, skip),
 		"Fund this account, never the key it is rekeyed to.")
 }
 
-// decideLines are for an account that was probably recovered: what rekeying it
-// would undo, and no way to do it.
-func decideLines(step HumanStep, auth *RekeyAuthorizer) []string {
-	return []string{fmt.Sprintf("Decide      %s on %s", step.Account, chainOf(step)),
-		fmt.Sprintf("It answers to %s, on %s's rekey-to list, as of round %d: it was probably recovered to that address.", auth.Address, step.Target, auth.Round),
-		fmt.Sprintf("The file rekeys it to %s (%s), which would undo the recovery: that key would authorize the account again, and it may be lost, or in other hands.", step.TargetAddress, step.Target),
-		"The account's holder must decide, so no commands are given here. To leave the account as it is, do nothing: status goes on showing this."}
-}
-
-// rekeyLines is one rekey for the account's holder: what to check first, the
-// commands, and what is so afterwards.
-func rekeyLines(step HumanStep, op *Op, target KeyHandoff) []string {
+// rekeyLines is one rekey for the account's holder: how it is made, and what is
+// so afterwards.
+func rekeyLines(step HumanStep, op *Op) []string {
 	auth := op.Authorizer
 	lines := []string{fmt.Sprintf("Rekey       %s on %s to %s (%s)", step.Account, chainOf(step), step.TargetAddress, step.Target)}
-	if step.Warning == WarningRekeyFromOther {
-		lines = append(lines, fmt.Sprintf("Careful     It answers to neither its own key nor %s: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: leave it as it is.", step.Target))
-	}
 	signer := "its own key"
-	if auth.Address != step.Account {
+	if step.OtherAuthorizer {
+		lines = append(lines, fmt.Sprintf("Careful     It answers to neither its own key nor %s: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: leave it as it is.", step.Target))
 		signer = "its authorizer " + auth.Address
 	}
 	payment := fmt.Sprintf("a 0-ALGO payment from %s to itself, with rekey-to %s.", step.Account, step.TargetAddress)
@@ -145,15 +139,10 @@ func rekeyLines(step HumanStep, op *Op, target KeyHandoff) []string {
 		} else if auth.Label != "" {
 			at = "under a label not recognised on " + step.Node
 		}
-		keys, meets := fmt.Sprintf("%s and %s", auth.Address, step.TargetAddress), `If it warns "Rekeying to Address You Cannot Sign For", it was connected to the wrong signer.`
-		if step.Node != op.Node {
-			keys = auth.Address
-			meets = fmt.Sprintf(`It warns "Rekeying to Address You Cannot Sign For": %s is on %s, which spenders connect to afterwards.`, step.Target, op.Node)
-		}
-		lines = append(lines, fmt.Sprintf("First       Connect to %s, and check that the keys command lists %s:", step.Node, keys), "    "+step.Commands[0],
-			"apshell does not ask before it sends a rekey. "+meets, "Then, there:")
-		for _, command := range step.Commands[1:] {
-			lines = append(lines, "    "+command)
+		if step.Finish {
+			lines = append(lines, "Made by     deploy finish, which asks you first.")
+		} else {
+			lines = append(lines, byHand(step, op)...)
 		}
 		lines = append(lines, fmt.Sprintf("Signed by   %s, %s, as of round %d.", signer, at, auth.Round))
 	case auth.Nodes != nil:
@@ -163,12 +152,38 @@ func rekeyLines(step HumanStep, op *Op, target KeyHandoff) []string {
 		lines = append(lines, fmt.Sprintf("Signed by   %s, which no node of the deployment is known to hold, as of round %d.", signer, auth.Round),
 			"Its wallet signs "+payment)
 	}
+	lines = append(append(lines, step.Effect...), "Afterwards  In any other apshell that spends from the account:")
+	for _, command := range step.Refresh {
+		lines = append(lines, "    "+command)
+	}
+	return lines
+}
+
+// byHand is how a rekey that deploy finish does not make is typed, and what to
+// check first.
+func byHand(step HumanStep, op *Op) []string {
+	auth := op.Authorizer.Address
+	keys, meets := fmt.Sprintf("%s and %s", auth, step.TargetAddress), `If it warns "Rekeying to Address You Cannot Sign For", it was connected to the wrong signer.`
+	if step.Node != op.Node {
+		keys = auth
+		meets = fmt.Sprintf(`It warns "Rekeying to Address You Cannot Sign For": %s is on %s, which spenders connect to afterwards.`, step.Target, op.Node)
+	}
+	lines := []string{fmt.Sprintf("First       Connect to %s, and check that the keys command lists %s:", step.Node, keys), "    " + step.Commands[0],
+		"rekey does not ask before it sends. " + meets, "Then, there:"}
+	for _, command := range step.Commands[1:] {
+		lines = append(lines, "    "+command)
+	}
+	return lines
+}
+
+// effectLines are how a rekey's signer meets it, and what governs the account
+// afterwards.
+func effectLines(step HumanStep, op *Op, target KeyHandoff) []string {
 	// Only a program that allows no rekey at all is sure to keep the account.
 	effect := "Effect      "
 	if target.Rekey == boundary.RekeyRefused {
 		effect = "One way     "
 	}
-	lines = append(lines, "Approval    "+op.Review+".", effect+fmt.Sprintf("After this, only %s authorizes the account.", step.Target))
 	program := target.ProgramText()
 	switch {
 	case target.ProgramUnlisted:
@@ -176,12 +191,8 @@ func rekeyLines(step HumanStep, op *Op, target KeyHandoff) []string {
 	case program == "":
 		program = "none: the key can rekey the account again, to any address its policy allows"
 	}
-	lines = append(lines, "    program  "+program, "    policy   "+target.PolicyText(),
-		"Afterwards  In any other apshell that spends from the account:")
-	for _, command := range step.Refresh {
-		lines = append(lines, "    "+command)
-	}
-	return lines
+	return []string{"Approval    " + op.Review + ".", effect + fmt.Sprintf("After this, only %s authorizes the account.", step.Target),
+		"    program  " + program, "    policy   " + target.PolicyText()}
 }
 
 // maxTextEntries bounds how many entries of a list a line names.

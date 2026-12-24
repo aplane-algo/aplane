@@ -15,17 +15,19 @@ You type `deploy` at `apshell`'s prompt:
 | `deploy plan FILE.net` | Compares the file with the nodes, and says what `apply` would do |
 | `deploy apply FILE.net` | Shows the file and the plan, asks, and carries it out |
 | `deploy status FILE.net` | Says where it stands, and what is left for people to do |
+| `deploy finish FILE.net` | Makes the rekeys that put the rules in force, asking before each |
 
 Only `apply` changes anything on a node, and it asks first. It creates accounts,
 and it files policies, assets and cosigner keys as changes, each of which the
-node's operator approves. It never sends a payment and never rekeys an account:
-`status` gives you those commands. No model, script or plugin can run `deploy`.
+node's operator approves. `finish` signs a rekey only after you say yes to it.
+No `deploy` command sends money: you do that with `send`. No model, script or
+plugin can run `deploy`.
 
 Three kinds of people take part. One person may be all of them.
 
 | Who | Does |
 |---|---|
-| You, in `apshell` | Write the file, apply it, then fund, rekey and spend |
+| You, in `apshell` | Write the file, apply it, fund the accounts, finish, then spend |
 | The signer's operator, in `apadmin` | Lets you deploy, reviews your changes, approves signings |
 | The cosigner's operator, in `apadmin` | Lets you deploy and reviews your changes, on the cosigner's machine. The cosigner then signs what its policy allows, and asks nobody |
 
@@ -200,42 +202,66 @@ apadmin changes approve CHANGE_ID --sha256 CONTENT_SHA256
 on from where the nodes stand, so you can run it as often as you like. When it
 has nothing left to write it asks nothing.
 
-### Fund and rekey
+### Check and back up
 
 ```text
 mesh> exit
 deploy status mesh.net
 ```
 
-The status now begins `PENDING ... 0 of 3 rekeys made`, and ends with the steps
-that only people can do, in order:
+The status now begins `PENDING ... 0 of 3 rekeys made`. It lists what each node
+holds, for its operator to compare with `apadmin`, and ends with the steps that
+only people can do.
 
-1. **Inspect.** The operator compares the keys, programs and policies with the
-   list above the steps.
-2. **Back up.** The operator runs `apadmin backup create all` and exports the
-   backup ([USER_STORE_MGMT.md](USER_STORE_MGMT.md)). The keys exist only on the
-   node.
-3. **Fund.** Send each of `a`, `b` and `c` 1 ALGO. On LocalNet, from an account
-   that `algokit goal account list` shows:
+The keys exist only on the signer. Its operator backs them up before the first
+rekey ([USER_STORE_MGMT.md](USER_STORE_MGMT.md)):
 
-   ```bash
-   algokit goal clerk send -a 1000000 -f FUNDER_ADDRESS -t A_ADDRESS
-   ```
+```bash
+apadmin backup create all
+apadmin backup export BACKUP_NAME /mnt/usb
+```
 
-4. **Rekey.** Type each step's commands, which look like this:
+### Finish
 
-   ```text
-   connect
-   network localnet
-   rekey A_ADDRESS to A_GUARD_ADDRESS
-   ```
+**Until an account is rekeyed to its guard, its rules are not in force.**
+`finish` makes the rekeys, over `apshell`'s own connection and network:
 
-   The signer's operator approves each rekey in an open `apadmin`.
+```text
+connect
+network localnet
+deploy finish mesh.net
+```
 
-**Until an account is rekeyed to its guard, its rules are not in force.** Send
-no more than the steps ask for before then.
+The accounts are still empty, so it says that each lacks ALGO, with the line that
+sends it some:
 
-Run the status again. It begins `CONVERGED ... 3 of 3 rekeys made`.
+```text
+Fund those that lack ALGO from an account of yours, PAYER here:
+    send 1 algo from PAYER to A_ADDRESS
+```
+
+Send no more than that before the rekeys. If the signer holds no account of yours
+with ALGO, fund them from LocalNet's own, one that `algokit goal account list`
+shows:
+
+```bash
+algokit goal clerk send -a 1000000 -f FUNDER_ADDRESS -t A_ADDRESS
+```
+
+Run `deploy finish mesh.net` again. For each account it says which key it goes to
+and what will then bind it, and asks:
+
+```text
+Rekey vault.a? [y/N]:
+```
+
+Say yes, and the signer's operator approves the rekey in an open `apadmin`.
+`finish` waits until the chain confirms it, then asks about the next. Any other
+answer ends the run. So does a rekey that is refused or not confirmed. Run
+`finish` again to go on: it reads the chain first, and skips what is done.
+
+`deploy status mesh.net` now begins `CONVERGED ... 3 of 3 rekeys made`. In any
+other `apshell` that spends from these accounts, type `rekey refresh`.
 
 ### Use it
 
@@ -255,10 +281,11 @@ send 0.1 algo from mesh-a to SOMEONE_ELSE
 `rekey mesh-a to mesh-d` hands `a` to `d`. From then on `d`'s key spends from
 `a`, under `d`'s rules, and `a`'s own rules no longer apply.
 
-`deploy status` then shows a step called `Decide` for `a`. Rekeying `a` back
-would undo the recovery, so it gives no command. To leave `a` with `d`, do
-nothing. `b` and `c` can still pay `a`, since their programs name it for good:
-that money is then `d`'s to spend.
+The file allows this, so `deploy status` still begins `CONVERGED`, now with
+`2 of 3 rekeys made, 1 recovered`. It lists `a` as `recovered`, with the `rekey`
+that would bring it back, and `deploy finish` leaves `a` alone. `b` and `c` can
+still pay `a`, since their programs name it for good: that money is then `d`'s
+to spend.
 
 ## 3. A cosigned treasury
 
@@ -328,9 +355,10 @@ signs for.
 
 ### Back up, fund and use it
 
-`deploy status treasury.net` begins `CONVERGED`. There is nothing to rekey: the
-treasury's own program holds its rules. Have both operators back up their nodes,
-then send the treasury 2 ALGO:
+`deploy finish treasury.net` says that the file asks for no rekey, since the
+treasury's own program holds its rules, and `deploy status treasury.net` begins
+`CONVERGED`. Have both operators back up their nodes, then send the treasury
+2 ALGO:
 
 ```bash
 algokit goal clerk send -a 2000000 -f FUNDER_ADDRESS -t TREASURY_ADDRESS
@@ -367,7 +395,8 @@ cosigner control
 a, b, c may be rekeyed anywhere with control
 ```
 
-The accounts pay each other without the cosigner. The cosigner signs no rekey
+Apply it, and make the rekeys to the guards with `deploy finish` as before. The
+accounts then pay each other without the cosigner. The cosigner signs no rekey
 until a line allows one:
 
 ```text
@@ -376,6 +405,10 @@ control allows a to be rekeyed to cold
 
 Apply again, and only the cosigner's policy changes. Its operator sees exactly
 what opens. To close the exit, remove the line and apply.
+
+Once `a` has gone to `cold`, `status` shows it as `recovered`. Keep the line for
+as long as `a` stays there: without it, `status` takes `a` for an account that
+someone else rekeyed.
 
 ## 4. The language
 
@@ -444,6 +477,9 @@ where a program would differ.
 | A change was rejected | `apply` files it again when you run it again. Ask the operator why first, or change the file |
 | An open change the file does not ask for | It may come from another file. If it does not, its operator rejects it |
 | A conflict | A key with that name exists and is not what the file describes. Use another name, or put the file back |
+| `finish` can't make the rekeys yet | Type what it names: `connect`, `disconnect` or `network` |
+| An account answers to a key the file does not name | Someone rekeyed it. Find out why first. `finish` leaves it alone, and `status` says how to rekey it by hand |
+| A rekey was not confirmed | Run `finish` again. It reads the chain first, and skips a rekey that went through |
 | The file changed after it was shown | Nothing was written. Run `apply` again and read the new plan |
 
 Keep the `.net` file. It holds no secret, and `deploy status` on it shows at any

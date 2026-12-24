@@ -20,8 +20,9 @@ before it was renamed `enroll`.
   policies, assets and cosigner keys for the nodes' operators to approve. It
   keeps no state, so a run after any failure or review goes on from what the
   nodes hold, and it writes nothing where the file contradicts them.
-  `deploy status` says what is left for people to do, with the commands for each
-  rekey: `deploy` rekeys no account and sends no payment. New accounts can be
+  `deploy status` says what is left for people to do. `deploy finish` makes the
+  rekeys that put the accounts' rules in force: it says which accounts lack ALGO,
+  and asks before each. No `deploy` command sends money. New accounts can be
   saved as aliases. A node's operator first turns "may deploy" on for the
   client's key. Only a person at apshell's prompt can run `deploy`: not `ask`,
   `chat`, MCP, `js` or `script`. It is experimental. See

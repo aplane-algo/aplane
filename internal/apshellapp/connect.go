@@ -43,11 +43,15 @@ type ConnectRequest struct {
 	OnDisconnect    func()
 }
 
+// connectionTarget names the signer at host and port, as the engine keeps it
+// while connected there.
+func connectionTarget(host string, port int) string { return fmt.Sprintf("%s (ssh:%d)", host, port) }
+
 // Connect establishes an SSH connection authenticated by the client's
 // enrolled key. Requests to the signer travel over it in-process; nothing
 // listens on this machine.
 func (a *App) Connect(ctx context.Context, req ConnectRequest) (*ConnectResult, error) {
-	target := fmt.Sprintf("%s (ssh:%d)", req.Host, req.SSHPort)
+	target := connectionTarget(req.Host, req.SSHPort)
 	connectResult, err := a.eng.ConnectWithTunnel(
 		ctx,
 		target,

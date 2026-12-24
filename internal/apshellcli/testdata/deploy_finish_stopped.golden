@@ -1,0 +1,20 @@
+Rekeys of mesh.net
+  rekey:mainnet/@vault.a  done     vault's algod names 64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA as its authorizer, at round 41000000
+  rekey:mainnet/@vault.b  to make  2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I to 74WODRS65BFGNO6BHTWR4MKXIPBZ25TBXBYYASC3ZHC3VROESXNQJGSDOQ (vault.b-guard)
+
+Back vault up before you rekey, if you have not: the keys exist only there.
+
+Account     vault.b  2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I
+Goes to     vault.b-guard  74WODRS65BFGNO6BHTWR4MKXIPBZ25TBXBYYASC3ZHC3VROESXNQJGSDOQ
+Approval    vault's policy: review (always_review_warnings).
+Effect      After this, only vault.b-guard authorizes the account.
+    program  spends pay, fee at most 50000 microAlgos; recipients W4LV6OD2QEQI6NZESKZHEODX26OAQKNT7I7IPY57K56VCHITE47EXP4L7Q; rekeys only to the 1 on its rekey-to list (G5VKHP7JUID76ZACGIBDIDNBGBR4WTPO5LZM7YXMIAKWH73SX3QJUWCR4U)
+    policy   own, sha256 118f3f5f31f52cb9846c1c6a41a8569f9ee0e7c75c1540e47bdc376296cb4d5c
+
+Rekey vault.b? [y/N]: y
+Rekeying account 2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I @ to lsig address 74WODRS65BFGNO6BHTWR4MKXIPBZ25TBXBYYASC3ZHC3VROESXNQJGSDOQ @...
+WARNING: After this transaction, you must use the new auth address to sign!
+
+Where the rekeys stand
+  rekey:mainnet/@vault.a  done           vault's algod names 64BLJ552AIUP7ABRKJHNHSQK6CYT7BP73LVUHJPTVO2VLNBEJZTGXKNAZA as its authorizer, at round 41000000
+  rekey:mainnet/@vault.b  not confirmed  2OMOZ6PQLUZKD6G6LFJEJ5DBG6BUP4ZXAT2SSMUHCLQSY2VUPHACK5SR5I to 74WODRS65BFGNO6BHTWR4MKXIPBZ25TBXBYYASC3ZHC3VROESXNQJGSDOQ (vault.b-guard)

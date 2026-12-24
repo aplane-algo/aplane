@@ -4,8 +4,8 @@
 // Package deployapp builds what a network file describes, on the signers and
 // cosigners of one client data directory: it plans, applies and reports. It
 // reaches a node only as apshell does, over SSH with the client key enrolled
-// there. The nodes' operators approve every policy change, and the accounts'
-// holders make every rekey.
+// there. The nodes' operators approve every policy change. It makes no rekey: it
+// says which are left, and what each leads to.
 package deployapp
 
 import (

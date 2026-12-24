@@ -15,17 +15,23 @@ import (
 // holds of it, and what is left to people. Everything a node or the files
 // sent is escaped.
 func renderDeployStatus(w io.Writer, status deployapp.Status) {
-	counts, rekeyed := map[deployapp.OpKind]int{}, 0
+	counts, rekeyed, recovered := map[deployapp.OpKind]int{}, 0, 0
 	for _, op := range status.Plan.Ops {
 		counts[op.Kind]++
-		if op.Kind == deployapp.OpRekey && op.Status == deployapp.StatusMatched {
+		if op.Code == deployapp.CodeRecovered {
+			recovered++
+		} else if op.Kind == deployapp.OpRekey && op.Status == deployapp.StatusMatched {
 			rekeyed++
 		}
 	}
-	writef(w, "%s    %s    %s    %s    %s    %s open    %d of %s made\n",
+	writef(w, "%s    %s    %s    %s    %s    %s open    %d of %s made",
 		strings.ToUpper(string(status.State)), count(len(status.Plan.Nodes), "node"), count(counts[deployapp.OpGenerate], "key"),
 		count(counts[deployapp.OpReference], "reference"), count(counts[deployapp.OpAsset], "asset"),
 		count(status.OpenChanges, "change"), rekeyed, count(counts[deployapp.OpRekey], "rekey"))
+	if recovered > 0 {
+		writef(w, ", %d recovered", recovered)
+	}
+	writeln(w, "")
 	renderNames(w, status.Plan.Names)
 	renderNodes(w, status.Plan)
 	renderOps(w, status.Plan.Ops)

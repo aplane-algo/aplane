@@ -157,26 +157,29 @@ func (r *REPLState) announceRekey(result *apshellapp.RekeyCommandResult) {
 
 func rekeyTransactionResult(r *REPLState, result *apshellapp.RekeyCommandResult, wait, simulated bool, submittedLabel string) (command.Result, error) {
 	return newShellCommandResult(func(w io.Writer) error {
-		return r.withOutput(w, func() {
-			r.renderSubmissionOutput(result.Output)
-			r.renderWarnings(result.Warnings)
-			if !simulated {
-				r.printf("%s: %s\n", submittedLabel, result.TxID)
-			}
-			if result.Confirmed {
-				for _, line := range renderRekeyLines(result.ConfirmedLines, result, r) {
-					r.println(line)
-				}
-			} else if !wait {
-				for _, line := range renderRekeyLines(result.PendingLines, result, r) {
-					r.println(line)
-				}
-			}
-		})
+		return r.withOutput(w, func() { r.printRekey(result, wait, simulated, submittedLabel) })
 	}, rekeyProjection{
 		Mode: "transaction", From: result.From, To: result.To, TxID: result.TxID,
 		Confirmed: result.Confirmed, Simulated: simulated, Warnings: projectWarnings(result.Warnings),
 	})
+}
+
+// printRekey prints what became of a rekey that was submitted.
+func (r *REPLState) printRekey(result *apshellapp.RekeyCommandResult, wait, simulated bool, submittedLabel string) {
+	r.renderSubmissionOutput(result.Output)
+	r.renderWarnings(result.Warnings)
+	if !simulated {
+		r.printf("%s: %s\n", submittedLabel, result.TxID)
+	}
+	if result.Confirmed {
+		for _, line := range renderRekeyLines(result.ConfirmedLines, result, r) {
+			r.println(line)
+		}
+	} else if !wait {
+		for _, line := range renderRekeyLines(result.PendingLines, result, r) {
+			r.println(line)
+		}
+	}
 }
 
 func renderRekeyLines(lines []string, result *apshellapp.RekeyCommandResult, r *REPLState) []string {

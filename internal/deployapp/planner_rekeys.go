@@ -174,6 +174,10 @@ func (p *planner) evalRekey(r readyRekey) {
 	}
 	signer := p.keyAt(auth.Address)
 	if auth.Address != r.account {
+		if p.mayGoTo(r, auth.Address) {
+			p.recoveredTo(r, signer)
+			return
+		}
 		p.warnOtherAuthorizer(r)
 	}
 	var deps []*Op
@@ -201,12 +205,58 @@ func (p *planner) evalRekey(r readyRekey) {
 			return
 		}
 	}
-	does := "rekeys it"
-	if op.otherAuthorizer == WarningRekeyFromListed {
-		does = "decides whether to rekey it"
+	op.finishable = auth.Address == r.account && auth.Node == op.Node
+	op.set(StatusWaiting, CodeRekeyPending, "%s's holder rekeys it to %s (%s), signed by %s, as %s's algod says at round %d; %s",
+		rekey.Account.Ref(), r.target, rekey.To, auth.describe(r.account), op.Node, auth.Round, op.Review)
+}
+
+// recoveredTo settles a rekey whose account left, as the file lets it, for
+// signer's address.
+func (p *planner) recoveredTo(r readyRekey, signer keyholding) {
+	auth := r.op.Authorizer
+	if len(signer.nodes) == 1 && signer.held != nil {
+		auth.Node, auth.Label = signer.nodes[0], nodeLabel(signer.held.Label)
 	}
-	op.set(StatusWaiting, CodeRekeyPending, "%s's holder %s to %s (%s), signed by %s, as %s's algod says at round %d; %s",
-		rekey.Account.Ref(), does, r.target, rekey.To, auth.describe(r.account), op.Node, auth.Round, op.Review)
+	r.op.set(StatusMatched, CodeRecovered, "%s answers to %s, as %s's algod says at round %d. The file lets it be rekeyed there, so this is done: its own rules no longer apply. To bring it back, with that key: rekey %s to %s",
+		r.rekey.Account.Ref(), auth.describe(r.account), r.op.Node, auth.Round, r.account, r.target)
+}
+
+// mayGoTo reports that the file names address as one that r's account may be
+// rekeyed to, by the rules of the key it is to answer to, or of a declared key
+// those let it go to.
+func (p *planner) mayGoTo(r readyRekey, address string) bool {
+	keys := []deployment.KeyID{r.rekey.To}
+	for i := 0; i < len(keys); i++ {
+		exits := func(to string) bool {
+			return slices.Contains(p.rekeyList(keys[i]), to) || p.cosignerAllows(keys[i], r, to)
+		}
+		if exits(address) {
+			return true
+		}
+		for _, key := range p.bundle.Keys {
+			if selector, ok := p.resolve(key.ID); ok && !slices.Contains(keys, key.ID) && exits(selector) {
+				keys = append(keys, key.ID)
+			}
+		}
+	}
+	return false
+}
+
+// cosignerAllows reports that the file has the cosigner of a declared key sign
+// a rekey of r's account to address.
+func (p *planner) cosignerAllows(id deployment.KeyID, r readyRekey, address string) bool {
+	witness := p.bundle.Needs(id).Witness
+	if witness == nil {
+		return false
+	}
+	if key, _ := p.bundle.Key(*witness); key.Inherits() {
+		return false
+	}
+	file, _ := p.plannedPolicy(*witness)
+	return file.Document != nil && slices.ContainsFunc(file.Document.RekeyPolicy, func(rule policy.RekeyRuleV1) bool {
+		return termNames(file.Document, rule.Sender, r.rekey.Network, r.account) &&
+			slices.ContainsFunc(rule.Targets, func(target string) bool { return termNames(file.Document, target, r.rekey.Network, address) })
+	})
 }
 
 // nodeLabel is a key's label, as a node lists it, to be shown: one that is no
@@ -236,17 +286,9 @@ func (a *RekeyAuthorizer) describe(account string) string {
 }
 
 // warnOtherAuthorizer warns that an account answers to neither itself nor the
-// target. From an address on the target's own rekey-to list, the account may
-// have been recovered, and the rekey would undo that.
+// target, nor an address the file lets it go to.
 func (p *planner) warnOtherAuthorizer(r readyRekey) {
 	auth := r.op.Authorizer.Address
-	if slices.Contains(p.rekeyList(r.rekey.To), auth) {
-		r.op.otherAuthorizer = WarningRekeyFromListed
-		p.warn(r.op.ID, WarningRekeyFromListed, fmt.Sprintf("%s answers to %s, on %s's rekey-to list: it may have been recovered there, which this rekey would undo",
-			r.rekey.Account.Ref(), auth, r.rekey.To))
-		return
-	}
-	r.op.otherAuthorizer = WarningRekeyFromOther
 	p.warn(r.op.ID, WarningRekeyFromOther, fmt.Sprintf("%s answers to %s, neither its own key nor %s: whoever holds that key signs the rekey. If the account left on purpose, leave it as it is",
 		r.rekey.Account.Ref(), auth, r.rekey.To))
 	// Whoever holds the authorizer's key has what the file still pays the

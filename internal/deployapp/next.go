@@ -39,12 +39,11 @@ const (
 	// each rekeyed account and says what is left to people. Everything the
 	// rekeys rely on is in place.
 	NextStatus NextCode = "status"
-	// NextDecideRekey: each account's holder decides whether to rekey it: it
-	// answers to an address on the target's rekey-to list, so it was probably
-	// recovered, and the rekey would undo that.
+	// NextDecideRekey: each account's holder decides whether to rekey it, as
+	// status says: it answers to a key that deploy finish does not have sign.
 	NextDecideRekey NextCode = "decide_rekey"
-	// NextRekey: each account's holder rekeys it, as status says. Everything
-	// the rekeys rely on is in place. Apply never rekeys.
+	// NextRekey: run deploy finish, which makes the rekeys. Everything they
+	// rely on is in place.
 	NextRekey NextCode = "rekey"
 )
 
@@ -64,14 +63,14 @@ type NextStep struct {
 // rekeyed before then would answer to a key whose policy is not in place. Nor
 // is apply named while there is a conflict: it would write nothing.
 func nextSteps(plan Plan) []NextStep {
-	order := []NextCode{NextResolveConflict, NextAllowDeploy, NextReviewChanges, NextNodeOperator, NextFixDeployment, NextApply, NextApplyAgain, NextStatus, NextDecideRekey, NextRekey}
+	order := []NextCode{NextResolveConflict, NextAllowDeploy, NextReviewChanges, NextNodeOperator, NextFixDeployment, NextApply, NextApplyAgain, NextStatus, NextRekey, NextDecideRekey}
 	var steps []NextStep
-	settled := !slices.ContainsFunc(plan.Ops, func(op Op) bool { return op.Kind != OpRekey && op.Status != StatusMatched })
+	inPlace := plan.inPlace()
 	conflict := slices.ContainsFunc(plan.Ops, func(op Op) bool { return op.Status == StatusConflict })
 	for _, op := range plan.Ops {
 		code := nextFor(op)
 		rekey := code == NextStatus || code == NextDecideRekey || code == NextRekey
-		if code == "" || rekey && !settled || code == NextApply && conflict {
+		if code == "" || rekey && !inPlace || code == NextApply && conflict {
 			continue
 		}
 		node := op.Node
@@ -134,10 +133,10 @@ func nextFor(op Op) NextCode {
 	case CodeDeployNotAllowed:
 		return NextAllowDeploy
 	case CodeRekeyPending:
-		if op.otherAuthorizer == WarningRekeyFromListed {
-			return NextDecideRekey
+		if op.finishable {
+			return NextRekey
 		}
-		return NextRekey
+		return NextDecideRekey
 	}
 	switch {
 	case op.Status != StatusBlocked:

@@ -50,7 +50,7 @@ func routedAssets(doc *policy.PolicyV1, network, account string) []uint64 {
 		if !route.NetworkWildcard && !slices.Contains(route.Networks, network) {
 			continue
 		}
-		if !slices.ContainsFunc(route.Sources, func(term string) bool { return isSource(doc, term, network, account) }) {
+		if !slices.ContainsFunc(route.Sources, func(term string) bool { return termNames(doc, term, network, account) }) {
 			continue
 		}
 		for _, name := range route.Assets {
@@ -63,8 +63,8 @@ func routedAssets(doc *policy.PolicyV1, network, account string) []uint64 {
 	return assets
 }
 
-// isSource reports that a route's source term takes in account on network.
-func isSource(doc *policy.PolicyV1, term, network, account string) bool {
+// termNames reports that an address term of doc takes in account on network.
+func termNames(doc *policy.PolicyV1, term, network, account string) bool {
 	name, isSet := strings.CutPrefix(term, "@")
 	if !isSet {
 		return term == "*" || term == account

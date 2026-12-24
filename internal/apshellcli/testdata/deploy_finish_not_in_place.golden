@@ -1,0 +1,23 @@
+Not in place yet
+
+NODE   ROLE    READ  STATE     ROUNDS  ENDPOINT
+vault  signer  ok    unlocked  1       vault ssh://vault:PORT
+
+NETWORK  GENESIS                                       AGREED BY
+mainnet  wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  vault
+
+Create now
+  gen:vault.a  -  creates a new native.ed25519 key
+  gen:vault.b  -  creates a new native.ed25519 key
+  gen:vault.d  -  creates a new native.ed25519 key
+
+Waiting
+  gen:vault.a-guard  dependency  after gen:vault.b, gen:vault.d
+  gen:vault.b-guard  dependency  after gen:vault.a, gen:vault.d
+  pol:vault          dependency  after gen:vault.a, gen:vault.a-guard, gen:vault.b, gen:vault.b-guard, gen:vault.d
+
+Unresolved
+  pol:vault  placeholders  checked with placeholders for vault.a, vault.a-guard, vault.b, vault.b-guard; checked again with the real selectors before filing
+
+Next
+  Run deploy apply, for gen:vault.a, gen:vault.b, gen:vault.d.

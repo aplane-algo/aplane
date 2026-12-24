@@ -335,9 +335,9 @@ func nextText(step deployapp.NextStep) string {
 	case deployapp.NextStatus:
 		return fmt.Sprintf("Run deploy status, or run it again after a minute, for %s: it reads who authorizes each account now, and says what is left to people.", ops)
 	case deployapp.NextDecideRekey:
-		return fmt.Sprintf("Each account's holder decides whether to rekey it: %s. It was probably recovered, which the rekey would undo.", ops)
+		return fmt.Sprintf("Each account's holder decides whether to rekey it: %s. It does not answer to its own key, so deploy finish leaves it alone. deploy status says how to rekey it by hand.", ops)
 	case deployapp.NextRekey:
-		return fmt.Sprintf("Each account's holder rekeys it, with the commands deploy status gives: %s. deploy never rekeys.", ops)
+		return fmt.Sprintf("Run deploy finish, for %s. It asks before each rekey.", ops)
 	case deployapp.NextApply:
 		return fmt.Sprintf("Run deploy apply, for %s.", ops)
 	}

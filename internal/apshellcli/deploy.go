@@ -16,7 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-const deployUsage = "deploy edit|show|plan|apply|status <file.net>"
+const deployUsage = "deploy edit|show|plan|apply|status|finish <file.net>"
 
 // errDeployNotInteractive is a deploy from anything but a line a person typed at
 // an interactive prompt.
@@ -45,6 +45,8 @@ func (r *REPLState) cmdDeploy(args []string, cctx *command.Context) (command.Res
 		return nil, r.deployApply(file)
 	case "status":
 		return nil, r.deployStatus(file)
+	case "finish":
+		return nil, r.deployFinish(file)
 	}
 	return nil, fmt.Errorf("usage: %s", deployUsage)
 }
