@@ -289,9 +289,11 @@ finance-cosigner allows a to be rekeyed to cold
   account go is its policy, which its operator can change.
 - **Each account has a cosigner key of its own**, named after the signer and the
   account, so a change for one touches no other. The signer's operator approves
-  one reference for each.
-- **Back up the cosigner.** An account that needs it for payments and has no
-  listed address can move nothing without it: `show` names those accounts.
+  one reference for each. Keep the signer's endpoint name once the accounts
+  exist: under another, the file asks for new cosigner keys, which their
+  programs do not hold.
+- **Back up the cosigner.** `show` names the accounts that can move nothing
+  without it, and those that could only go on paying each other.
 
 An account's program holds one cosigner. The nodes need your agent key as any
 node does ([Enrollment](#enrollment)), and the client that spends enrolls at

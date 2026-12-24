@@ -137,7 +137,7 @@ reserve needs Control.2 for payments
 reserve may be rekeyed anywhere with Control.2
 Control.2 allows reserve to be rekeyed to hot
 treasury, a, reserve fee at most 0.02 algo
-b fee at most 0.004 algo
+b fee at most 0.003 algo
 pool fee at most 0.003 algo
 `
 
@@ -375,12 +375,13 @@ func TestFeesAreTheHosts(t *testing.T) {
 	for i := range 300 {
 		many = append(many, types.Address{byte(i), byte(i>>8) + 1}.String())
 	}
-	short := func(fee uint64, recipients int, cosigner bool) bool {
+	short := func(fee uint64, recipients int, scope string) bool {
 		params := map[string]string{
 			boundary.ParameterSpendEffects: "pay", boundary.ParameterRecipients: strings.Join(many[:recipients], ","),
 			boundary.ParameterRekeyAuthority: boundary.RekeyRefused, boundary.ParameterMaxFee: strconv.FormatUint(fee, 10),
 		}
-		if cosigner {
+		if scope != "" {
+			params[boundary.ParameterRekeyAuthority], params[boundary.ParameterCosignerScope] = boundary.RekeySpendingKey, scope
 			params[hostmeta.CosignerPublicKeyParameter] = strings.Repeat("ab", keySize)
 		}
 		warnings, err := host.CreationWarnings(params)
@@ -389,11 +390,14 @@ func TestFeesAreTheHosts(t *testing.T) {
 		}
 		return len(warnings) > 0
 	}
-	if !short(minFalconFee-1, 1, false) || short(minFalconFee, 1, false) {
+	if !short(minFalconFee-1, 1, "") || short(minFalconFee, 1, "") {
 		t.Errorf("a transaction does not cost %d", minFalconFee)
 	}
-	if !short(cosignedFee-1, len(many), true) || short(cosignedFee, len(many), true) || short(cosignedFee, 1, true) {
+	if !short(cosignedFee-1, len(many), boundary.CosignerScopeAll) || short(cosignedFee, len(many), boundary.CosignerScopeAll) || short(cosignedFee, 1, boundary.CosignerScopeAll) {
 		t.Errorf("a cosigned transaction does not cost up to %d", cosignedFee)
+	}
+	if !short(cosignedRekeyFee-100, 1, boundary.CosignerScopeRekeyOnly) || short(cosignedRekeyFee, 1, boundary.CosignerScopeRekeyOnly) || short(cosignedRekeyFee, 17, boundary.CosignerScopeRekeyOnly) || short(cosignedRekeyFee, len(many), boundary.CosignerScopeRekeyOnly) {
+		t.Errorf("a cosigned rekey does not cost up to %d", cosignedRekeyFee)
 	}
 }
 
@@ -446,7 +450,9 @@ func TestCosignerRefusals(t *testing.T) {
 		"an exit to nobody":     {base + rest + "c2 allows y to be rekeyed to who\n", "line 14: who is no account"},
 		"an exit to itself":     {base + rest + "c2 allows y to be rekeyed to y\n", "line 14: y would be rekeyed to itself"},
 		"an exit to an anchor":  {base + rest + "account h : ed25519 anchor, guarded by falcon\nh may send algo to p\nh may never be rekeyed\nh fee at most 1 algo\nc2 allows y to be rekeyed to h\n", "line 18: h is an anchor"},
-		"a long key name":       {base + rest + "account " + strings.Repeat("a", 61) + " : falcon, bounded\n", "which is too long"},
+		"a long key name":       {base + rest + "account " + strings.Repeat("a", 60) + " : falcon, bounded\n" + strings.Repeat("a", 60) + " needs c1 for payments\n", "line 15: c1's key for"},
+		"a limit with no node":  {base + rest + "c9 refuses over 1 algo from x\n", "line 14: c9 is no cosigner this file declares"},
+		"an exit with no node":  {base + rest + "c9 allows y to be rekeyed to p\n", "line 14: c9 is no cosigner this file declares"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Compile([]byte(tt.text), testNames{})
@@ -454,6 +460,34 @@ func TestCosignerRefusals(t *testing.T) {
 				t.Fatalf("Compile() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// Accounts of one name on several signers have cosigner keys of their own,
+// whatever the signers are called.
+func TestCosignerKeysAreApart(t *testing.T) {
+	seen := map[string]string{}
+	for _, names := range [][2]string{{"eu", "treasury"}, {"us", "treasury"}, {"signer", "treasury"}, {"signer.eu", "treasury"}, {"signer.us", "treasury"}, {"finance", "eu-treasury"}, {"finance-eu", "treasury"}} {
+		network := compile(t, fmt.Sprintf("aplane network v1\nnetwork mainnet\nsigner %s\ncosigner c1\naccount %[2]s : falcon, bounded\n%[2]s may send algo to cold\n%[2]s needs c1 for payments\n%[2]s may never be rekeyed\n%[2]s fee at most 1 algo\n", names[0], names[1]))
+		label := network.witnessLabel(network.Accounts[0])
+		if other, taken := seen[label]; taken {
+			t.Errorf("%s's %s and %s share the key %s", names[0], names[1], other, label)
+		}
+		seen[label] = names[0] + "'s " + names[1]
+		if _, err := deployment.Parse(network.Files()[DeploymentFile]); err != nil {
+			t.Errorf("signer %s: %v", names[0], err)
+		}
+	}
+}
+
+// Only a cosigner's own key for an account can have too long a name, and not
+// before the signer in it is known.
+func TestLongNamesWithoutACosigner(t *testing.T) {
+	long := strings.Repeat("a", 58)
+	compile(t, strings.Replace(cosigned, "network mainnet", "network mainnet\naccount "+long+" : falcon, bounded\n"+long+" may send algo to hot\n"+long+" may never be rekeyed\n"+long+" fee at most 1 algo", 1))
+	_, problems := Check([]byte("aplane network v1\ncosigner c1\naccount "+long+" : falcon, bounded\n"+long+" needs c1 for payments\n"), testNames{})
+	if slices.ContainsFunc(problems, func(p Problem) bool { return p.Lacks == "" }) {
+		t.Errorf("problems = %+v", problems)
 	}
 }
 

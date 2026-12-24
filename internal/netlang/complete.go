@@ -79,10 +79,12 @@ func (c *completion) next() ([]string, string) {
 	if rest == nil {
 		return without(c.ruled(), subjects), c.words[len(c.words)-1]
 	}
-	if len(subjects) == 1 && slices.Contains(c.network.Cosigners, subjects[0]) {
-		return c.cosigner(subjects[0], rest)
-	}
+	cosigner := len(subjects) == 1 && slices.Contains(c.network.Cosigners, subjects[0])
 	switch done := rest[:len(rest)-1]; {
+	case cosigner && starts(done, "refuses", "over"):
+		return c.refuses(subjects[0], rest[2:])
+	case cosigner && starts(done, "allows"):
+		return c.allows(subjects[0], rest[1:])
 	case starts(done, "may", "send"):
 		return c.send(subjects, rest[2:])
 	case starts(done, "may", "be", "rekeyed", "only", "to"):
@@ -93,7 +95,15 @@ func (c *completion) next() ([]string, string) {
 		}
 		return []string{"0.01 algo"}, phrase(rest[3:])
 	}
-	return c.rules(subjects), phrase(rest)
+	var options []string
+	if cosigner {
+		options = c.cosignerRules(subjects[0])
+	}
+	// An account may have a cosigner's name.
+	if !cosigner || slices.Contains(c.ruled(), subjects[0]) {
+		options = append(options, c.rules(subjects)...)
+	}
+	return options, phrase(rest)
 }
 
 // starts are the first words of the statements the file can still take.
@@ -107,63 +117,94 @@ func (c *completion) starts() []string {
 	}
 	out = slices.Concat(out, []string{"cosigner", "account"}, c.ruled())
 	for _, cosigner := range c.network.Cosigners {
-		if payments, rekeys := c.cosigned(cosigner); len(payments)+len(rekeys) > 0 {
+		if len(c.cosignerRules(cosigner)) > 0 && !slices.Contains(out, cosigner) {
 			out = append(out, cosigner)
 		}
 	}
 	return out
 }
 
-// cosigner is what a line about cosigner name may say after it.
-func (c *completion) cosigner(name string, rest []string) ([]string, string) {
-	payments, rekeys := c.cosigned(name)
-	partial := rest[len(rest)-1]
-	switch done := rest[:len(rest)-1]; {
-	case starts(done, "refuses", "over"):
-		switch len(rest) {
-		case 3:
-			return nil, "" // The amount is the person's to give.
-		case 4:
-			return append([]string{"algo"}, oneWord(c.vocabulary.Assets(c.network.Name))...), partial
-		case 5:
-			return []string{"from"}, partial
+// refuses is what may follow "COSIGNER refuses over", in words.
+func (c *completion) refuses(name string, words []string) ([]string, string) {
+	partial := words[len(words)-1]
+	payments, _ := c.cosigned(name)
+	switch len(words) {
+	case 1:
+		return nil, "" // The amount is the person's to give.
+	case 2:
+		var assets []string
+		for _, a := range payments {
+			for _, send := range a.Sends {
+				for _, asset := range send.Assets {
+					if !a.capped(asset) && !slices.Contains(assets, asset.Name) {
+						assets = append(assets, asset.Name)
+					}
+				}
+			}
 		}
-		accounts, after := listed(rest[5:])
-		if after != nil {
+		return assets, partial
+	case 3:
+		return []string{"from"}, partial
+	}
+	accounts, after := listed(words[3:])
+	if after != nil {
+		return nil, ""
+	}
+	asset := Asset{Name: "algo"}
+	if !strings.EqualFold(words[1], asset.Name) {
+		var err error
+		if asset.ID, err = c.vocabulary.Asset(words[1], c.network.Name); err != nil {
 			return nil, ""
 		}
-		return without(payments, accounts), partial
-	case starts(done, "allows"):
-		accounts, after := listed(rest[1:])
-		switch {
-		case after == nil:
-			return without(rekeys, accounts), partial
-		case starts(after[:len(after)-1], "to", "be", "rekeyed", "to"):
-			return c.targets(accounts, after[4:])
-		}
-		return []string{"to be rekeyed to"}, phrase(after)
 	}
+	payments = slices.DeleteFunc(payments, func(a *Account) bool { return !a.maySend(asset) || a.capped(asset) })
+	return without(accountNames(payments), accounts), partial
+}
+
+// allows is what may follow "COSIGNER allows", in words.
+func (c *completion) allows(name string, words []string) ([]string, string) {
+	_, rekeys := c.cosigned(name)
+	accounts, after := listed(words)
+	switch {
+	case after == nil:
+		return without(accountNames(rekeys), accounts), words[len(words)-1]
+	case starts(after[:len(after)-1], "to", "be", "rekeyed", "to"):
+		return c.targets(accounts, after[4:])
+	}
+	return []string{"to be rekeyed to"}, phrase(after)
+}
+
+// cosignerRules are the statements that can still be made of cosigner name.
+func (c *completion) cosignerRules(name string) []string {
 	var options []string
-	if len(payments) > 0 {
+	if assets, _ := c.refuses(name, []string{"1", ""}); len(assets) > 0 {
 		options = append(options, "refuses over")
 	}
-	if len(rekeys) > 0 {
+	if _, rekeys := c.cosigned(name); len(rekeys) > 0 {
 		options = append(options, "allows")
 	}
-	return options, phrase(rest)
+	return options
 }
 
 // cosigned are the accounts whose payments, and whose rekeys, name signs.
-func (c *completion) cosigned(name string) (payments, rekeys []string) {
+func (c *completion) cosigned(name string) (payments, rekeys []*Account) {
 	for _, a := range c.network.Accounts {
 		if a.Cosigner == name && a.CosignedPayments {
-			payments = append(payments, a.Name)
+			payments = append(payments, a)
 		}
 		if a.Cosigner == name && a.CosignedRekeys {
-			rekeys = append(rekeys, a.Name)
+			rekeys = append(rekeys, a)
 		}
 	}
 	return payments, rekeys
+}
+
+func accountNames(accounts []*Account) []string {
+	names := make([]string, len(accounts))
+	for i, a := range accounts {
+		names[i] = a.Name
+	}
+	return names
 }
 
 // targets are who accounts may be rekeyed to, in a list that words starts.

@@ -2547,7 +2547,8 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
   spending_key` with one, scoped `rekey_only` when payments need none. No
   statement says that a cosigner signs everything: a rekey to a listed address
   never asks it. Each account has a witness key and a reference of its own,
-  `SIGNER-ACCOUNT`, so a cosigner's document governs one account and those that
+  `SIGNER--ACCOUNT` (a digest stands for an endpoint name no key label can
+  hold), so a cosigner's document governs one account and those that
   may be rekeyed to it. A limit is the document's, on every route. An ASA's
   decimals come from apshell's built-ins or cache.
 - **Anchors.** `ed25519 anchor, guarded by falcon` makes a native key and a

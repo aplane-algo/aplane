@@ -4,6 +4,7 @@
 package netlang
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strings"
@@ -104,9 +105,18 @@ type Account struct {
 }
 
 // witnessLabel is the label of the account's own key on its cosigner, and the
-// name the signer has it under. It names the signer too: a cosigner may serve
-// accounts of one name on several.
-func (n *Network) witnessLabel(a *Account) string { return n.node + "-" + a.Name }
+// name the signer has it under. A cosigner may serve accounts of one name on
+// several signers, which would each replace the others' policy for a key they
+// shared: so it holds the signer's alias, or a digest of one no label can hold.
+func (n *Network) witnessLabel(a *Account) string {
+	signer := n.Signer
+	if !keylabel.Valid(signer) {
+		digest := sha256.Sum256([]byte(signer))
+		signer = fmt.Sprintf("signer-%x", digest[:4])
+	}
+	// Two dashes tell finance and eu-treasury from finance-eu and treasury.
+	return signer + "--" + a.Name
+}
 
 // Guard is the label of the key that signs for the account once it is rekeyed,
 // or empty for one that is no anchor.
@@ -261,9 +271,6 @@ func (c *compiler) declare() {
 		if _, ok := c.names.Alias(a.Name); ok {
 			c.fail(declared.line, "%s is an apshell alias too, so a line that names it would read two ways: remove or rename the alias or, if the account is not made yet, give it another name", a.Name)
 		}
-		if label := c.network.witnessLabel(a); len(c.file.cosigners) > 0 && a.Kind.ruled() && !keylabel.Valid(label) {
-			c.fail(declared.line, "a cosigner's key for %s would be named %s, which is too long: %v", a.Name, label, keylabel.ErrInvalid)
-		}
 		if guard := a.Guard(); guard != "" {
 			if !keylabel.Valid(guard) {
 				c.fail(declared.line, "the guard of %s would be named %s, which is too long: %v", a.Name, guard, keylabel.ErrInvalid)
@@ -300,21 +307,35 @@ func (c *compiler) nameNodes() {
 	}
 }
 
+// declared reports whether the file declares cosigner, and fails line if not.
+func (c *compiler) declared(line int, cosigner string) bool {
+	if slices.Contains(c.network.Cosigners, cosigner) {
+		return true
+	}
+	c.fail(line, "%s is no cosigner this file declares: add a line such as: cosigner %s", cosigner, cosigner)
+	return false
+}
+
 // cosign has a's program ask for cosigner's signature. A program holds one.
 func (c *compiler) cosign(line int, a *Account, cosigner string) bool {
-	if !slices.Contains(c.network.Cosigners, cosigner) {
-		c.fail(line, "%s is no cosigner this file declares: add a line such as: cosigner %s", cosigner, cosigner)
+	if !c.declared(line, cosigner) {
 		return false
 	}
 	if a.Cosigner != "" && a.Cosigner != cosigner {
 		c.fail(line, "%s has the cosigner %s already, and an account's program holds one", a.Name, a.Cosigner)
 		return false
 	}
+	if label := c.network.witnessLabel(a); a.Cosigner == "" && c.network.Signer != "" && !keylabel.Valid(label) {
+		c.fail(line, "%s's key for %s would be named %s, which is too long: %v", cosigner, a.Name, label, keylabel.ErrInvalid)
+	}
 	a.Cosigner = cosigner
 	return true
 }
 
 func (c *compiler) capPayments(statement capStatement) {
+	if !c.declared(statement.line, statement.cosigner) {
+		return
+	}
 	asset, ok := c.asset(statement.line, statement.asset)
 	if !ok {
 		return
@@ -340,9 +361,9 @@ func (c *compiler) capPayments(statement capStatement) {
 		switch {
 		case !a.CosignedPayments || a.Cosigner != statement.cosigner:
 			c.fail(statement.line, "%s signs no payment of %s, so it can refuse none: \"%s needs %s for payments\" has it sign them", statement.cosigner, a.Name, a.Name, statement.cosigner)
-		case !slices.ContainsFunc(a.Sends, func(s Send) bool { return containsAsset(s.Assets, asset) }):
+		case !a.maySend(asset):
 			c.fail(statement.line, "%s may send no %s", a.Name, asset)
-		case slices.ContainsFunc(a.Caps, func(x Cap) bool { return x.Asset.ID == asset.ID }):
+		case a.capped(asset):
 			c.fail(statement.line, "%s has a limit on %s already", a.Name, asset)
 		default:
 			a.Caps = append(a.Caps, Cap{Asset: asset, Text: statement.amount, Units: units})
@@ -350,11 +371,23 @@ func (c *compiler) capPayments(statement capStatement) {
 	}
 }
 
+func (a *Account) maySend(asset Asset) bool {
+	return slices.ContainsFunc(a.Sends, func(s Send) bool { return containsAsset(s.Assets, asset) })
+}
+
+// capped reports whether its cosigner limits what it signs of asset.
+func (a *Account) capped(asset Asset) bool {
+	return slices.ContainsFunc(a.Caps, func(x Cap) bool { return x.Asset.ID == asset.ID })
+}
+
 func containsAsset(assets []Asset, asset Asset) bool {
 	return slices.ContainsFunc(assets, func(a Asset) bool { return a.ID == asset.ID })
 }
 
 func (c *compiler) exit(statement exitStatement) {
+	if !c.declared(statement.line, statement.cosigner) {
+		return
+	}
 	accounts := c.subjects(statement.line, statement.accounts)
 	to := c.targets(statement.line, statement.to, accounts)
 	for _, a := range accounts {

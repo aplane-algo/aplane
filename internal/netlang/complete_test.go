@@ -103,6 +103,8 @@ cosigner c2
 cosigner c3
 till needs c1 for payments
 b may be rekeyed anywhere with c2
+a, till may send algo, gold to d
+c1 refuses over 5 gold from till
 `
 
 func TestCompleteCosigners(t *testing.T) {
@@ -119,13 +121,16 @@ func TestCompleteCosigners(t *testing.T) {
 		"c1 ":                               "refuses over",
 		"c1 refuses o":                      "refuses over",
 		"c1 refuses over ":                  "",
-		"c1 refuses over 1 ":                "algo|usdc",
+		"c1 refuses over 1 ":                "algo",
 		"c1 refuses over 1 algo ":           "from",
 		"c1 refuses over 1 algo from ":      "till",
 		"c1 refuses over 1 algo from till":  "till",
 		"c1 refuses over 1 algo from till ": "",
 		"c2 refuses over 1 algo from ":      "",
 		"c2 ":                               "allows",
+		"c1 refuses over 1 gold from ":      "",
+		"c1 refuses over 1 usdc from ":      "",
+		"c1 refuses over 1 silver from ":    "",
 		"c2 allows ":                        "b",
 		"c2 allows b ":                      "to be rekeyed to",
 		"c2 allows b to be ":                "to be rekeyed to",
@@ -136,6 +141,23 @@ func TestCompleteCosigners(t *testing.T) {
 		options, _ := Complete([]byte(unfinishedCosigned), typed, words{testNames{}})
 		if got := strings.Join(options, "|"); got != want {
 			t.Errorf("Complete(%q) = %q, want %q", typed, got, want)
+		}
+	}
+}
+
+// An account that has a cosigner's name is offered both one's lines, and a
+// cosigner that limits all it signs is offered no more limits.
+func TestCompleteSharedAndSpentNames(t *testing.T) {
+	const text = "aplane network v1\nnetwork mainnet\nsigner s\ncosigner c1\naccount c1 : falcon, bounded\nc1 needs c1 for payments\nc1 may send algo to cold\nc1 fee at most 1 algo\n"
+	for limit, want := range map[string]string{
+		"":                                 "refuses over|may send|may be rekeyed only to|may never be rekeyed|may be rekeyed anywhere with c1",
+		"c1 refuses over 1 algo from c1\n": "may send|may be rekeyed only to|may never be rekeyed|may be rekeyed anywhere with c1",
+	} {
+		if options, _ := Complete([]byte(text+limit), "c1 ", words{testNames{}}); strings.Join(options, "|") != want {
+			t.Errorf("with %q offers %q, want %q", limit, options, want)
+		}
+		if options, _ := Complete([]byte(text+limit), "c", words{testNames{}}); !slices.Equal(options, []string{"cosigner", "c1"}) {
+			t.Errorf("with %q starts with %q", limit, options)
 		}
 	}
 }

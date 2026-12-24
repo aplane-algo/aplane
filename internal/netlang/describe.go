@@ -58,8 +58,10 @@ const (
 	// minFalconFee is the least a transaction by an account's Falcon program
 	// costs, in microAlgos.
 	minFalconFee = 2_000
-	// cosignedFee is the most one costs alone that a cosigner signs too.
-	cosignedFee = 4_000
+	// cosignedFee is the most one costs alone that a cosigner signs too, and
+	// cosignedRekeyFee where it signs only rekeys.
+	cosignedFee      = 4_000
+	cosignedRekeyFee = 3_100
 )
 
 // Describe says what the network means, from what its programs and policies
@@ -76,14 +78,16 @@ func (n *Network) Describe() Description {
 	if len(anchors) > 0 {
 		d.Notes = append(d.Notes, fmt.Sprintf("The rules of %s are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.", and(anchors)))
 	}
-	var short, shortCosigned, capped []string
+	var short, shortPayments, shortRekeys, capped []string
 	for _, a := range n.Accounts {
 		switch {
 		case a.MaxFee == 0:
 		case a.MaxFee < minFalconFee:
 			short = append(short, a.Name)
-		case a.Cosigner != "" && a.MaxFee < cosignedFee:
-			shortCosigned = append(shortCosigned, a.Name)
+		case a.CosignedPayments && a.MaxFee < cosignedFee:
+			shortPayments = append(shortPayments, a.Name)
+		case !a.CosignedPayments && a.CosignedRekeys && a.MaxFee < cosignedRekeyFee:
+			shortRekeys = append(shortRekeys, a.Name)
 		}
 		if len(a.Caps) > 0 {
 			capped = append(capped, a.Name)
@@ -92,12 +96,19 @@ func (n *Network) Describe() Description {
 	if len(short) > 0 {
 		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s is too low to pay for a transaction, which costs %s ALGO or more with a Falcon key. An account under it can move only in a group that another account pays for.", and(short), asaset.FormatUnits(minFalconFee, 6)))
 	}
-	if len(shortCosigned) > 0 {
-		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s may be too low: a transaction that a cosigner signs too can cost %s ALGO.", and(shortCosigned), asaset.FormatUnits(cosignedFee, 6)))
+	if len(shortPayments) > 0 {
+		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s may be too low: a transaction that a cosigner signs too can cost %s ALGO.", and(shortPayments), asaset.FormatUnits(cosignedFee, 6)))
+	}
+	if len(shortRekeys) > 0 {
+		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s may be too low for a rekey: one that a cosigner signs too can cost %s ALGO.", and(shortRekeys), asaset.FormatUnits(cosignedRekeyFee, 6)))
 	}
 	for _, cosigner := range n.Cosigners {
-		if held := n.heldWith(cosigner); len(held) > 0 {
-			d.Notes = append(d.Notes, fmt.Sprintf("Without %s, nothing can leave %s. If its keys are lost, so is what is there: have its operator back it up before you fund the account.", cosigner, and(held)))
+		stuck, confined := n.dependOn(cosigner)
+		if len(stuck) > 0 {
+			d.Notes = append(d.Notes, fmt.Sprintf("Without %s, nothing can leave %s. If its keys are lost, so is what is there: have its operator back it up before you fund the account.", cosigner, and(stuck)))
+		}
+		if len(confined) > 0 {
+			d.Notes = append(d.Notes, fmt.Sprintf("Without %s, nobody can rekey %s. If its keys are lost, what is there can go only where these payments go: have its operator back it up before you fund the account.", cosigner, and(confined)))
 		}
 	}
 	if slices.ContainsFunc(n.Accounts, func(a *Account) bool { return a.Kind.ruled() }) {
@@ -110,16 +121,19 @@ func (n *Network) Describe() Description {
 	return d
 }
 
-// heldWith are the accounts that can move nothing without cosigner: it signs
-// their payments, and no key alone can rekey them.
-func (n *Network) heldWith(cosigner string) []string {
-	var out []string
+// dependOn are the accounts that no key can rekey without cosigner: those that
+// can move nothing at all without it, and those that can still make payments.
+func (n *Network) dependOn(cosigner string) (stuck, confined []string) {
 	for _, a := range n.Accounts {
-		if a.Cosigner == cosigner && a.CosignedPayments && a.rekeyRule && len(a.RekeyTo) == 0 {
-			out = append(out, a.Name)
+		switch {
+		case a.Cosigner != cosigner:
+		case a.CosignedPayments && a.rekeyRule && len(a.RekeyTo) == 0:
+			stuck = append(stuck, a.Name)
+		case a.CosignedRekeys && !a.CosignedPayments:
+			confined = append(confined, a.Name)
 		}
 	}
-	return out
+	return stuck, confined
 }
 
 // Since is what d says that earlier did not: accounts with their new rules, new

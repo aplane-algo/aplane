@@ -8,7 +8,7 @@
   "reject_clawback": true,
   "always_review_warnings": true,
   "auto_approve_self_noop_transfer": false,
-  "max_fee_microalgos": "4000",
+  "max_fee_microalgos": "3000",
   "transaction_types": {
     "*": "reject",
     "pay": "allow"

@@ -1,12 +1,12 @@
 {
   "format": "aplane.policy.v1",
   "role": "cosigner",
-  "key": "@finance-cosigner.vault-b",
+  "key": "@finance-cosigner.vault--b",
   "reject_close_remainder": true,
   "reject_asset_close": true,
   "reject_clawback": true,
   "reject_rekey": true,
-  "max_fee_microalgos": "4000",
+  "max_fee_microalgos": "3000",
   "transaction_types": {
     "*": "reject",
     "pay": "allow"

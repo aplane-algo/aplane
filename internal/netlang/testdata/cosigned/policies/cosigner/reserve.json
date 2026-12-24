@@ -1,7 +1,7 @@
 {
   "format": "aplane.policy.v1",
   "role": "cosigner",
-  "key": "@cosigner.vault-reserve",
+  "key": "@cosigner.vault--reserve",
   "reject_close_remainder": true,
   "reject_asset_close": true,
   "reject_clawback": true,
