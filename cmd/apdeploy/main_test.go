@@ -404,6 +404,10 @@ func TestCommandsAgainstNodes(t *testing.T) {
 	if !strings.Contains(got.stderr, "Its host key is "+hostKey+".") || !strings.Contains(got.stderr, "Trust this host key? [y/N]: ") {
 		t.Fatalf("enroll prompted %q", got.stderr)
 	}
+	// The host key stays trusted when the request then fails, so it is told.
+	if got := runApdeploy(t, "y\n", "-d", dir, "enroll", "control", "--label", strings.Repeat("x", 500)); got.code != exitFailed || got.stdout != "Pinned its host key "+ssh.FingerprintSHA256(control.Server.HostPublicKey())+"\n" {
+		t.Fatalf("enroll control with a label it refuses = %+v", got)
+	}
 	if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK || got.stdout != "enrolled "+fingerprint+"\n" || got.stderr != "" {
 		t.Fatalf("enroll vault again = %+v, want no question", got)
 	}

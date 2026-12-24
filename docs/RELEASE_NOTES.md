@@ -42,6 +42,12 @@ before it was renamed `enroll`.
   `$APCLIENT_DATA/apdeploy`, and give each endpoint the name your deployment
   files use.
 
+- **Endpoints.** An endpoint URL's host must be a DNS name or an IP address:
+  a percent-encoded one could hold any text, and people paste commands with the
+  URL in them. An alias no longer changes between a cosigner and another role.
+  `endpoints discover-cosigners` reports and skips a cosigner that has not
+  enrolled this client, instead of stopping.
+
 - **An endpoint may be another signer.** `role: other-signer` in
   `endpoints.yaml`, from `endpoints create` or `import`, is a further signer
   beside the one `signer` endpoint `connect` and `enroll` use by default. Any
