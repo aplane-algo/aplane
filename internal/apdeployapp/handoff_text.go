@@ -48,17 +48,17 @@ func stepNotes(steps []HumanStep, agent string) []string {
 }
 
 // describeSteps sets the steps' Text, from the operations and the keys they
-// name, and the URL apdeploy reaches each node at, from its own list of nodes.
+// name, and the endpoint of each node.
 // Of what a node sent, a line holds only values of their kind (recognised)
 // and an op's Review, which names at most a rule of its policy; and no control or
 // invisible character.
-func describeSteps(steps []HumanStep, ops map[string]*Op, handoffs []NodeHandoff, urls map[string]string) {
+func describeSteps(steps []HumanStep, ops map[string]*Op, handoffs []NodeHandoff, nodes map[string]*NodeSummary) {
 	for i := range steps {
 		step := &steps[i]
 		var lines []string
 		switch step.Code {
 		case StepSpender:
-			lines = spenderLines(*step, urls)
+			lines = spenderLines(*step, nodes)
 		case StepFund:
 			lines = fundLines(*step)
 		case StepDecideRekey:
@@ -100,11 +100,17 @@ func stepLines(step HumanStep) []string {
 }
 
 // spenderLines say how an apshell is enrolled as a client of the step's
-// signer and its cosigners, each at the URL apdeploy reaches it at, with the
-// endpoint alias its name in the file. One apshell holds at most
+// signer and its cosigners, each at the URL and under the endpoint alias and
+// role apdeploy uses: the commands serve the apshell that shares them, which
+// has the endpoints already, and one with a directory of its own. One apshell holds at most
 // config.MaxClientCosignerEndpoints cosigners, so more are split among
 // several, each enrolled with the signer.
-func spenderLines(step HumanStep, urls map[string]string) []string {
+func spenderLines(step HumanStep, nodes map[string]*NodeSummary) []string {
+	signer := nodes[step.Node]
+	role, enroll, connect := config.ClientEndpointRoleSigner, "enroll", "connect"
+	if signer.endpointRole == config.ClientEndpointRoleOtherSigner {
+		role, enroll, connect = signer.endpointRole, "enroll --endpoint "+signer.Endpoint, "connect "+signer.Endpoint
+	}
 	lines := []string{"Spender     An apshell data directory enrolled as a client of " + strings.Join(append([]string{step.Node}, step.CosignerNodes...), ", ") + "."}
 	groups := slices.Collect(slices.Chunk(step.CosignerNodes, config.MaxClientCosignerEndpoints))
 	in, client := "In apshell, with that file:", "the client"
@@ -116,19 +122,19 @@ func spenderLines(step HumanStep, urls map[string]string) []string {
 	file := step.Node + ".endpoint.json"
 	lines = append(lines,
 		step.Node+"'s operator exports its endpoint, at the URL apdeploy uses: give the client's own if it reaches the node otherwise.",
-		"    apadmin endpoint export --url "+urls[step.Node]+" --out "+file,
+		"    apadmin endpoint export --url "+signer.URL+" --out "+file,
 		in,
-		"    endpoints import --alias "+step.Node+" --role signer "+file,
-		"    enroll",
+		"    endpoints import --alias "+signer.Endpoint+" --role "+role+" "+file,
+		"    "+enroll,
 		step.Node+"'s operator approves "+client+" in apadmin.")
 	for i, group := range groups {
 		then := "Then, in that apshell:"
 		if len(groups) > 1 {
 			then = fmt.Sprintf("Then, in apshell %d of %d:", i+1, len(groups))
 		}
-		lines = append(lines, then, "    connect")
+		lines = append(lines, then, "    "+connect)
 		for _, node := range group {
-			lines = append(lines, "    endpoints add "+urls[node]+" --alias "+node)
+			lines = append(lines, "    endpoints add "+nodes[node].URL+" --alias "+nodes[node].Endpoint)
 		}
 	}
 	if len(groups) > 0 {

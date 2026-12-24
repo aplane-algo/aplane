@@ -41,12 +41,12 @@ var _ chatEngine = (*apdeployapp.Chat)(nil)
 
 // chatOptions are the chat command's flags.
 type chatOptions struct {
-	workspace, clientData string
-	plain                 bool
+	workspace string
+	plain     bool
 }
 
 // runChat talks with the first model provider plugin of the client data
-// root over the tools of workspace, in the chat window, or line by line
+// directory dir over the tools of workspace, in the chat window, or line by line
 // when asked for or when stdin or stdout is no terminal.
 func runChat(ctx context.Context, dir string, options chatOptions, stdin io.Reader, stdout, stderr io.Writer) int {
 	agent, err := apdeployapp.Open(dir)
@@ -57,7 +57,7 @@ func runChat(ctx context.Context, dir string, options chatOptions, stdin io.Read
 	if err != nil {
 		return fail(stderr, err)
 	}
-	host, err := apdeployapp.OpenModelHost(options.clientData)
+	host, err := apdeployapp.OpenModelHost(dir)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -284,7 +284,7 @@ func consentText(provider string, consent *apdeployapp.ChatConsent) string {
 		fmt.Fprintf(&b, "%s%s\n", label, nodeText(node))
 	}
 	if len(consent.Nodes) == 0 {
-		b.WriteString("  nodes      none: add one with apdeploy node add\n")
+		b.WriteString("  nodes      none: add one in apshell with endpoints create\n")
 	}
 	b.WriteString(`
 Everything the model reads leaves this machine for the provider: what you

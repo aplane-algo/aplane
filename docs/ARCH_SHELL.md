@@ -1973,7 +1973,7 @@ submission output, which lists the IDs, and nothing of the outcome.
 | `enroll` | Client enrollment needs interactive host trust; run it in a real apshell |
 | `cosigner` | `cosigner status` is unavailable through MCP; use apshell directly |
 | `endpoints add` | Guided cosigner endpoint setup needs interactive host trust and an operator approval wait; other `endpoints` subcommands remain structured |
-| `endpoints create --role signer` | Through MCP a signer endpoint comes only from the operator's exported envelope, by `endpoints import`; `create` of a cosigner endpoint remains structured |
+| `endpoints create --role signer` or `other-signer` | Through MCP a signer endpoint comes only from the operator's exported envelope, by `endpoints import`; `create` of a cosigner endpoint remains structured |
 | `plugins enable`, `plugins disable` | Which plugins run in apshell, and may ask the signer to sign, is for a person to decide; `plugins` and `plugins <name>` remain structured |
 | `clear`, `cls` | Terminal clearing has no machine meaning |
 | `quit`, `exit`, `q` | Use MCP disconnect instead |
@@ -2378,32 +2378,28 @@ else, so nothing listens on the agent's machine.
 
 ### Credential Directory
 
-`-d DIR`, or `APDEPLOY_DATA` when `-d` is not given, or else the `apdeploy`
-directory in the client data root (`-client-data DIR`, or `APCLIENT_DATA`).
-With none of them a command refuses to run.
+The `apdeploy` directory in the client data directory, which is `-d DIR` or
+`APCLIENT_DATA`, as for apshell. With neither, a command refuses to run. The
+two clients share the endpoints and the pinned host keys in it, not a
+credential: apdeploy's key is its own.
 
 | Path | Mode | Content |
 |---|---|---|
-| `DIR/` | 0700 | The directory |
+| `DIR/apdeploy/` | 0700 | The directory |
 | `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
 | `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apdeploy never reads it |
-| `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one, and only `node remove` removes one |
-| `nodes.yaml` | 0600 | `schema: aplane.apdeploy-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
-| `apply.lock` | 0600 | Empty. `deployment apply`, `node add`, `node remove`, and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
+| `apply.lock` | 0600 | Empty. `deployment apply` and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
 
 - **Every command but `init`** refuses the directory when it is missing, a
   symlink, not a directory, or has any group or other permission bit, and
-  refuses `id_ed25519`, `known_hosts`, `nodes.yaml` or `apply.lock` when one
-  is a symlink, not a regular file, or has a group or other bit. A missing
+  refuses `id_ed25519` or `apply.lock` when one is a symlink, not a regular file, or has a group or other bit. A missing
   directory or key is `ErrNoCredentials`, the rest `ErrUnsafeCredentials`.
-  The check covers the directory and its files, not the directory's
-  ancestors. The path is cleaned first, so `link/` cannot pass a symlinked
-  directory off as one.
+  The check covers the directory and its files, not the client data directory
+  around it, whose endpoints and pins are guarded as they are for apshell.
 - **`init`** makes the directory, 0700, or narrows an existing one to 0700
   and says so on stderr, even when it then fails. When the directory had a
-  group or other write bit, it adds that another user could have changed
-  its files meanwhile, and names the ones to check: `known_hosts` and
-  `nodes.yaml`, and `id_ed25519.pub` too when init failed before writing it.
+  group or other write bit and init failed before writing `id_ed25519.pub`, it
+  adds that another user could have changed that file meanwhile.
   It refuses a symlinked directory, and a key that is a symlink or open to
   group or other users, which another user may have read: it narrows the
   directory, never a key. It never replaces a key, which a node may have
@@ -2416,30 +2412,22 @@ With none of them a command refuses to run.
 - **The key file is the only credential.** Every connection sets
   `RequireIdentityFile`: a missing key is `ErrNoIdentityKey`, never a new key
   or the SSH agent's keys.
-- **`nodes.yaml`** is read strictly (`generictemplate.DecodeStrictYAML`,
-  string scalars only): unknown fields, duplicate keys, aliases, merge keys
-  and a second document are refused, and so is a file over 256 KiB. A name
-  follows the key label grammar (`internal/keylabel`). A URL is
-  `ssh://host[:port]` through `endpointrefs.ParseURL` and nothing more, no
-  user, path, query or fragment. Its host is an IP address, stored in its
-  canonical form and without a zone, or a DNS name, stored in lower case
-  without a trailing dot, of letters, digits, `-` and `_`; anything else is
-  refused, a known_hosts pattern's `*`, `?`, `!` or `,` among it, so a pin is
-  for one host. The URL is stored with its port, 1127 when none is given.
-  One URL has one name, compared in that canonical form, so a deployment
-  cannot bind a node twice. A name and a URL are safe to print as they are.
-  A file apdeploy cannot read, an entry the rules above refuse included, is
-  `ErrInvalidNodesFile`, a failure and not a usage error. The file is
-  written atomically (`fsutil.WriteFileDurable`). No node state is cached: a
+- **The nodes are the endpoints** in the client data directory's
+  `endpoints.yaml` (`config.LoadClientEndpointRegistry`; see
+  [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#endpoint-registry)), whatever their
+  role: a node's name is its alias, and the node says its own role. apdeploy
+  reads the file and never writes it: a person adds a node in apshell. (An
+  assistant over apshell's own MCP can still create and delete cosigner
+  endpoints and delete an `other-signer`; a node at a new address stays refused
+  until a person runs `enroll`.) A signer other than the client's default has the role
+  `other-signer`. An endpoint's `known_hosts_path` applies to apdeploy; its
+  `identity_file` is apshell's key and does not. No node state is cached: a
   command reads the node.
 
 ### Commands
 
 ```
 apdeploy [-d DIR] init
-apdeploy [-d DIR] node add NAME ssh://host[:port]
-apdeploy [-d DIR] node remove NAME
-apdeploy [-d DIR] node list
 apdeploy [-d DIR] enroll NAME [--label TEXT]
 apdeploy [-d DIR] status [NAME]
 apdeploy [-d DIR] keys NODE [--json]
@@ -2458,21 +2446,18 @@ apdeploy [-d DIR] policy context NODE [--json]
 apdeploy [-d DIR] policy template NODE [--json]
 apdeploy policy template --role signer|cosigner [--json]
 apdeploy [-d DIR] --mcp --workspace WORKSPACE
-apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
 apdeploy --version
 ```
 
 | Command | What it does |
 |---|---|
 | `init` | Makes the credential directory and key, or reports the key there, writes `id_ed25519.pub`, and prints the key's fingerprint and public key |
-| `node add` | Checks the name and URL and refuses a duplicate before connecting. Then connects once under the agent key and, for a host with no pin, shows its host key fingerprint: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. The approved key is pinned in `known_hosts` at once. The node refusing the not yet enrolled key is expected, since the host key is checked first. It holds `apply.lock` throughout, the prompt included, so an apply, or another `node add` or `node remove`, is refused meanwhile. `nodes.yaml` is then read again, since a person may have edited it while the prompt waited, the name and URL checked against it again, and the node recorded. The output names the host key, pinned now or already. A failure after the approval leaves the pin and records no node, so a retry uses the pin, asks nothing, and shows the fingerprint again; any other failure records nothing. A node written but whose directory sync failed (`fsutil.ErrPublishedNotDurable`) is recorded, with a warning |
-| `node remove` | Forgets a node: removes its host key from `known_hosts`, then its entry from `nodes.yaml`, and prints the fingerprint it no longer trusts. See **Host keys**. It asks the node nothing, so the node may still enroll the agent's key, and the output says who revokes it |
-| `node list` | The nodes, by name |
-| `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left |
+| `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left. For a node with no pinned host key it first connects once under the agent's key and shows the key: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. See **Host keys** |
 | `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
 | `keys`, `keytypes`, `references` | `list_keys`, `list_keytypes` and `list_references` for a person (`Agent.Keys`, `KeyTypes`, `References`, which the tools call): a table of each key's selector, label, type and generator; each type with the parameters it takes; each reference's name, type and Witness Key ID. `--json` prints the tool's result |
 | `change list` | `list_changes` (`Agent.Changes`): a page of this agent's changes on NODE, newest first, a line each with its ID, state, filing time and subject, and a stale mark or the operator's reason under it. A page that is not the last ends with the command for the next, `--cursor` set; `--json` prints the tool's result |
-| `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is a name from `nodes.yaml`, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
+| `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is an endpoint alias, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 | `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
 | `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
@@ -2481,25 +2466,13 @@ apdeploy --version
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
 | `chat` | Talks with a model provider plugin's model over the tools, in a window or line by line, until the person leaves; exit 0 then. See [apdeploy chat](#apdeploy-chat) |
 
-**Host keys.** Only `node add` trusts a host key on first use, and only
-interactively. Every other connection sets no approval handler, so a host
-with no pin is `ErrUnknownHostKey`, which `enroll` and `status` report with
-apdeploy's advice: only `node add` pins a host key, so remove the node with
-`node remove` and add it again. A pin that differs is always
-`ErrHostKeyMismatch`, never replaced, so a node whose host key did change is
-pinned again the same way, with the new fingerprint shown and approved.
-
-`node remove` takes the pin first: a run interrupted between the two files
-leaves a node that no command trusts, and the next run finishes it. It
-removes the `known_hosts` lines for that host and port alone, hashed ones
-included, and keeps every other line byte for byte. A line written by hand
-that names other hosts too, or a marker such as `@cert-authority`, makes it
-refuse and change nothing, since editing it would change what another host is
-trusted by. It holds `apply.lock`, so it never removes a node an apply is
-using. The lines it names are found in the same reading of `known_hosts` that
-it writes back. Before anything else it syncs the credential directory, so
-running it again after a failed sync puts what that run changed on disk, even
-when the node is gone already.
+**Host keys.** apdeploy and apshell share the pins: the endpoint's
+`known_hosts` file. Only `enroll` trusts a host key on first use, and only
+interactively; a pin apshell made serves as well. Every other connection sets
+no approval handler, so a host with no pin is `ErrUnknownHostKey`, reported
+with apdeploy's advice to run `enroll`. A pin that differs is always
+`ErrHostKeyMismatch`, never replaced: a person checks the new key with the
+node's operator, removes the old line from `known_hosts`, and enrolls again.
 
 **Status** is node-level: whether apdeploy can work on the node, not whether
 a deployment has converged. A node that cannot be read is reported with a
@@ -2510,12 +2483,12 @@ code, and the other nodes are still read:
 | `ok` | The node answered and holds the key in the agent role |
 | `not_agent` | The node answered but holds the key in another role |
 | `not_enrolled` | The node refused the key: its enrollment is pending, rejected or revoked, which the node does not tell apart |
-| `host_key_unknown` | `known_hosts` pins no host key for the node |
+| `host_key_unknown` | The endpoint's `known_hosts` file pins no host key for the node |
 | `host_key_mismatch` | The node's host key is not the one pinned |
 | `unavailable` | The node could not be reached or did not answer |
 
 ```text
-$ apdeploy -d ~/.apdeploy status
+$ apdeploy status
 NODE              STATUS        NODE ROLE  STATE     AGENT ROLE  CHANGES
 finance-cosigner  not_enrolled  -          -         -           -
 finance-signer    ok            signer     unlocked  agent       review
@@ -2524,10 +2497,10 @@ finance-cosigner: the node refuses this agent's key: its enrollment is pending, 
 
 **Output.** Results go to stdout; prompts, warnings and logs go to stderr.
 Text a node sent, an error, and a path the operator gave are escaped with
-`termsafe.Line`; a node name, a URL and an enrollment label are printed as
-they are, since only text safe to show passes their checks. The exit code
+`termsafe.Line`, and so is a URL; an endpoint alias and an enrollment label are
+printed as they are, since only text safe to show passes their checks. The exit code
 is 0 on success, `-h` included, which prints apdeploy's usage after any
-command. It is 1 when a command fails, an unreadable `nodes.yaml` included,
+command. It is 1 when a command fails, an unreadable `endpoints.yaml` included,
 when `status` finds a node that is not `ok`, when `deployment plan` or
 `deployment apply` has an operation blocked, in conflict or to withdraw (a
 wait is 0), when `deployment status` finds the deployment `blocked` or in
@@ -2575,7 +2548,7 @@ rekeys:
 
 | Field | Rule |
 |---|---|
-| `nodes.<node>` | A name in the label grammar. `endpoint` is a node name from `nodes.yaml`, bound once; `role` is `signer` or `cosigner`, checked against the node; `default`, optional, is the policy file to make the node default |
+| `nodes.<node>` | A name in the label grammar. `endpoint` is an endpoint alias in `endpoints.yaml`, bound once, and so is the URL it names; `role` is `signer` or `cosigner`, checked against the node; `default`, optional, is the policy file to make the node default |
 | `keys.<node>.<label>` | `key_type`, a witness's on a cosigner and an account's on a signer; `parameters` (strings, or lists of strings joined with commas) or `boundary` (an `aplane.boundary.v1` file), never both; `policy`, a file or `inherit`; `expected_selector`, optional, pins the key to one address or Witness Key ID |
 | `references[]` | Imports a declared witness's public key on a signer, under a canonical name. A node has one reference to a witness |
 | `assets[]` | Adds an asset to a node's ASA set. `asset_id` is a plain decimal number, so no other YAML number form is read as another asset |
@@ -2897,7 +2870,7 @@ decided.
   node, as many as a node holds for one agent. An interrupt ends the run
   with an error and exit 1, after printing every write that was sent; the one
   under way is `unknown`. A second apply with the same credential directory is
-  refused (`ErrApplyRunning`), as a `node add` or `node remove` is.
+  refused (`ErrApplyRunning`).
 - **Next steps** (`NextCode`) name who acts: `resolve_conflict`,
   `review_changes` (with the node and its change IDs), `node_operator`,
   `fix_deployment`, `apply`, `apply_again`, `status`, `decide_rekey`, `rekey`.
@@ -2940,7 +2913,8 @@ access token, no balance, and not whether an account can spend.
   and at most 12 cosigners; its text gives the operator's `apadmin endpoint
   export`, then `endpoints import` and `enroll` in apshell, then `connect` and
   an `endpoints add` for each cosigner, at the URL apdeploy reaches each node
-  at, the alias its name in the file; past 12 cosigners, the `endpoints add`
+  at, under its endpoint's alias and role, so they also serve the apshell that
+  shares those endpoints; past 12 cosigners, the `endpoints add`
   lines come in groups of 12, one apshell each, every one enrolled with the
   signer); then `fund` for every account still to be rekeyed,
   before `rekey` for any; then `check`, or `test_spend` once converged. Each
@@ -3006,8 +2980,8 @@ whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
 | `write_files`, `read_files` | The workspace's files |
 | `reference` | `docs/USER_APDEPLOY_MCP_MANUAL.md`, embedded by `internal/docassets` |
 
-- **What only a person does has no tool**: `init`, `node add`, `node remove` and
-  `enroll`, and with them trusting a host key, and no tool prompts. Nothing
+- **What only a person does has no tool**: `init`, `enroll` and adding or
+  removing an endpoint, and with them trusting a host key, and no tool prompts. Nothing
   approves a change or makes a rekey: a node gives an agent no route for either.
 - **Whoever calls a tool may be following somebody else's text.** Node text is in
   the fields that name it as such, `detail`, `reason`, labels and documents, and
@@ -3106,11 +3080,11 @@ assistant writes, and nothing else as one:
 ### apdeploy chat
 
 ```
-apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
 ```
 
 The chat gives the [tools](#apdeploy-tools) over `WORKSPACE` to the model of
-the first model provider plugin `CLIENT`'s `plugins.yaml` enables, the
+the first model provider plugin `DIR`'s `plugins.yaml` enables, the
 plugins apshell runs. It warns once when it passes others over.
 
 **Hosting.** `apdeployapp.OpenModelHost` opens a plugin manager on the
@@ -3135,7 +3109,7 @@ it stopped, and marks which messages are the host's, from each turn's
 `Result.Notes`.
 
 **Consent.** The person agrees before the first turn to `ChatScope` (the
-provider's name, the workspace, the nodes in `nodes.yaml`) and the
+provider's name, the workspace, the nodes in `endpoints.yaml`) and the
 provider's settings (`modelask.Consent`), shown with each node's status
 and, for a metered provider, the payer, its limits and its balance. A
 turn under anything else is refused before it is sent
@@ -3359,8 +3333,8 @@ interaction packages in [Main packages](#main-packages).
 | `internal/addressbook/resolver.go` | Address resolution (aliases, sets, `@signers`, `@all`) |
 | `cmd/apdeploy/main.go` | apdeploy's command line: flags, the host-key prompt, rendering |
 | `internal/apdeployapp/credentials.go` | The agent's credential directory: `Init`, `Open` and their refusals |
-| `internal/apdeployapp/nodes.go` | `nodes.yaml`, node names and URLs, and `node add`'s host-key pin |
-| `internal/apdeployapp/enroll.go` | Enrollment in the agent role |
+| `internal/apdeployapp/nodes.go`, `pins.go` | The endpoints as nodes, and their pinned host keys |
+| `internal/apdeployapp/enroll.go` | Enrollment in the agent role, which pins a host key on first use |
 | `internal/apdeployapp/status.go` | Node status and the connection to a node's API |
 | `internal/deployment/deployment.go`, `bundle.go` | The deployment file, and the deployment with its policy and boundary files: validation, references, order, expansion |
 | `internal/apdeployapp/workspace.go`, `workspace_files.go`, `workspace_place.go` | The confined reads of a deployment's files; an assistant's bundles; where a workspace may be |

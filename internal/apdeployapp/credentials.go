@@ -2,7 +2,7 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package apdeployapp holds apdeploy's workflows: the agent's credential
-// directory, the nodes it knows, its enrollment at a node, a node's status,
+// directory, the nodes it shares with apshell, its enrollment at a node, a node's status,
 // and a deployment's plan, apply and status. apdeploy reaches a node only over
 // SSH, with the agent key it enrolled there: it is never an admin, so nothing
 // here speaks IPC or the admin protocol. The command line calls these
@@ -23,18 +23,15 @@ import (
 
 // The credential directory's files.
 const (
-	identityFile   = "id_ed25519"
-	publicKeyFile  = "id_ed25519.pub"
-	knownHostsFile = "known_hosts"
-	nodesFile      = "nodes.yaml"
+	identityFile  = "id_ed25519"
+	publicKeyFile = "id_ed25519.pub"
 	// applyLockFile is empty: what ErrApplyRunning names holds a lock on it.
 	applyLockFile = "apply.lock"
 )
 
 // credentialDirMode is the credential directory's mode. A group or other
 // bit (groupOtherBits) on the directory or a file in it refuses every
-// command but init, since another user could then read the key or replace
-// the host pins.
+// command but init, since another user could then read or replace the key.
 const (
 	credentialDirMode os.FileMode = 0o700
 	groupOtherBits    os.FileMode = 0o077
@@ -71,14 +68,17 @@ type InitResult struct {
 	PublicKeyReplaced bool
 }
 
-// Init makes the credential directory and the agent's Ed25519 identity, or
-// reports the identity already there, and writes the identity's public key
+// CredentialDir is the agent's credential directory in a client data
+// directory, which apshell and apdeploy share.
+func CredentialDir(clientData string) string { return filepath.Join(clientData, "apdeploy") }
+
+// Init makes clientData's credential directory and the agent's Ed25519
+// identity, or reports the identity already there, and writes the identity's public key
 // to id_ed25519.pub. It is the one command that accepts a directory open to
 // group or other users, and narrows it to 0700. It never replaces a key: one
 // at the path may be enrolled at a node.
-func Init(dir string) (InitResult, error) {
-	// Lstat follows a symlink named with a trailing slash.
-	dir = filepath.Clean(dir)
+func Init(clientData string) (InitResult, error) {
+	dir := CredentialDir(clientData)
 	var result InitResult
 	info, err := os.Lstat(dir)
 	switch {
@@ -140,22 +140,22 @@ func writePublicKey(path, authorizedKey string) (bool, error) {
 	return replaced, nil
 }
 
-// Agent is an opened credential directory: the agent's identity, its pinned
-// node host keys and its nodes.
+// Agent is the agent's identity, in its credential directory dir, and the
+// nodes it reaches, which are clientData's endpoints.
 type Agent struct {
-	dir string
+	dir, clientData string
 }
 
-// Open opens the credential directory for every command but init. It
-// refuses a directory that is missing, a symlink, or open to group or
-// other users, and a symlinked or open file in it.
-func Open(dir string) (*Agent, error) {
-	// Absolute, so that an error that names the directory is recognized, and
-	// cleaned: Lstat follows a symlink named with a trailing slash.
-	dir, err := filepath.Abs(dir)
+// Open opens clientData's credential directory for every command but init. It
+// refuses one that is missing, a symlink, or open to group or other users, and
+// a symlinked or open file in it.
+func Open(clientData string) (*Agent, error) {
+	// Absolute, so that an error that names the directory is recognized.
+	clientData, err := filepath.Abs(clientData)
 	if err != nil {
 		return nil, err
 	}
+	dir := CredentialDir(clientData)
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -171,12 +171,10 @@ func Open(dir string) (*Agent, error) {
 	if err := checkPrivateFile(filepath.Join(dir, identityFile), true); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{knownHostsFile, nodesFile, applyLockFile} {
-		if err := checkPrivateFile(filepath.Join(dir, name), false); err != nil {
-			return nil, err
-		}
+	if err := checkPrivateFile(filepath.Join(dir, applyLockFile), false); err != nil {
+		return nil, err
 	}
-	return &Agent{dir: dir}, nil
+	return &Agent{dir: dir, clientData: clientData}, nil
 }
 
 // checkPrivateFile refuses a file in the credential directory that is a
@@ -207,10 +205,10 @@ func (a *Agent) path(name string) string {
 
 // tunnel is an SSH client for node under the agent's identity alone: it
 // never creates a key, never offers the SSH agent's keys, and accepts only
-// a host key pinned in the agent's known_hosts unless the caller sets an
+// a host key pinned in the endpoint's known_hosts unless the caller sets an
 // approval handler.
 func (a *Agent) tunnel(node Node) *sshtunnel.Client {
-	client := sshtunnel.NewClient(node.host, node.port, a.path(identityFile), a.path(knownHostsFile))
+	client := sshtunnel.NewClient(node.ssh.Host, node.ssh.Port, a.path(identityFile), node.ssh.KnownHostsPath)
 	client.RequireIdentityFile()
 	return client
 }

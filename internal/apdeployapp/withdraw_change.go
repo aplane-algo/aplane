@@ -21,7 +21,7 @@ var (
 )
 
 // WithdrawChangeRequest names one of the agent's changes on a node, by the
-// node's name in nodes.yaml.
+// node's name, an endpoint's alias.
 type WithdrawChangeRequest struct {
 	Node string
 	ID   string

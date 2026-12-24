@@ -58,7 +58,7 @@ for the address).
 - `cmd/approbe/`: Installer/helper liveness probe and canonical signer IPC-path resolver
 - `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
 - `cmd/apdeploy/`: Deployment client that builds signer and cosigner networks from
-  empty nodes: its credential directory, nodes, enrollment, node status, its
+  empty nodes, which are apshell's endpoints: its credential directory, enrollment, node status, its
   own changes, and a deployment file's plan, apply and status.
   It reaches a node only over SSH with its own key enrolled in the agent role;
   never an admin, no IPC or admin protocol
@@ -426,9 +426,8 @@ gofmt -s -w .         # Format code
 See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md` for where each compatibility contract lives.
 
 ### Environment Variables
-- `APCLIENT_DATA`: Data directory for apshell (config, plugins)
+- `APCLIENT_DATA`: Data directory for apshell (config, plugins) and apdeploy, which share its endpoints and pinned host keys; apdeploy's own SSH key is in `apdeploy/`
 - `APSIGNER_DATA`: Data directory for apsigner (config, keys, IPC socket)
-- `APDEPLOY_DATA`: Credential directory for apdeploy (its SSH key, pinned node host keys, nodes)
 - `TEST_PASSPHRASE`: Passphrase for testing (auto-unlocks apsigner)
 - `TEST_FUNDING_MNEMONIC`: Funding account for integration tests
 - `DISABLE_MEMORY_LOCK`: Skip memory locking (for testing)

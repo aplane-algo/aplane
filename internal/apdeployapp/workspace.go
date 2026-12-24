@@ -58,10 +58,9 @@ func (w *workspace) readAgain() *workspace {
 	return &workspace{root: w.root, drafts: w.drafts, read: map[string][]byte{}}
 }
 
-// openWorkspace opens dir as a workspace for an agent whose credential
-// directory is credentialDir. Neither may be inside the other: the agent's
-// key and host pins are never a workspace file, and a workspace file never
-// lands among them.
+// openWorkspace opens dir as a workspace for an agent whose credentials are in
+// credentialDir. Neither may be inside the other: the agent's key is never a
+// workspace file, and a workspace file never lands beside it.
 func openWorkspace(dir, credentialDir string) (*workspace, error) {
 	// Absolute, so that both have every ancestor within walks.
 	dir, err := filepath.Abs(dir)
@@ -77,13 +76,13 @@ func openWorkspace(dir, credentialDir string) (*workspace, error) {
 	}
 	credentialInfo, err := os.Stat(credentialDir)
 	if err != nil {
-		return nil, fmt.Errorf("read the credential directory: %w", err)
+		return nil, fmt.Errorf("read the directory a workspace is kept apart from: %w", err)
 	}
 	if within(dir, credentialInfo) {
-		return nil, fmt.Errorf("%w: %s is inside the credential directory %s, or is it", ErrWorkspace, dir, credentialDir)
+		return nil, fmt.Errorf("%w: %s is inside %s, or is it, which holds apdeploy's own files", ErrWorkspace, dir, credentialDir)
 	}
 	if within(credentialDir, dirInfo) {
-		return nil, fmt.Errorf("%w: the credential directory %s is inside the workspace %s", ErrWorkspace, credentialDir, dir)
+		return nil, fmt.Errorf("%w: %s, which holds apdeploy's own files, is inside the workspace %s", ErrWorkspace, credentialDir, dir)
 	}
 	return openDirectory(dir)
 }

@@ -1471,7 +1471,8 @@ func TestConnectTakesOfANodesTime(t *testing.T) {
 	}
 	defer func() { _ = silent.Close() }()
 	n := newExample(t, true)
-	node, err := parseNode("slow", "ssh://"+silent.Addr().String())
+	addEndpoint(t, agent, "slow", "ssh://"+silent.Addr().String())
+	node, err := agent.node("slow")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ func policyFiles(t *testing.T) string {
 // The policy commands read a deployment's policy files as the tools do, with
 // no credential directory, and name each key as the file does.
 func TestPolicyCommands(t *testing.T) {
-	t.Setenv(dataDirEnv, "")
+	t.Setenv("APCLIENT_DATA", "")
 	dir := policyFiles(t)
 	file, treasury := filepath.Join(dir, "deployment.yaml"), filepath.Join(dir, "policies", "treasury.json")
 
@@ -129,7 +129,7 @@ func TestPolicyCommands(t *testing.T) {
 // A file that is no policy document fails with its problems; anything else
 // refused is bad input.
 func TestPolicyCommandRefusals(t *testing.T) {
-	t.Setenv(dataDirEnv, "")
+	t.Setenv("APCLIENT_DATA", "")
 	dir := policyFiles(t)
 	file, treasury := filepath.Join(dir, "deployment.yaml"), filepath.Join(dir, "policies", "treasury.json")
 	valid, err := os.ReadFile(treasury)

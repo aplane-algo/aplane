@@ -54,7 +54,7 @@ func stable(text string, urls map[string]string) string {
 // pinned for that node.
 func requireHostKeys(t *testing.T, dir, text string, urls map[string]string) {
 	t.Helper()
-	pins, err := os.ReadFile(filepath.Join(dir, "known_hosts"))
+	pins, err := os.ReadFile(filepath.Join(dir, ".ssh", "known_hosts"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestDeploymentStatus(t *testing.T) {
 
 	// Without a pin no node is read, which is the node's state to show and no
 	// failure of the status.
-	if err := os.Remove(filepath.Join(dir, "known_hosts")); err != nil {
+	if err := os.Remove(filepath.Join(dir, ".ssh", "known_hosts")); err != nil {
 		t.Fatal(err)
 	}
 	if got := status(); got.code != exitFailed || got.stderr != "" || !strings.HasPrefix(got.stdout, "BLOCKED ") || !strings.Contains(got.stdout, "host_key_unknown") {
@@ -254,25 +254,6 @@ func TestRenderDeploymentStatus(t *testing.T) {
 		t.Error("padding in a node's text reads as a row")
 	}
 	requireGolden(t, "status_sections.golden", out.String())
-}
-
-// node remove forgets the node and its pin, so that adding it again asks
-// about the host key it presents.
-func TestNodeRemove(t *testing.T) {
-	dir, _ := initDir(t)
-	node := addedNode(t, dir, statusAs("agent"))
-	hostKey := ssh.FingerprintSHA256(node.Server.HostPublicKey())
-	got := runApdeploy(t, "", "-d", dir, "node", "remove", "vault")
-	if got.code != exitOK || got.stderr != "" || got.stdout != "Removed vault  "+node.URL+"\nIts host key "+hostKey+" is no longer pinned\n"+
-		"The node may still enroll this agent's key: its operator revokes it in apadmin.\n" {
-		t.Fatalf("node remove = %+v", got)
-	}
-	if got := runApdeploy(t, "", "-d", dir, "node", "remove", "vault"); got.code != exitFailed || !strings.Contains(got.stderr, `no such node named "vault"`) {
-		t.Fatalf("a second node remove = %+v", got)
-	}
-	if got := runApdeploy(t, "y\n", "-d", dir, "node", "add", "vault", node.URL); got.code != exitOK || !strings.Contains(got.stderr, "Trust this host key?") {
-		t.Fatalf("node add again = %+v", got)
-	}
 }
 
 // change withdraw shows the change it ended, and the plan names the command

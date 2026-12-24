@@ -42,33 +42,28 @@ directory. It asks for the store passphrase.
 ### The agent's key
 
 ```bash
-export APDEPLOY_DATA=~/.apdeploy
 apdeploy init
 ```
 
-`init` makes the agent's SSH key and prints its fingerprint. That key is your
-credential at every node. Keep the directory to yourself.
+`apdeploy` uses the same data directory as `apshell`: the one in
+`APCLIENT_DATA`, which the installer's `apenv.sh` sets, or the one you give
+with `-d`. `init` makes the agent's SSH key in its `apdeploy` directory and
+prints its fingerprint. That key is your credential at every node, apart from
+the key `apshell` connects with. Keep the directory to yourself.
 
 ### Nodes
 
-Add each node under a name of your choosing:
+A node is one of `apshell`'s endpoints: the two tools share the list. In
+`apshell`, add each node under a name of your choosing:
 
-```bash
-apdeploy node add finance-signer ssh://signer.example.com:1127
-apdeploy node add finance-cosigner ssh://cosigner.example.com:1127
+```text
+endpoints create --alias finance-signer --role signer --endpoint ssh://signer.example.com:1127
+endpoints create --alias finance-cosigner --role cosigner --endpoint ssh://cosigner.example.com:1127
 ```
 
-`node add` connects once and shows the node's host key. Answer `y` only when it
-is the same as the one the operator reads on the node's machine, on apadmin's
-Settings screen (`SSH host key`) or in the `ssh_host_key` line of:
-
-```bash
-apadmin settings show
-```
-
-`apdeploy` pins the key, and no later command trusts another. If a node's host
-key changes, check with its operator, then `apdeploy node remove` the node and
-add it again.
+`signer` is the one `apshell` connects to by default. Give any other signer,
+such as one that holds a recovery key, the role `other-signer`. Skip a node
+that `endpoints list` already shows, and use its name there.
 
 ### Enrollment
 
@@ -77,8 +72,21 @@ apdeploy enroll finance-signer
 apdeploy enroll finance-cosigner
 ```
 
-Each prints `pending` and the agent's fingerprint, and returns: the request
-waits at the node for its operator, who lists it:
+For a node neither tool has trusted before, `enroll` first shows the node's host
+key. Answer `y` only when it is the same as the one the operator reads on the
+node's machine, on apadmin's Settings screen (`SSH host key`) or in the
+`ssh_host_key` line of:
+
+```bash
+apadmin settings show
+```
+
+`apdeploy` pins the key, and neither tool then trusts another. If a node's host
+key changes, check with its operator, remove the old line from
+`.ssh/known_hosts` in the data directory, and run `enroll` again.
+
+Each `enroll` prints `pending` and the agent's fingerprint, and returns: the
+request waits at the node for its operator, who lists it:
 
 ```bash
 apadmin clients list
@@ -333,15 +341,23 @@ The first `permits the supplied transaction`; the second `rejects` it, citing
 The client is the `apshell` that spends. It needs the signer's address, and
 enrollment at both nodes. The status's `Spender` step gives these commands,
 at the addresses `apdeploy` uses: if the client reaches a node at another
-address, use that one. In `apshell`, add the signer by its address and ask it
-to enroll the client:
+address, use that one. In the `apshell` whose directory `apdeploy` uses, the
+endpoints and their trusted host keys are there already, so ask the signer to
+enroll the client:
 
 ```text
-endpoints create --alias vault --role signer --endpoint ssh://signer.example.com:1127
 enroll --label treasury-client
 ```
 
-`apshell` asks whether to trust the node's host key: compare it as for `apdeploy`.
+An `apshell` with a directory of its own, on another machine perhaps, needs the
+signer's endpoint first:
+
+```text
+endpoints create --alias finance-signer --role signer --endpoint ssh://signer.example.com:1127
+```
+
+That `apshell` asks whether to trust the node's host key: compare it as for
+`apdeploy`.
 A script has nobody to ask, so it trusts only a host key it is given:
 `apshell -script FILE -trust-host-key SIGNER_HOST_KEY -trust-host-key COSIGNER_HOST_KEY`,
 each fingerprint as its operator read it with `ssh-keygen -lf`. Any listed key
@@ -354,20 +370,21 @@ apadmin clients list
 apadmin clients approve CLIENT_FINGERPRINT --shown-label='treasury-client'
 ```
 
-Then, in `apshell`, connect and add the cosigner by its address:
+Then, in `apshell`, connect and set the cosigner up by its address, with the
+name its endpoint has if there is one:
 
 ```text
 connect
-endpoints add ssh://cosigner.example.com:1127 --alias control
+endpoints add ssh://cosigner.example.com:1127 --alias finance-cosigner
 ```
 
 `endpoints add` shows the connection it will make and asks to go on, then
-asks you to trust the cosigner's host key, requests enrollment there, and
-returns, saying that setup waits for the cosigner's operator. They approve it
-the same way; then run the same `endpoints add` again. It ends with:
+asks you to trust the cosigner's host key if it is not trusted yet, requests
+enrollment there, and returns, saying that setup waits for the cosigner's
+operator. They approve it the same way; then run the same `endpoints add` again. It ends with:
 
 ```text
-Connection control ready.
+Connection finance-cosigner ready.
 1 cosigner key(s) advertised.
 Cosigner routes available for 1 of 1 accounts on the connected signer.
 ```
@@ -782,17 +799,15 @@ plans and applies. It never signs, and it cannot run any plugin's commands.
 The operators still approve what it files, in `apadmin`, as in the
 walkthroughs.
 
-The model runs in a model provider plugin from apshell's client data
-directory, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
+The model runs in a model provider plugin from the data directory you share
+with apshell, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
 fund it from apshell if it has a payer. Then:
 
 ```bash
-apdeploy -client-data ~/.apclient chat --workspace ~/finance
+apdeploy chat --workspace ~/finance
 ```
 
-`-client-data` defaults to `$APCLIENT_DATA`. Without `-d` or
-`APDEPLOY_DATA`, the agent's credential directory is the `apdeploy`
-directory in it. When several model provider plugins are enabled, the chat
+When several model provider plugins are enabled, the chat
 uses the first in `plugins.yaml` and says which it passes over.
 
 Before your first message leaves the machine, the chat shows what you agree

@@ -23,7 +23,7 @@ func TestEnrollAsksForTheAgentRole(t *testing.T) {
 	node := serveNode(t, nil, true)
 	addNode(t, agent, "vault", node)
 
-	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"})
+	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}, nil)
 	if err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestEnrollLabelsTheRequestWithTheHostname(t *testing.T) {
 	addNode(t, agent, "vault", node)
 
 	for _, label := range []string{"", "   "} {
-		result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: label})
+		result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: label}, nil)
 		if err != nil {
 			t.Fatalf("Enroll: %v", err)
 		}
@@ -93,7 +93,7 @@ func TestEnrollReportsTheLabelTheNodeRecords(t *testing.T) {
 	agent, _ := initAgent(t)
 	node := serveNode(t, nil, true)
 	addNode(t, agent, "vault", node)
-	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "  release builder\t"})
+	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "  release builder\t"}, nil)
 	if err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestEnrollRefusesALabelANodeRefuses(t *testing.T) {
 	node := serveNode(t, nil, true)
 	addNode(t, agent, "vault", node)
 	for _, label := range []string{"bad\x1b[2Jlabel", "caf\u00e9", strings.Repeat("a", 65)} {
-		if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: label}); err == nil {
+		if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: label}, nil); err == nil {
 			t.Errorf("Enroll(label %q) succeeded", label)
 		}
 	}
@@ -124,31 +124,16 @@ func TestEnrollReportsAnEnrolledKey(t *testing.T) {
 	node := serveNode(t, nil, false)
 	addNode(t, agent, "vault", node)
 	for range 2 {
-		result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"})
+		result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}, nil)
 		if err != nil || result.Pending || result.Fingerprint != identity.Fingerprint {
 			t.Fatalf("Enroll() = %+v, %v; want %s enrolled", result, err, identity.Fingerprint)
 		}
 	}
 }
 
-// Enroll never trusts a host key: only node add pins one.
-func TestEnrollNeedsAPinnedHostKey(t *testing.T) {
-	agent, _ := initAgent(t)
-	node := serveNode(t, nil, true)
-	writeNodesFile(t, agent, "schema: aplane.apdeploy-nodes.v1\nnodes:\n  vault:\n    url: "+node.URL+"\n")
-
-	_, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"})
-	if !errors.Is(err, sshtunnel.ErrUnknownHostKey) || !strings.Contains(err.Error(), "only apdeploy node add pins one") {
-		t.Fatalf("Enroll() error = %v, want ErrUnknownHostKey and the advice to add the node", err)
-	}
-	if requests := node.EnrollmentRequests(); len(requests) != 0 {
-		t.Fatalf("the node received %+v from an unpinned connection", requests)
-	}
-}
-
 func TestEnrollRefusesAnUnknownNode(t *testing.T) {
 	agent, _ := initAgent(t)
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}); !errors.Is(err, ErrUnknownNode) {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, nil); !errors.Is(err, ErrUnknownNode) {
 		t.Fatalf("Enroll() error = %v, want ErrUnknownNode", err)
 	}
 }
@@ -162,7 +147,7 @@ func TestEnrollNeedsTheIdentityFile(t *testing.T) {
 	if err := os.Remove(agent.path(identityFile)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}); !errors.Is(err, sshtunnel.ErrNoIdentityKey) {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}, nil); !errors.Is(err, sshtunnel.ErrNoIdentityKey) {
 		t.Fatalf("Enroll() error = %v, want ErrNoIdentityKey", err)
 	}
 	if _, err := os.Lstat(agent.path(identityFile)); !os.IsNotExist(err) {

@@ -18,7 +18,10 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
+	"github.com/aplane-algo/aplane/internal/apshellapp"
+	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerclient"
@@ -43,14 +46,14 @@ type planNode struct {
 	client      *signerclient.Client
 }
 
-// planWorld is an apdeploy credential directory, a workspace with a
+// planWorld is a client data directory with the agent's credentials, a workspace with a
 // deployment, and the real nodes the deployment uses.
 type planWorld struct {
 	t           *testing.T
 	chain       *harness.TestnetConfig
 	funder      *harness.FundTestAccount
 	agent       *apdeployapp.Agent
-	credentials string
+	clientData  string
 	workspace   string
 	fingerprint string
 	network     string
@@ -87,20 +90,20 @@ func startPlanNode(t *testing.T, role string) *planNode {
 	return &planNode{url: "ssh://" + net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port)), dataDir: env.SignerDataDir, clientData: env.ClientDataDir, hostKeyPath: env.HostPublicKeyPath, ipc: ipc}
 }
 
-// addNode has the agent add a node under name+"-node" and ask to enroll
-// there, as an operator at its terminal does with node add and enroll.
+// addNode adds a node under name+"-node", as apshell's endpoints create does,
+// and has the agent ask to enroll there, trusting its host key.
 func (w *planWorld) addNode(name, role string) {
 	w.t.Helper()
 	node := startPlanNode(w.t, role)
 	w.nodes[name] = node
 	want := mustClientKeyFingerprint(w.t, node.hostKeyPath)
-	added, err := w.agent.AddNode(w.t.Context(), apdeployapp.AddNodeRequest{Name: name + "-node", URL: node.url},
-		func(_, fingerprint string) (bool, error) { return fingerprint == want, nil })
-	if err != nil || !added.Pinned {
-		w.t.Fatalf("add %s = %+v, %v", name, added, err)
+	shell := apshellapp.New(engine.NewEngine("localnet"), config.DefaultConfig(), w.clientData)
+	if _, err := shell.EndpointCreate(w.t.Context(), apshellapp.EndpointCreateRequest{Alias: name + "-node", Role: config.ClientEndpointRoleOtherSigner, URL: node.url}); err != nil {
+		w.t.Fatal(err)
 	}
-	asked, err := w.agent.Enroll(w.t.Context(), apdeployapp.EnrollRequest{Node: name + "-node", Label: "planner"})
-	if err != nil || !asked.Pending || asked.Fingerprint != w.fingerprint {
+	asked, err := w.agent.Enroll(w.t.Context(), apdeployapp.EnrollRequest{Node: name + "-node", Label: "planner"},
+		func(_, fingerprint string) (bool, error) { return fingerprint == want, nil })
+	if err != nil || asked.PinnedHostKey != want || !asked.Pending || asked.Fingerprint != w.fingerprint {
 		w.t.Fatalf("enroll at %s = %+v, %v", name, asked, err)
 	}
 }
@@ -113,12 +116,12 @@ func (w *planWorld) approveAgent(name string) {
 	if approved := approveEnrollmentViaIPC(w.t, node.ipc, w.fingerprint, "agent", "", listedAgentDigest(w.t, node.ipc, w.fingerprint)); !approved.Success {
 		w.t.Fatalf("approve the agent at %s: %+v", name, approved)
 	}
-	node.client = w.connect(name, w.credentials)
+	node.client = w.connect(name, apdeployapp.CredentialDir(w.clientData))
 }
 
-// connect connects an API client to a node with the SSH key and the known
-// hosts in sshDir.
-func (w *planWorld) connect(name, sshDir string) *signerclient.Client {
+// connect connects an API client to a node with the SSH key in keyDir and the
+// host keys clientData pins.
+func (w *planWorld) connect(name, keyDir string) *signerclient.Client {
 	w.t.Helper()
 	host, portText, err := net.SplitHostPort(strings.TrimPrefix(w.nodes[name].url, "ssh://"))
 	if err != nil {
@@ -128,7 +131,7 @@ func (w *planWorld) connect(name, sshDir string) *signerclient.Client {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	tunnel := sshtunnel.NewClient(host, port, filepath.Join(sshDir, "id_ed25519"), filepath.Join(sshDir, "known_hosts"))
+	tunnel := sshtunnel.NewClient(host, port, filepath.Join(keyDir, "id_ed25519"), filepath.Join(w.clientData, ".ssh", "known_hosts"))
 	tunnel.RequireIdentityFile()
 	if err := tunnel.ConnectWithKey(w.t.Context()); err != nil {
 		w.t.Fatalf("connect to %s: %v", name, err)
@@ -478,16 +481,17 @@ func newPlanWorld(t *testing.T) *planWorld {
 	if err != nil {
 		t.Fatalf("load funding account: %v", err)
 	}
+	clientData := newClientData(t)
 	w := &planWorld{
-		t: t, chain: chain, funder: funder, credentials: filepath.Join(t.TempDir(), "agent"), workspace: t.TempDir(),
+		t: t, chain: chain, funder: funder, clientData: clientData, workspace: t.TempDir(),
 		network: harness.IntegrationNetwork(), nodes: map[string]*planNode{},
 	}
-	identity, err := apdeployapp.Init(w.credentials)
+	identity, err := apdeployapp.Init(clientData)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.fingerprint = identity.Fingerprint
-	if w.agent, err = apdeployapp.Open(w.credentials); err != nil {
+	if w.agent, err = apdeployapp.Open(clientData); err != nil {
 		t.Fatal(err)
 	}
 	return w

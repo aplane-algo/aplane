@@ -21,10 +21,10 @@ var apdeployPackagePrefixes = []string{
 // transport, nor for the signer's store. It handles addresses, public keys
 // and Witness Key IDs only, so it has no use for key generation, mnemonics
 // or the signer's provider registrations either, the packages
-// cmd/apshell/deps_test.go keeps from the shell. And it shares nothing of
-// apshell's client: not its single signer connection, nor the enrollment
-// bound to apshell's configuration and endpoint registry. It shares apshell's
-// plugin manager only to host a model provider for its chat, which
+// cmd/apshell/deps_test.go keeps from the shell. It shares
+// apshell's endpoints and pinned host keys, which are files, and nothing of its
+// client: not its single signer connection, nor the enrollment of its key. It
+// shares apshell's plugin manager only to host a model provider for its chat, which
 // chat_boundary_test.go holds it to.
 var apdeployForbiddenTransitive = []string{
 	modulePrefix + "/internal/protocol",

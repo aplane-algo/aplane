@@ -30,6 +30,9 @@ type EnrollResult struct {
 	Label       string
 	Fingerprint string
 	Pending     bool
+	// PinnedHostKey is the node's host key when Enroll pinned it now, after
+	// the caller approved it.
+	PinnedHostKey string
 }
 
 // enrollTimeout bounds an enrollment request from dial to answer. The node
@@ -39,9 +42,10 @@ const enrollTimeout = 60 * time.Second
 
 // Enroll asks a node to enroll the agent's key in the agent role. It
 // returns at once: the operator approves the request later in apadmin, and
-// status shows when they have. The node's host key must be pinned already,
-// by node add.
-func (a *Agent) Enroll(ctx context.Context, req EnrollRequest) (EnrollResult, error) {
+// status shows when they have. It is the one place apdeploy trusts a host key
+// on first use: approve is shown an unpinned node's key and decides. A pinned
+// key that differs is refused, never replaced.
+func (a *Agent) Enroll(ctx context.Context, req EnrollRequest, approve sshtunnel.HostKeyApprovalHandler) (EnrollResult, error) {
 	node, err := a.node(req.Node)
 	if err != nil {
 		return EnrollResult{}, err
@@ -53,13 +57,24 @@ func (a *Agent) Enroll(ctx context.Context, req EnrollRequest) (EnrollResult, er
 		hostname, _ := os.Hostname()
 		label = defaultEnrollmentLabel(hostname)
 	}
+	pinned, err := pinnedFingerprints(node)
+	if err != nil {
+		return EnrollResult{}, err
+	}
+	result := EnrollResult{Node: node.Name, Label: label}
+	if len(pinned) == 0 {
+		if result.PinnedHostKey, err = a.pinHostKey(ctx, node, approve); err != nil {
+			return EnrollResult{}, fmt.Errorf("connect to %s: %w", node.URL, err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, enrollTimeout)
 	defer cancel()
 	answer, err := a.tunnel(node).RequestEnrollment(ctx, auth.RoleAgent, label)
 	if err != nil {
-		return EnrollResult{}, fmt.Errorf("enroll at %s: %w", node.Name, a.connectError(node, err))
+		return result, fmt.Errorf("enroll at %s: %w", node.Name, a.connectError(node, err))
 	}
-	return EnrollResult{Node: node.Name, Label: label, Fingerprint: answer.Fingerprint, Pending: answer.Pending}, nil
+	result.Fingerprint, result.Pending = answer.Fingerprint, answer.Pending
+	return result, nil
 }
 
 // defaultEnrollmentLabel names the machine the request came from, for the

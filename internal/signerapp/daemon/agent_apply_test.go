@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/authz"
+	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -72,19 +73,24 @@ func startApplyNode(t *testing.T) *applyNode {
 	})
 	port := serveTestSSH(t, server, httpServer)
 
-	credentials := filepath.Join(n.dir, "agent")
-	key, err := apdeployapp.Init(credentials)
+	clientData := filepath.Join(n.dir, "apclient")
+	key, err := apdeployapp.Init(clientData)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.agent, err = apdeployapp.Open(credentials); err != nil {
+	if n.agent, err = apdeployapp.Open(clientData); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := config.PlanStoredClientEndpointUpsert(clientData, "vault",
+		config.ClientEndpointConfig{Role: config.ClientEndpointRoleSigner, URL: fmt.Sprintf("ssh://127.0.0.1:%d", port)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveStoredClientEndpointRegistry(clientData, plan.Registry); err != nil {
 		t.Fatal(err)
 	}
 	pin := func(string, string) (bool, error) { return true, nil }
-	if _, err := n.agent.AddNode(t.Context(), apdeployapp.AddNodeRequest{Name: "vault", URL: fmt.Sprintf("ssh://127.0.0.1:%d", port)}, pin); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := n.agent.Enroll(t.Context(), apdeployapp.EnrollRequest{Node: "vault", Label: "builder"}); err != nil {
+	if _, err := n.agent.Enroll(t.Context(), apdeployapp.EnrollRequest{Node: "vault", Label: "builder"}, pin); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := server.productRuntime().ApproveEnrollment(key.Fingerprint, auth.RoleAgent, "builder", ""); err != nil {

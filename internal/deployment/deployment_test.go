@@ -186,7 +186,7 @@ keys:
 		{"schema", strings.Replace(base, "aplane.deployment.v1", "aplane.deployment.v2", 1), CodeSchema, "schema"},
 		{"node name", base + "  Vault.c: {key_type: x, policy: inherit}\n", CodeName, "keys.Vault.c"},
 		{"node name grammar", strings.Replace(base, "  control: {", "  Control: {", 1), CodeName, "nodes.Control"},
-		{"endpoint grammar", strings.Replace(base, "finance-signer", "Finance", 1), CodeEndpoint, "nodes.vault.endpoint"},
+		{"endpoint grammar", strings.Replace(base, "finance-signer", "finance/1", 1), CodeEndpoint, "nodes.vault.endpoint"},
 		{"endpoint missing", strings.Replace(base, "endpoint: finance-signer, ", "", 1), CodeEndpoint, "nodes.vault.endpoint"},
 		{"endpoint bound twice", strings.Replace(base, "finance-cosigner", "finance-signer", 1), CodeEndpointBoundTwice, "nodes.vault.endpoint"},
 		{"role", strings.Replace(base, "role: cosigner", "role: approver", 1), CodeRole, "nodes.control.role"},

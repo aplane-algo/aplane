@@ -79,9 +79,9 @@ var builtInAutomationPolicies = map[string]command.AutomationPolicy{
 
 // guardAutomatedEndpoints blocks the guided setup subcommand, which needs
 // interactive host trust and an operator approval wait, and the creation of
-// a signer endpoint from a URL: through MCP a signer endpoint comes only from
-// an operator's exported envelope, by endpoints import. The other endpoints
-// subcommands stay available.
+// a signer endpoint, the default or another, from a URL: through MCP one comes
+// only from an operator's exported envelope, by endpoints import. The other
+// endpoints subcommands stay available.
 func guardAutomatedEndpoints(args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -91,8 +91,8 @@ func guardAutomatedEndpoints(args []string) error {
 		return fmt.Errorf("endpoints add is unavailable through MCP; use apshell directly")
 	case "create":
 		// Arguments that don't parse are left for the command to refuse.
-		if req, err := parseEndpointCreateArgs(args[1:]); err == nil && req.Role == config.ClientEndpointRoleSigner {
-			return fmt.Errorf("endpoints create --role signer is unavailable through MCP; use endpoints import with the operator's envelope, or apshell directly")
+		if req, err := parseEndpointCreateArgs(args[1:]); err == nil && req.Role != config.ClientEndpointRoleCosigner {
+			return fmt.Errorf("endpoints create --role %s is unavailable through MCP; use endpoints import with the operator's envelope, or apshell directly", req.Role)
 		}
 	}
 	return nil

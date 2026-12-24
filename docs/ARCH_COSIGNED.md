@@ -758,7 +758,8 @@ request and then the enrollment.
 
 Hand-editing `endpoints.yaml` bypasses the write-side locking rules.
 
-The registry may contain one signer endpoint and at most 12 cosigner endpoints.
+The registry may contain one signer endpoint, any number of `other-signer`
+endpoints, and at most 12 cosigner endpoints.
 Endpoint records carry connection metadata only: the `ssh://` URL and the SSH
 identity and known-hosts paths. No record names the node's REST port;
 the node's SSH server forwards every channel to its own listener.

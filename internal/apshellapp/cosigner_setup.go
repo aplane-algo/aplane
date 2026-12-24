@@ -377,7 +377,7 @@ func (a *App) CompleteCosignerSetup(ctx context.Context, plan CosignerSetupPlan,
 	case engine.NodeRoleCosigner:
 	case config.ClientEndpointRoleSigner:
 		return result, fmt.Errorf(
-			"%w: %s reports the signer role; set up a signer connection with 'endpoints create --alias <alias> --role signer --endpoint %s', then 'enroll' and 'connect'",
+			"%w: %s reports the signer role; set up a signer connection with 'endpoints create --alias <alias> --role signer --endpoint %s' (other-signer if this client has a signer already), then 'enroll --endpoint <alias>' and 'connect <alias>'",
 			ErrCosignerSetupNotCosigner, endpoint.URL, endpoint.URL,
 		)
 	case "":

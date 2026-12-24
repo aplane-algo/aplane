@@ -44,7 +44,7 @@ func TestStatusReadsANodeAsAnAgent(t *testing.T) {
 	agent, _ := initAgent(t)
 	node := serveNode(t, statusHandler("signer", "review"), false)
 	addNode(t, agent, "vault", node)
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}); err != nil {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}, nil); err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
 
@@ -69,13 +69,13 @@ func TestStatusReportsEachNodeItCannotRead(t *testing.T) {
 
 	ready := serveNode(t, statusHandler("cosigner", "direct"), false)
 	addNode(t, agent, "ready", ready)
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "ready", Label: "builder"}); err != nil {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "ready", Label: "builder"}, nil); err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
 
 	pending := serveNode(t, statusHandler("signer", "review"), true)
 	addNode(t, agent, "pending", pending)
-	if result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "pending", Label: "builder"}); err != nil || !result.Pending {
+	if result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "pending", Label: "builder"}, nil); err != nil || !result.Pending {
 		t.Fatalf("Enroll() = %+v, %v; want pending", result, err)
 	}
 
@@ -83,31 +83,20 @@ func TestStatusReportsEachNodeItCannotRead(t *testing.T) {
 	// it would.
 	client := serveNode(t, statusHandler("signer", "review"), false)
 	addNode(t, agent, "client", client)
-	enrollAsClient := sshtunnel.NewClient(client.Host, client.Port, agent.path(identityFile), agent.path(knownHostsFile))
+	enrollAsClient := sshtunnel.NewClient(client.Host, client.Port, agent.path(identityFile), pinsPath(agent))
 	if _, err := enrollAsClient.RequestEnrollment(t.Context(), auth.RoleClient, ""); err != nil {
 		t.Fatalf("enroll as a client: %v", err)
 	}
 
 	moved := serveNode(t, statusHandler("signer", "review"), false)
 	unpinned := serveNode(t, statusHandler("signer", "review"), false)
-	nodes, err := agent.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, url := range map[string]string{"moved": moved.URL, "unpinned": unpinned.URL, "down": closedPortURL(t)} {
-		node, err := parseNode(name, url)
-		if err != nil {
-			t.Fatal(err)
-		}
-		nodes = append(nodes, node)
-	}
-	if err := agent.writeNodes(nodes); err != nil {
-		t.Fatal(err)
+		addEndpoint(t, agent, name, url)
 	}
 	// moved's host key is pinned, but not the one it presents.
-	pins := readFile(t, agent.path(knownHostsFile))
+	pins := readFile(t, pinsPath(agent))
 	pinOtherHostKey(t, agent, moved)
-	appendFile(t, agent.path(knownHostsFile), pins)
+	appendFile(t, pinsPath(agent), pins)
 
 	result, err := agent.Status(t.Context(), StatusRequest{})
 	if err != nil {
@@ -150,10 +139,10 @@ func TestStatusReportsEachNodeItCannotRead(t *testing.T) {
 	if pending.Enrolled(identity.Fingerprint) {
 		t.Fatal("status enrolled the pending key")
 	}
-	// Only node add pins a host key, and the detail says so.
+	// Only enroll pins a host key, and the detail says so.
 	for _, status := range result.Nodes {
-		if status.Node == "unpinned" && !strings.Contains(status.Detail, "only apdeploy node add pins one") {
-			t.Errorf("unpinned: detail %q does not name node add", status.Detail)
+		if status.Node == "unpinned" && !strings.Contains(status.Detail, "a person runs apdeploy enroll unpinned") {
+			t.Errorf("unpinned: detail %q does not name enroll", status.Detail)
 		}
 	}
 }
@@ -166,7 +155,7 @@ func TestStatusReportsAFailedRead(t *testing.T) {
 	})
 	node := serveNode(t, failing, false)
 	addNode(t, agent, "vault", node)
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}); err != nil {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}, nil); err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
 	result, err := agent.Status(t.Context(), StatusRequest{})

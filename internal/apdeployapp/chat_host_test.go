@@ -59,9 +59,6 @@ func installPlugins(t *testing.T, names ...string) string {
 // The host takes the first enabled model provider, and starts no other
 // plugin: asking the provider starts the provider alone.
 func TestModelHostRunsTheModelProviderOnly(t *testing.T) {
-	if _, err := OpenModelHost(""); !errors.Is(err, errNoClientData) {
-		t.Fatalf("OpenModelHost(\"\") = %v", err)
-	}
 	if _, err := OpenModelHost(installPlugins(t, "swap")); !errors.Is(err, modelask.ErrNoProvider) {
 		t.Fatalf("OpenModelHost() without a provider = %v", err)
 	}

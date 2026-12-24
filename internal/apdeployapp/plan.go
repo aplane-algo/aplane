@@ -279,6 +279,8 @@ type NodeSummary struct {
 	Name     string `json:"name"`
 	Endpoint string `json:"endpoint"`
 	URL      string `json:"url"`
+	// endpointRole is Endpoint's role in apshell.
+	endpointRole string
 	// Role is the role the file declares.
 	Role string `json:"role"`
 	// Read is how reading the node ended; Detail says why for any code but
@@ -597,12 +599,20 @@ func (a *Agent) deploymentNodes(bundle *deployment.Bundle) (map[string]Node, err
 		byName[node.Name] = node
 	}
 	var problems []deployment.Problem
+	bound := map[string]string{}
 	for _, declared := range bundle.Nodes {
-		if _, ok := byName[declared.Endpoint]; !ok {
-			problems = append(problems, deployment.Problem{
-				Path: "nodes." + declared.Name + ".endpoint", Code: deployment.CodeEndpoint,
-				Detail: fmt.Sprintf("endpoint %s is no node apdeploy knows; add it with apdeploy node add", declared.Endpoint),
-			})
+		path := "nodes." + declared.Name + ".endpoint"
+		node, ok := byName[declared.Endpoint]
+		switch {
+		case !ok:
+			problems = append(problems, deployment.Problem{Path: path, Code: deployment.CodeEndpoint,
+				Detail: fmt.Sprintf("apshell has no endpoint %s; %s", declared.Endpoint, AddNodeAdvice)})
+		case bound[node.place()] != "":
+			// Two aliases may name one node, which can hold one role only.
+			problems = append(problems, deployment.Problem{Path: path, Code: deployment.CodeEndpointBoundTwice,
+				Detail: fmt.Sprintf("endpoint %s is at %s, which node %s binds too", declared.Endpoint, node.URL, bound[node.place()])})
+		default:
+			bound[node.place()] = declared.Name
 		}
 	}
 	if problems != nil {

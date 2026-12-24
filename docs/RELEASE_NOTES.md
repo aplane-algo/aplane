@@ -30,6 +30,30 @@ before it was renamed `enroll`.
   `internal/modelask`, where both share it. See
   [USER_COMMANDS.md](USER_COMMANDS.md#chat).
 
+- **apdeploy uses apshell's data directory, nodes and host keys.** `-d DIR` or
+  `APCLIENT_DATA` names the client data directory, as for apshell. apdeploy's
+  own SSH key is in its `apdeploy` directory, and its nodes are apshell's
+  endpoints, by alias, with the host keys apshell and apdeploy pin for each
+  other. There is no `APDEPLOY_DATA`, `-d` no longer names the credential
+  directory itself, and `chat` takes no `-client-data`. `apdeploy node` and
+  `nodes.yaml` are gone: add a node in apshell with `endpoints create`, and
+  `apdeploy enroll` shows and pins a host key neither tool has seen. To keep
+  an agent's key, move its `id_ed25519` and `id_ed25519.pub` into
+  `$APCLIENT_DATA/apdeploy`, and give each endpoint the name your deployment
+  files use.
+
+- **Endpoints.** An endpoint URL's host must be a DNS name or an IP address:
+  a percent-encoded one could hold any text, and people paste commands with the
+  URL in them. An alias no longer changes between a cosigner and another role.
+  `endpoints discover-cosigners` reports and skips a cosigner that has not
+  enrolled this client, instead of stopping.
+
+- **An endpoint may be another signer.** `role: other-signer` in
+  `endpoints.yaml`, from `endpoints create` or `import`, is a further signer
+  beside the one `signer` endpoint `connect` and `enroll` use by default. Any
+  number are allowed. Through MCP, `endpoints create` makes cosigner endpoints
+  only, as before.
+
 - **A deployment plan warns of a recovery key that may free nothing.** An
   account rekeyed to a key is governed by that key's policy. When the policy
   of a key on another's rekey-to list refuses to pay an address outside the file
@@ -56,10 +80,8 @@ before it was renamed `enroll`.
   workspace, every turn included, those the conversation sent to the model
   keeps nothing of among them, and with `/balance` still works after a
   failure ends the session.
-  apdeploy finds the provider in apshell's client data directory
-  (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
-  time, and its credential directory defaults to the `apdeploy` directory
-  there when neither `-d` nor `APDEPLOY_DATA` names one. See
+  apdeploy finds the provider in the data directory it shares with apshell,
+  so both use one payer, one at a time. See
   [USER_APDEPLOY.md](USER_APDEPLOY.md#7-talking-to-a-model).
 
 - **With several model provider plugins enabled, `ask` uses the first.**
@@ -148,8 +170,7 @@ before it was renamed `enroll`.
   their rounds pass, not at their ceiling until settled.
 
 - **apagent is now apdeploy.** The binary and its command are renamed, and
-  so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema
-  `aplane.apdeploy-nodes.v1`, the default enrollment label
+  so are what carry its name: the default enrollment label
   `apdeploy-<hostname>`, the MCP server's name, the guides
   [USER_APDEPLOY.md](USER_APDEPLOY.md) and
   [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md), and the hash

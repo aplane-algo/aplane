@@ -220,6 +220,10 @@ func TestEndpointWritersRefuseChangingTheSignerRole(t *testing.T) {
 		{"create a signer over MCP", overMCP, func(string) []string {
 			return []string{"create", "--alias", "other", "--role", "signer", "--endpoint", "ssh://127.0.0.1:5555"}
 		}, "endpoints create --role signer is unavailable through MCP; use endpoints import with the operator's envelope, or apshell directly"},
+		// The registry trims a role.
+		{"create another signer over MCP", overMCP, func(string) []string {
+			return []string{"create", "--alias", "other", "--role", "other-signer ", "--endpoint", "ssh://127.0.0.1:5555"}
+		}, "endpoints create --role other-signer  is unavailable through MCP; use endpoints import with the operator's envelope, or apshell directly"},
 		{"import", shell, func(envelope string) []string {
 			return []string{"import", "--alias", "primary", "--role", "cosigner", envelope}
 		}, roleRefusal},

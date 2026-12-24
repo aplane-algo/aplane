@@ -204,7 +204,8 @@ func TestApshellChatConfirmsASendInTheWindow(t *testing.T) {
 	env := setupJavaScriptHarness(t)
 	to := lookalikeAddress(t, env.fundingAddr)
 	send := map[string]any{"name": "execute", "arguments": map[string]any{"command": fmt.Sprintf("send 0.2 algo from %s to %s", env.fundingAddr, to)}}
-	root := installScriptedModel(t, nil, []map[string]any{
+	root := newClientData(t)
+	installScriptedModel(t, root, nil, []map[string]any{
 		{"calls": []any{send}},
 		{"say": "Sent the 0.2 ALGO."},
 		{"calls": []any{send}},

@@ -4,6 +4,8 @@
 package apdeployapp
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -12,235 +14,190 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/sshtunnel/sshtest"
 )
+
+// pinsPath is the known_hosts file apshell's endpoints use unless they name
+// another.
+func pinsPath(agent *Agent) string { return filepath.Join(agent.clientData, ".ssh", "known_hosts") }
 
 // hostPattern is node's host as a known_hosts line names it.
 func hostPattern(node *sshtest.Node) string {
 	return knownhosts.Normalize(fmt.Sprintf("%s:%d", node.Host, node.Port))
 }
 
-func readPins(t *testing.T, agent *Agent) string {
-	t.Helper()
-	data, err := os.ReadFile(agent.path(knownHostsFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 func writePins(t *testing.T, agent *Agent, pins string) {
 	t.Helper()
-	if err := os.WriteFile(agent.path(knownHostsFile), []byte(pins), 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Dir(pinsPath(agent)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pinsPath(agent), []byte(pins), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Removing a node takes its entry and every pin of its host, and not a byte
-// of anything else.
-func TestRemoveNodeRemovesItsPinsAlone(t *testing.T) {
-	agent, _ := initAgent(t)
-	vault, control := serveNode(t, nil, false), serveNode(t, nil, false)
-	addNode(t, agent, "vault", vault)
-	vaultPin := readPins(t, agent)
-	addNode(t, agent, "control", control)
-	controlPin := strings.TrimPrefix(readPins(t, agent), vaultPin)
-	hashed := strings.Replace(vaultPin, hostPattern(vault), knownhosts.HashHostname(hostPattern(vault)), 1)
-	writePins(t, agent, "# mine\n"+vaultPin+"\n"+hashed+controlPin+"# the end")
-
-	result, err := agent.RemoveNode("vault")
-	if err != nil || result.Node.URL != vault.URL || result.NotDurable || !slices.Equal(result.HostKeys, []string{hostFingerprint(vault), hostFingerprint(vault)}) {
-		t.Fatalf("RemoveNode = %+v, %v", result, err)
-	}
-	if got, want := readPins(t, agent), "# mine\n\n"+controlPin+"# the end"; got != want {
-		t.Fatalf("known_hosts = %q, want %q", got, want)
-	}
-	if nodes, err := agent.Nodes(); err != nil || len(nodes) != 1 || nodes[0].Name != "control" {
-		t.Fatalf("Nodes() = %+v, %v", nodes, err)
-	}
-	if _, err := agent.RemoveNode("vault"); !errors.Is(err, ErrUnknownNode) {
-		t.Fatalf("a second RemoveNode error = %v", err)
-	}
-
-	// Adding it again asks, and pins the key it presents now.
-	trust := &approvals{approve: true}
-	if again, err := agent.AddNode(t.Context(), AddNodeRequest{Name: "vault", URL: vault.URL}, trust.handler); err != nil || !again.Pinned || len(trust.shown) != 1 {
-		t.Fatalf("AddNode again = %+v, %v, shown %v", again, err, trust.shown)
-	}
-}
-
-// A changed host key is pinned by removing the node and adding it again, and
-// in no other way.
-func TestRemoveNodeThenAddPinsAChangedHostKey(t *testing.T) {
-	agent, _ := initAgent(t)
-	node := serveNode(t, nil, false)
-	addNode(t, agent, "vault", node)
-	pinOtherHostKey(t, agent, node)
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}); !errors.Is(err, sshtunnel.ErrHostKeyMismatch) {
-		t.Fatalf("Enroll error = %v", err)
-	}
-	if _, err := agent.RemoveNode("vault"); err != nil {
-		t.Fatal(err)
-	}
-	addNode(t, agent, "vault", node)
-	if pins, err := agent.pinnedFingerprints(Node{host: node.Host, port: node.Port}); err != nil || !slices.Equal(pins, []string{hostFingerprint(node)}) {
-		t.Fatalf("pinned %v, %v", pins, err)
-	}
-}
-
-// A run that ends once the pin is gone leaves a node no command trusts, and
-// the next run finishes it.
-func TestRemoveNodeInterrupted(t *testing.T) {
-	agent, _ := initAgent(t)
-	node := serveNode(t, nil, false)
-	addNode(t, agent, "vault", node)
-	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
-		if op == fsutil.OpRename && filepath.Base(path) == nodesFile {
-			return errors.New("injected")
-		}
-		return nil
-	}
-	t.Cleanup(func() { fsutil.TestHook = nil })
-	_, err := agent.RemoveNode("vault")
-	fsutil.TestHook = nil
-	if err == nil {
-		t.Fatal("RemoveNode succeeded with nodes.yaml unwritten")
-	}
-	if pins := readPins(t, agent); pins != "" {
-		t.Fatalf("known_hosts = %q", pins)
-	}
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}); !errors.Is(err, sshtunnel.ErrUnknownHostKey) || !strings.Contains(err.Error(), "apdeploy node remove vault, then add it again") {
-		t.Fatalf("Enroll error = %v", err)
-	}
-	if result, err := agent.RemoveNode("vault"); err != nil || len(result.HostKeys) != 0 {
-		t.Fatalf("RemoveNode again = %+v, %v", result, err)
-	}
-
-	failFrom := func(first int) *int {
-		syncs := 0
-		fsutil.TestHook = func(op fsutil.HookOp, path string) error {
-			if op != fsutil.OpDirSync {
-				return nil
-			}
-			if syncs++; syncs >= first {
-				return errors.New("injected")
-			}
-			return nil
-		}
-		return &syncs
-	}
-	// The entry is not removed when the pin's removal could not be synced.
-	fsutil.TestHook = nil
-	addNode(t, agent, "vault", node)
-	failFrom(2)
-	if _, err := agent.RemoveNode("vault"); err == nil || readPins(t, agent) != "" {
-		t.Fatalf("RemoveNode with the pin's removal unsynced error = %v, pins %q", err, readPins(t, agent))
-	}
-	if nodes, _ := agent.Nodes(); len(nodes) != 1 {
-		t.Fatalf("nodes = %+v", nodes)
-	}
-
-	// Each later run syncs what the one before it could not, though nothing
-	// is left to write, before it says that the node is gone.
-	failFrom(1)
-	if _, err := agent.RemoveNode("vault"); err == nil || errors.Is(err, ErrUnknownNode) {
-		t.Fatalf("RemoveNode with the directory unsynced error = %v", err)
-	}
-	failFrom(2)
-	if result, err := agent.RemoveNode("vault"); err != nil || !result.NotDurable {
-		t.Fatalf("RemoveNode with nodes.yaml unsynced = %+v, %v", result, err)
-	}
-	failFrom(1)
-	if _, err := agent.RemoveNode("vault"); err == nil || errors.Is(err, ErrUnknownNode) {
-		t.Fatalf("RemoveNode again with the directory unsynced error = %v", err)
-	}
-	syncs := failFrom(2)
-	if _, err := agent.RemoveNode("vault"); !errors.Is(err, ErrUnknownNode) || *syncs != 1 {
-		t.Fatalf("RemoveNode of a node that is gone error = %v, after %d syncs", err, *syncs)
-	}
-}
-
-// A pin is removed from what known_hosts held when it was read, and the copy
-// it is found in is not left behind or named.
-func TestRemoveNodeLeavesNoCopy(t *testing.T) {
-	agent, _ := initAgent(t)
-	node := serveNode(t, nil, false)
-	addNode(t, agent, "vault", node)
-	pin := readPins(t, agent)
-	copies := func() []string {
-		found, err := filepath.Glob(agent.path(knownHostsFile) + ".*")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return found
-	}
-	writePins(t, agent, "not a pin\n")
-	if _, err := agent.RemoveNode("vault"); err == nil || !strings.Contains(err.Error(), agent.path(knownHostsFile)+":1:") || copies() != nil {
-		t.Fatalf("RemoveNode with a broken known_hosts error = %v, copies %v", err, copies())
-	}
-	writePins(t, agent, pin)
-	if _, err := agent.RemoveNode("vault"); err != nil || copies() != nil {
-		t.Fatalf("RemoveNode error = %v, copies %v", err, copies())
-	}
-	if err := os.Remove(agent.path(knownHostsFile)); err != nil {
-		t.Fatal(err)
-	}
-	writeNodesFile(t, agent, "schema: aplane.apdeploy-nodes.v1\nnodes:\n  vault:\n    url: "+node.URL+"\n")
-	if result, err := agent.RemoveNode("vault"); err != nil || result.HostKeys != nil {
-		t.Fatalf("RemoveNode without a known_hosts = %+v, %v", result, err)
-	}
-}
-
-// A pin goes on a line of its own after a file whose last line does not end.
-func TestAddNodePinsAfterAnUnterminatedLine(t *testing.T) {
-	for _, held := range []string{"# my notes", "# my notes\n", ""} {
-		agent, _ := initAgent(t)
-		node := serveNode(t, nil, false)
-		writePins(t, agent, held)
-		addNode(t, agent, "vault", node)
-		kept := held
-		if held == "# my notes" {
-			kept += "\n"
-		}
-		pins, err := agent.pinnedFingerprints(Node{host: node.Host, port: node.Port})
-		if text := readPins(t, agent); err != nil || !slices.Equal(pins, []string{hostFingerprint(node)}) || !strings.HasPrefix(text, kept+hostPattern(node)+" ") {
-			t.Fatalf("after %q: pinned %v, %v in %q", held, pins, err, text)
-		}
-	}
-}
-
-// An entry someone wrote by hand for several hosts is left for them, and
-// nothing is removed; nor is anything while an apply may use the node.
-func TestRemoveNodeRefusals(t *testing.T) {
-	agent, _ := initAgent(t)
-	node := serveNode(t, nil, false)
-	addNode(t, agent, "vault", node)
-	pin := readPins(t, agent)
-	for _, hosts := range []string{hostPattern(node) + ",other.example", "other.example," + hostPattern(node), "@cert-authority " + hostPattern(node)} {
-		shared := pin + strings.Replace(pin, hostPattern(node), hosts, 1)
-		writePins(t, agent, shared)
-		if _, err := agent.RemoveNode("vault"); err == nil || !strings.Contains(err.Error(), "line 2 of ") {
-			t.Fatalf("RemoveNode with a pin for %s error = %v", hosts, err)
-		}
-		if nodes, _ := agent.Nodes(); readPins(t, agent) != shared || len(nodes) != 1 {
-			t.Fatalf("a refused RemoveNode changed something: %q, %+v", readPins(t, agent), nodes)
-		}
-	}
-	writePins(t, agent, "not a pin\n")
-	if _, err := agent.RemoveNode("vault"); err == nil || !strings.Contains(err.Error(), knownHostsFile) {
-		t.Fatalf("RemoveNode with a broken known_hosts error = %v", err)
-	}
-	writePins(t, agent, pin)
-	unlock, err := agent.lockApply()
+// pinOtherHostKey pins a key that is not node's for node's address, and
+// nothing else.
+func pinOtherHostKey(t *testing.T, agent *Agent, node *sshtest.Node) {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unlock()
-	if _, err := agent.RemoveNode("vault"); !errors.Is(err, ErrApplyRunning) {
-		t.Fatalf("RemoveNode during an apply error = %v", err)
+	key, err := ssh.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePins(t, agent, knownhosts.Line([]string{hostPattern(node)}, key)+"\n")
+}
+
+// Enrolling at a node with no pinned host key shows the key once and pins an
+// approved one where apshell looks for it. One pinned already, by apshell or by
+// an earlier enroll, is not asked about.
+func TestEnrollPinsAnApprovedHostKey(t *testing.T) {
+	agent, identity := initAgent(t)
+	node := serveNode(t, nil, true)
+	addEndpoint(t, agent, "vault", node.URL)
+	writePins(t, agent, "# mine")
+
+	trust := &approvals{approve: true}
+	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, trust.handler)
+	if err != nil || result.PinnedHostKey != hostFingerprint(node) || !result.Pending || result.Fingerprint != identity.Fingerprint {
+		t.Fatalf("Enroll() = %+v, %v; want the host key pinned and the request pending", result, err)
+	}
+	if !slices.Equal(trust.shown, []string{hostFingerprint(node)}) {
+		t.Fatalf("the approval was shown %v, want the host key once", trust.shown)
+	}
+	want := "# mine\n" + knownhosts.Line([]string{hostPattern(node)}, node.Server.HostPublicKey()) + "\n"
+	if got := string(readFile(t, pinsPath(agent))); got != want {
+		t.Fatalf("known_hosts = %q, want %q", got, want)
+	}
+	trust = &approvals{approve: true}
+	result, err = agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, trust.handler)
+	if err != nil || result.PinnedHostKey != "" || len(trust.shown) != 0 {
+		t.Fatalf("Enroll() again = %+v, %v, shown %v", result, err, trust.shown)
+	}
+	requireConnectionsClosed(t, node)
+}
+
+// The pin goes to the endpoint's own known_hosts file when it names one, and a
+// node that holds the agent's key already is no different.
+func TestEnrollPinsInTheEndpointsKnownHosts(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, false)
+	addNode(t, agent, "vault", node)
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "pins")
+	writeEndpoints(t, agent, "schema_version: 2\nendpoints:\n  vault: {role: signer, url: \""+node.URL+"\", known_hosts_path: "+other+"}\n")
+	trust := &approvals{approve: true}
+	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, trust.handler)
+	if err != nil || result.PinnedHostKey != hostFingerprint(node) || result.Pending {
+		t.Fatalf("Enroll() = %+v, %v", result, err)
+	}
+	if !strings.HasPrefix(string(readFile(t, other)), hostPattern(node)+" ") {
+		t.Fatalf("the pin is not in %s", other)
+	}
+	requireConnectionsClosed(t, node)
+}
+
+// A host key the person does not trust is not pinned, and nothing is asked of
+// the node.
+func TestEnrollWithARefusedHostKey(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, true)
+	addEndpoint(t, agent, "vault", node.URL)
+	refuse := &approvals{}
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, refuse.handler); err == nil || !strings.Contains(err.Error(), "host key rejected by user") || len(refuse.shown) != 1 {
+		t.Fatalf("Enroll() error = %v, shown %v", err, refuse.shown)
+	}
+	if _, err := os.Lstat(pinsPath(agent)); !os.IsNotExist(err) {
+		t.Fatalf("known_hosts exists after a refused host key: %v", err)
+	}
+	if requests := node.EnrollmentRequests(); len(requests) != 0 {
+		t.Fatalf("the node received %+v", requests)
+	}
+}
+
+// A pinned key that is not the node's is refused, never asked about or
+// replaced, and the error says what a person does.
+func TestEnrollRefusesAChangedHostKey(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, true)
+	addEndpoint(t, agent, "vault", node.URL)
+	pinOtherHostKey(t, agent, node)
+	pins := readFile(t, pinsPath(agent))
+	trust := &approvals{approve: true}
+	_, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, trust.handler)
+	if !errors.Is(err, sshtunnel.ErrHostKeyMismatch) || !strings.Contains(err.Error(), "removes the old one from the known_hosts file") || len(trust.shown) != 0 {
+		t.Fatalf("Enroll() error = %v, shown %v", err, trust.shown)
+	}
+	if got := readFile(t, pinsPath(agent)); string(got) != string(pins) {
+		t.Fatalf("known_hosts = %q, want %q", got, pins)
+	}
+}
+
+// What a model is told of a known_hosts file apdeploy cannot read names the file
+// and not where it is, wherever an endpoint keeps it.
+func TestConnectErrorsNameNoDirectory(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, false)
+	elsewhere := t.TempDir()
+	writeFile(t, filepath.Join(elsewhere, "pins"), "not a pin\n")
+	writeEndpoints(t, agent, "schema_version: 2\nendpoints:\n  vault: {role: signer, url: \""+node.URL+"\", known_hosts_path: "+elsewhere+"/pins}\n")
+	result, err := agent.Status(t.Context(), StatusRequest{})
+	if err != nil || len(result.Nodes) != 1 {
+		t.Fatalf("Status() = %+v, %v", result, err)
+	}
+	if detail := result.Nodes[0].Detail; !strings.Contains(detail, "pins") || strings.Contains(detail, elsewhere) {
+		t.Fatalf("detail = %q", detail)
+	}
+}
+
+// Every key pinned for the node is told, a hashed line's too, and a file that
+// cannot be read is an error, never no pin.
+func TestPinnedFingerprints(t *testing.T) {
+	agent, _ := initAgent(t)
+	vault, control := serveNode(t, nil, false), serveNode(t, nil, false)
+	addEndpoint(t, agent, "vault", vault.URL)
+	node, err := agent.node("vault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := func(node *sshtest.Node) string {
+		return knownhosts.Line([]string{hostPattern(node)}, node.Server.HostPublicKey()) + "\n"
+	}
+	if prints, err := pinnedFingerprints(node); err != nil || len(prints) != 0 {
+		t.Fatalf("with no known_hosts: %v, %v", prints, err)
+	}
+	writePins(t, agent, pin(control))
+	if prints, err := pinnedFingerprints(node); err != nil || len(prints) != 0 {
+		t.Fatalf("with another node's pin: %v, %v", prints, err)
+	}
+	writePins(t, agent, pin(control)+strings.Replace(pin(vault), hostPattern(vault), knownhosts.HashHostname(hostPattern(vault)), 1))
+	if prints, err := pinnedFingerprints(node); err != nil || !slices.Equal(prints, []string{hostFingerprint(vault)}) {
+		t.Fatalf("with a hashed pin: %v, %v", prints, err)
+	}
+	writePins(t, agent, "not a pin\n")
+	if prints, err := pinnedFingerprints(node); err == nil {
+		t.Fatalf("with a broken known_hosts: %v", prints)
+	}
+}
+
+// A host key pinned stays pinned when the enrollment request then fails, and
+// the result says so with the error.
+func TestEnrollReportsAPinWhenTheRequestFails(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, true)
+	addEndpoint(t, agent, "vault", node.URL)
+	yes := &approvals{approve: true}
+	result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: strings.Repeat("x", 500)}, yes.handler)
+	if err == nil || result.PinnedHostKey != hostFingerprint(node) || result.Fingerprint != "" {
+		t.Fatalf("Enroll() = %+v, %v; want the pin and an error", result, err)
 	}
 }

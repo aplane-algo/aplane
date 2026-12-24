@@ -1,5 +1,5 @@
 nodes (read only)
-  List the nodes this agent works with: the name each was given with apdeploy node add, which every other tool takes, and its URL. Only a person adds or removes a node.
+  List the nodes this agent works with: each one's name, an endpoint alias in apshell, which every other tool takes, and its URL. No tool here adds or removes a node: a person does, in apshell.
   {
     "additionalProperties": false,
     "properties": {},

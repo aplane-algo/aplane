@@ -63,10 +63,8 @@ its key as an agent's, and reviews what it files unless the node applies an
 agent's changes directly. It is experimental.
 
 ```bash
-export APDEPLOY_DATA=~/.apdeploy
-apdeploy init
-apdeploy node add finance-signer ssh://signer.example.com:1127   # compare the host key
-apdeploy enroll finance-signer                                   # its operator approves in apadmin
+apdeploy init                                                    # in APCLIENT_DATA, as apshell's
+apdeploy enroll finance-signer                                   # an apshell endpoint; compare its host key
 apdeploy policy check finance/deployment.yaml finance/policies/treasury.json   # offline
 apdeploy deployment plan finance/deployment.yaml
 apdeploy deployment apply finance/deployment.yaml
@@ -82,7 +80,7 @@ own. It is refused if it is, holds or is inside a signer's or a client's data
 directory. In an MCP client's configuration:
 
 ```json
-{"mcpServers": {"apdeploy": {"command": "apdeploy", "args": ["-d", "/home/me/.apdeploy", "--mcp", "--workspace", "/home/me/finance"]}}}
+{"mcpServers": {"apdeploy": {"command": "apdeploy", "args": ["-d", "/home/me/aplane/apclient", "--mcp", "--workspace", "/home/me/finance"]}}}
 ```
 
 Before you fund or rekey an account, run `apdeploy deployment status` on the file in

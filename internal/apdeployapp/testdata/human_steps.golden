@@ -3,34 +3,34 @@ One holds a signer and at most 12 cosigners, so the accounts take 2, each enroll
 vault's operator exports its endpoint, at the URL apdeploy uses: give the client's own if it reaches the node otherwise.
     apadmin endpoint export --url ssh://vault.example:1127 --out vault.endpoint.json
 In each apshell, with that file:
-    endpoints import --alias vault --role signer vault.endpoint.json
+    endpoints import --alias main --role signer vault.endpoint.json
     enroll
 vault's operator approves each client in apadmin.
 Then, in apshell 1 of 2:
     connect
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
-    endpoints add ssh://c.example:1127 --alias c
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
+    endpoints add ssh://c.example:1127 --alias co
 Then, in apshell 2 of 2:
     connect
-    endpoints add ssh://c.example:1127 --alias c
+    endpoints add ssh://c.example:1127 --alias co
 Each cosigner's operator approves each client the same way; then run its endpoints add again.
 
 Spender     An apshell data directory enrolled as a client of solo.
 solo's operator exports its endpoint, at the URL apdeploy uses: give the client's own if it reaches the node otherwise.
     apadmin endpoint export --url ssh://solo.example:22 --out solo.endpoint.json
 In apshell, with that file:
-    endpoints import --alias solo --role signer solo.endpoint.json
-    enroll
+    endpoints import --alias second --role other-signer solo.endpoint.json
+    enroll --endpoint second
 solo's operator approves the client in apadmin.
 
 Fund        Send 2.5 ALGO to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis not recognised)

@@ -34,14 +34,19 @@ func readError(err error) error { return &nodeError{text: err.Error(), err: err}
 func writeError(err error) error { return &nodeError{write: true, text: err.Error(), err: err} }
 
 // connectError is err, which ended connecting to node. Its text, which a plan
-// and a node's status show, names the credential directory's files without
-// the directory, or for a host key known_hosts does not pin, is apdeploy's
-// advice: only node add pins one.
+// and a node's status show, names no directory, and for a host key that is not
+// pinned, or is not the one pinned, gives apdeploy's advice.
 func (a *Agent) connectError(node Node, err error) error {
-	text := strings.ReplaceAll(err.Error(), a.dir+string(filepath.Separator), "")
-	if errors.Is(err, sshtunnel.ErrUnknownHostKey) {
-		text = fmt.Sprintf("%v: no host key is pinned for %s; only apdeploy node add pins one: run apdeploy node remove %s, then add it again",
+	text := err.Error()
+	for _, dir := range []string{a.dir, filepath.Dir(node.ssh.KnownHostsPath)} {
+		text = strings.ReplaceAll(text, dir+string(filepath.Separator), "")
+	}
+	switch {
+	case errors.Is(err, sshtunnel.ErrUnknownHostKey):
+		text = fmt.Sprintf("%v: none is pinned for %s: a person runs apdeploy enroll %s, which shows it to compare with the node's operator",
 			sshtunnel.ErrUnknownHostKey, node.URL, node.Name)
+	case errors.Is(err, sshtunnel.ErrHostKeyMismatch):
+		text += fmt.Sprintf(": a person checks the new key with the node's operator, removes the old one from the known_hosts file apshell and apdeploy share, and runs apdeploy enroll %s", node.Name)
 	}
 	return &nodeError{text: text, err: err}
 }

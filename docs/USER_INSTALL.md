@@ -494,7 +494,7 @@ Or from an extracted release tarball:
 This installs:
 - `~/aplane/apclient/bin/apshell` — the transaction shell binary
 - `~/aplane/apclient/bin/aplocalnet` — LocalNet configuration helper
-- `~/aplane/apclient/bin/apdeploy` — the deployment client, which builds signer and cosigner networks; it keeps its own credential directory, wherever you make one with `apdeploy init`
+- `~/aplane/apclient/bin/apdeploy` — the deployment client, which builds signer and cosigner networks; `apdeploy init` makes its own credentials in `~/aplane/apclient/apdeploy/`
 - `~/aplane/apclient/config.yaml` — client configuration (network and UI defaults)
 - `~/aplane/apclient/endpoints.yaml` — client endpoint registry; new installs start with a `primary` signer endpoint
 - `~/aplane/apclient/.mcp.json` — MCP client configuration for `apshell --mcp`
@@ -530,8 +530,8 @@ This removes installer-created client assets under `~/aplane/apclient/` by
 default, or `[path]/apclient/` if you passed a custom root. User-edited
 `config.yaml` files are kept, generated SSH keys and installer MCP templates
 are removed, bundled and external plugins are left in place, and the directory
-is removed only if it becomes empty. `apdeploy`'s credential directory and
-workspaces are never touched, wherever they are.
+is removed only if it becomes empty. `apdeploy`'s credentials, in `apdeploy/`
+there, and its workspaces are left in place.
 
 ---
 

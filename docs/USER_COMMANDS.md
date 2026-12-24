@@ -1066,8 +1066,8 @@ trusted SSH host, or its fingerprint given with `-trust-host-key` (see
 [script](#script)). If enrollment is pending, the command returns at once, so
 the operator can approve later; then run the same `endpoints add` again.
 Conflicting replacements require an interactive shell.
-`endpoints add` is not available through MCP, nor is `endpoints create
---role signer`: through MCP a signer endpoint comes only from the operator's
+`endpoints add` is not available through MCP, nor is `endpoints create` with
+`--role signer` or `other-signer`: through MCP a signer endpoint comes only from the operator's
 envelope, by `endpoints import`. The other `endpoints` subcommands are.
 
 **Examples:**
@@ -1113,8 +1113,8 @@ endpoints list
 endpoints show <alias>
 endpoints public-key [<alias>]
 endpoints add [<cosigner-url>] [--alias <alias>] [--replace] [--dry-run]
-endpoints create --alias <alias> --role signer|cosigner --endpoint <url> [--dry-run]
-endpoints import --alias <alias> --role signer|cosigner [--dry-run] <endpoint-json>
+endpoints create --alias <alias> --role signer|other-signer|cosigner --endpoint <url> [--dry-run]
+endpoints import --alias <alias> --role signer|other-signer|cosigner [--dry-run] <endpoint-json>
 endpoints discover-cosigners
 endpoints delete <alias>
 ```
@@ -1122,8 +1122,9 @@ endpoints delete <alias>
 `endpoints import` reads a public `aplane.endpoint.v1` envelope produced by
 `apadmin endpoint export`. Import writes local endpoint routing only:
 `endpoints.yaml`. Use `role: signer` for the one primary client signer endpoint,
-which `connect` and `enroll` use when no alias is given, and `role: cosigner`
-for cosigner endpoints. Import does not enroll the
+which `connect` and `enroll` use when no alias is given, `role: other-signer`
+for any further signer, reached by its alias, and `role: cosigner`
+for cosigner endpoints. `apdeploy` uses the same endpoints as its nodes. Import does not enroll the
 client's key or copy SSH host trust. On the signer side, `apadmin endpoint export` can derive the URL
 from `--host`, use explicit `--url`, or use the running daemon's configured
 `endpoint.advertise_url`; it reads endpoint defaults through authenticated
@@ -1131,8 +1132,8 @@ admin IPC rather than traversing the private signer store. Without one of
 those inputs, export fails instead of guessing a client-reachable address.
 Re-importing with the same alias replaces that alias's role and URL; its
 `identity_file` and `known_hosts_path` are kept. The
-signer endpoint keeps `role: signer`: importing or creating its alias as a
-cosigner is refused.
+signer endpoint keeps `role: signer`: importing or creating its alias with
+another role is refused.
 
 `endpoints create` writes the same endpoint profile as `endpoints import`,
 from the URL instead of an exported envelope, with the same roles and the same
@@ -1145,7 +1146,8 @@ known-hosts flow.
 
 `endpoints discover-cosigners` is a read-only diagnostic. It queries configured
 cosigner endpoints over SSH with the client's enrolled key, validates the advertised
-Witness Key IDs, and prints live results. It does not update `endpoints.yaml`
+Witness Key IDs, and prints live results. An endpoint that is unavailable, locked,
+or has not enrolled this client's key is reported and skipped. It does not update `endpoints.yaml`
 or the connected signer's generation catalog. Cosigned and bounded-cosigner
 operations perform this discovery automatically for the keys they require.
 

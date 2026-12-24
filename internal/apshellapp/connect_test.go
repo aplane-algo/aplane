@@ -53,6 +53,22 @@ func TestConnectConfiguredRequiresDefaultSignerEndpoint(t *testing.T) {
 	}
 }
 
+// The commands a person is told to run name the endpoint, unless it is the
+// default signer's.
+func TestCommandsNameAnEndpointThatIsNotTheDefault(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Endpoints = config.ClientEndpointRegistry{Endpoints: map[string]config.ClientEndpointConfig{
+		"main":     {Role: config.ClientEndpointRoleSigner},
+		"recovery": {Role: config.ClientEndpointRoleOtherSigner},
+	}}
+	app := New(nil, cfg, t.TempDir())
+	for alias, want := range map[string]string{"main": "enroll", "recovery": "enroll --endpoint recovery"} {
+		if got := app.forEndpoint("enroll", " --endpoint ", alias); got != want {
+			t.Errorf("forEndpoint(%s) = %q, want %q", alias, got, want)
+		}
+	}
+}
+
 func TestDecorateConnectResult(t *testing.T) {
 	result := &ConnectResult{
 		KeyCount: 2,

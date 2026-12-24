@@ -22,7 +22,7 @@ import (
 func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, control, _ := fakeNodes(t, dir)
-	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, "id_ed25519"))
+	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(apdeployapp.CredentialDir(dir), "id_ed25519"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	}
 
 	// The default APlane ships needs no node, nor a credential directory.
-	t.Setenv(dataDirEnv, "")
+	t.Setenv("APCLIENT_DATA", "")
 	shipped := runApdeploy(t, "", "policy", "template", "--role", "cosigner")
 	if shipped.code != exitOK || !strings.Contains(shipped.stdout, `"role": "cosigner"`) {
 		t.Fatalf("policy template --role cosigner = %+v", shipped)
@@ -105,7 +105,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	if got := runApdeploy(t, "", "policy", "template", "--role", "admin"); got.code != exitUsage || !strings.Contains(got.stderr, "role is signer or cosigner") {
 		t.Fatalf("policy template --role admin = %+v", got)
 	}
-	if got := runApdeploy(t, "", "policy", "context", "vault"); got.code != exitUsage || !strings.Contains(got.stderr, "no credential directory") {
+	if got := runApdeploy(t, "", "policy", "context", "vault"); got.code != exitUsage || !strings.Contains(got.stderr, "no client data directory") {
 		t.Fatalf("policy context with no directory = %+v", got)
 	}
 }
@@ -133,9 +133,9 @@ func TestChangeListPages(t *testing.T) {
 
 	// A cursor that is no change ID is refused, by the command and the tool
 	// alike, before it can be shown as a command to paste.
-	vault.SetNextCursor("x; apdeploy node remove vault")
+	vault.SetNextCursor("x; apdeploy change withdraw vault c1")
 	for _, args := range [][]string{{"change", "list", "vault"}, {"change", "list", "vault", "--json"}} {
-		if got := runApdeploy(t, "", append([]string{"-d", dir}, args...)...); got.code == exitOK || strings.Contains(got.stdout, "node remove") ||
+		if got := runApdeploy(t, "", append([]string{"-d", dir}, args...)...); got.code == exitOK || strings.Contains(got.stdout, "change withdraw") ||
 			!strings.Contains(got.stderr, "which is no change ID") {
 			t.Errorf("%v with a hostile cursor = %+v", args, got)
 		}

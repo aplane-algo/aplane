@@ -151,7 +151,7 @@ func TestClientEndpointRegistryLoadRefusals(t *testing.T) {
 		{
 			name:     "missing role",
 			contents: "schema_version: 2\nendpoints:\n  a:\n    url: ssh://a.example\n",
-			wantErr:  `endpoint "a": role is required (expected "signer" or "cosigner")`,
+			wantErr:  `endpoint "a": role is required (expected "signer", "other-signer" or "cosigner")`,
 		},
 		{
 			name:     "invalid alias",

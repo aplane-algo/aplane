@@ -48,7 +48,7 @@ const maxToolAnswer = 8 << 20
 // Toolset is the tools an assistant works with, over one agent's nodes and
 // one workspace. It does what the command line does, with the same functions,
 // but what only a person may: it has no tool to make the agent's key, to add
-// or remove a node, which is to trust its host key, or to enroll.
+// or remove a node, or to enroll, which is to trust a node's host key.
 //
 // One call runs at a time, reads included. What writes to a node or to the
 // workspace also holds the lock an apply from the command line holds.
@@ -74,7 +74,9 @@ func NewToolset(agent *Agent, dir string) (*Toolset, error) {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWorkspace, err)
 	}
-	ws, err := openWorkspace(dir, agent.dir)
+	// An assistant's files stay out of all the client data directory: it holds
+	// the endpoints, the pinned host keys and the plugins too.
+	ws, err := openWorkspace(dir, agent.clientData)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +90,7 @@ func NewToolset(agent *Agent, dir string) (*Toolset, error) {
 // Tools returns every tool, in the order a client lists them.
 func (t *Toolset) Tools() []Tool {
 	return []Tool{
-		tool(t, "nodes", true, "List the nodes this agent works with: the name each was given with apdeploy node add, which every other tool takes, and its URL. Only a person adds or removes a node.", t.nodes),
+		tool(t, "nodes", true, "List the nodes this agent works with: each one's name, an endpoint alias in apshell, which every other tool takes, and its URL. No tool here adds or removes a node: a person does, in apshell.", t.nodes),
 		tool(t, "node_status", true, "Read each node's status, or one node's: its role, whether it is locked, whether it holds this agent's key as an agent's (code ok), and how this agent's changes take effect there: review, where its operator approves each in apadmin, or direct, where the node applies them at once.", t.nodeStatus),
 		tool(t, "list_keys", true, "List the keys a node shows: each one's selector (an address on a signer, a Witness Key ID on a cosigner), label, type, public facts, and the principal that generated it. It never gives a private key or a mnemonic.", t.listKeys),
 		tool(t, "list_keytypes", true, "List the key types a node can generate, each with the parameters it takes.", t.listKeyTypes),

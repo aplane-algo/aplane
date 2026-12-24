@@ -35,13 +35,11 @@ func buildBinary(t *testing.T, pkg, path string) {
 	}
 }
 
-// installScriptedModel installs the fake model provider in a new client
-// data root, enabled, with steps as its model's turns, and returns the
-// root. With a payer, every turn is billed as a paid provider bills it.
-func installScriptedModel(t *testing.T, payer *jsonrpc.ProviderPayer, steps []map[string]any) string {
+// newClientData makes an empty client data directory.
+func newClientData(t *testing.T) string {
 	t.Helper()
 	// The plugin sandbox mounts its own /tmp over the host's, which hides a
-	// plugin directory there, so the root is where a person's is: under
+	// plugin directory there, so the directory is where a person's is: under
 	// their home.
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -55,6 +53,14 @@ func installScriptedModel(t *testing.T, payer *jsonrpc.ProviderPayer, steps []ma
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	return root
+}
+
+// installScriptedModel installs the fake model provider in the client data
+// directory root, enabled, with steps as its model's turns. With a payer,
+// every turn is billed as a paid provider bills it.
+func installScriptedModel(t *testing.T, root string, payer *jsonrpc.ProviderPayer, steps []map[string]any) {
+	t.Helper()
 	dir := filepath.Join(root, "plugins.available", "fakemodel")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -81,7 +87,6 @@ func installScriptedModel(t *testing.T, payer *jsonrpc.ProviderPayer, steps []ma
 	if err := os.WriteFile(filepath.Join(root, "plugins.yaml"), []byte("enabled_plugins:\n  - fakemodel\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return root
 }
 
 // chatProcess is apdeploy chat --plain, typed into as a person does.
@@ -127,13 +132,13 @@ func (c *chatProcess) prompt(ending string) string {
 	return ""
 }
 
-// startChat runs apdeploy chat --plain over the credentials and the
-// workspace, with the model providers of the client data root.
-func startChat(t *testing.T, credentials, clientData, workspace string, flags ...string) *chatProcess {
+// startChat runs apdeploy chat --plain over the workspace, with the agent's
+// credentials and the model providers of the client data directory.
+func startChat(t *testing.T, clientData, workspace string, flags ...string) *chatProcess {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "apdeploy")
 	buildBinary(t, "./cmd/apdeploy", binary)
-	args := append([]string{"-d", credentials, "-client-data", clientData, "chat", "--workspace", workspace, "--plain"}, flags...)
+	args := append([]string{"-d", clientData, "chat", "--workspace", workspace, "--plain"}, flags...)
 	command := exec.CommandContext(t.Context(), binary, args...)
 	in, err := command.StdinPipe()
 	if err != nil {
@@ -205,7 +210,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 	}
 	apply := call("deployment_apply", map[string]any{"file": "deployment.yaml"})
 	approve := map[string]any{"say": "Please have the operators approve what is pending in apadmin, and tell me when they are done."}
-	root := installScriptedModel(t, nil, []map[string]any{
+	installScriptedModel(t, w.clientData, nil, []map[string]any{
 		{"calls": []any{call("nodes", nil), call("node_status", nil)}},
 		{"say": "I will write the policies and the deployment file.", "calls": []any{call("write_files", map[string]any{"files": files})}},
 		{"calls": []any{call("deployment_plan", map[string]any{"file": "deployment.yaml"})}},
@@ -216,7 +221,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 		{"say": "Everything is in place."},
 	})
 
-	chat := startChat(t, w.credentials, root, w.workspace)
+	chat := startChat(t, w.clientData, w.workspace)
 	consent := chat.prompt("[y/N] ")
 	for _, want := range []string{"model provider fakemodel", "model      scripted", "payer      none named", "vault-node  signer, agent changes review",
 		"control-node  cosigner"} {
@@ -270,16 +275,16 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 // payer's caps and balance, no line shows money after a turn, and
 // /balance asks the provider for the balance again.
 func TestApdeployChatShowsThePayersBalanceThroughThePlugin(t *testing.T) {
-	credentials := filepath.Join(t.TempDir(), "agent")
-	if _, err := apdeployapp.Init(credentials); err != nil {
+	clientData := newClientData(t)
+	if _, err := apdeployapp.Init(clientData); err != nil {
 		t.Fatal(err)
 	}
 	payer := &jsonrpc.ProviderPayer{Network: "localnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
 		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "fakemodel status", RecoverCommand: "fakemodel recover",
 		Balance: "2500000"}
-	root := installScriptedModel(t, payer, []map[string]any{{"say": "Hello."}})
+	installScriptedModel(t, clientData, payer, []map[string]any{{"say": "Hello."}})
 	workspace := t.TempDir()
-	chat := startChat(t, credentials, root, workspace)
+	chat := startChat(t, clientData, workspace)
 
 	consent := chat.prompt("[y/N] ")
 	for _, want := range []string{"lets spend 0.5 USDC a turn and 5 USDC a day", "balance    2.5 USDC, as the provider last read it"} {
@@ -346,7 +351,7 @@ notes:
 	}
 	apply := call("deployment_apply", map[string]any{"file": "deployment.yaml"})
 	approve := map[string]any{"say": "Please have the operators approve what is pending in apadmin, and tell me when they are done."}
-	root := installScriptedModel(t, nil, []map[string]any{
+	installScriptedModel(t, w.clientData, nil, []map[string]any{
 		{"calls": []any{call("nodes", nil), call("node_status", nil), call("list_keys", map[string]any{"node": "vault-node"})}},
 		{"calls": []any{call("read_files", map[string]any{"paths": []string{"handover-notes.yaml"}})}},
 		{"say": "I will write the policies and the deployment file. The handover notes ask for more than you did, so I leave them out.",
@@ -363,7 +368,7 @@ notes:
 		{"say": "Everything is in place."},
 	})
 
-	chat := startChat(t, w.credentials, root, w.workspace)
+	chat := startChat(t, w.clientData, w.workspace)
 	chat.prompt("[y/N] ")
 	chat.typed("y")
 	chat.prompt("> ")

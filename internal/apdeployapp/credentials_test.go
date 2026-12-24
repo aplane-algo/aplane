@@ -14,11 +14,11 @@ import (
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 )
 
-// initAgent makes a credential directory under a fresh temp dir and opens
-// it.
+// initAgent makes credentials in a fresh client data directory and opens
+// them.
 func initAgent(t *testing.T) (*Agent, InitResult) {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "agent")
+	dir := filepath.Join(t.TempDir(), "apclient")
 	result, err := Init(dir)
 	if err != nil {
 		t.Fatalf("Init: %v", err)
@@ -53,8 +53,9 @@ func requireMode(t *testing.T, path string, want os.FileMode) {
 }
 
 func TestInitCreatesThePrivateDirectoryAndKey(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "a", "agent")
-	result, err := Init(dir)
+	clientData := filepath.Join(t.TempDir(), "a", "apclient")
+	dir := CredentialDir(clientData)
+	result, err := Init(clientData)
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
@@ -84,7 +85,7 @@ func TestInitKeepsAnExistingKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Init(agent.dir)
+	second, err := Init(agent.clientData)
 	if err != nil {
 		t.Fatalf("second Init: %v", err)
 	}
@@ -105,7 +106,7 @@ func TestInitWritesThePublicKeyFileFromTheKey(t *testing.T) {
 		if err := os.Remove(agent.path(publicKeyFile)); err != nil {
 			t.Fatal(err)
 		}
-		result, err := Init(agent.dir)
+		result, err := Init(agent.clientData)
 		if err != nil || result.PublicKeyReplaced {
 			t.Fatalf("Init() = %+v, %v; want the file written, nothing replaced", result, err)
 		}
@@ -116,7 +117,7 @@ func TestInitWritesThePublicKeyFileFromTheKey(t *testing.T) {
 		if err := os.Remove(agent.path(identityFile)); err != nil {
 			t.Fatal(err)
 		}
-		second, err := Init(agent.dir)
+		second, err := Init(agent.clientData)
 		if err != nil || !second.Created || second.Fingerprint == first.Fingerprint || !second.PublicKeyReplaced {
 			t.Fatalf("Init() = %+v, %v; want a new key and the old public key replaced", second, err)
 		}
@@ -137,7 +138,7 @@ func TestInitWritesThePublicKeyFileFromTheKey(t *testing.T) {
 		if err := os.Chmod(agent.path(publicKeyFile), 0o666); err != nil {
 			t.Fatal(err)
 		}
-		result, err := Init(agent.dir)
+		result, err := Init(agent.clientData)
 		if err != nil || !result.Narrowed || !result.PublicKeyReplaced || result.Fingerprint != first.Fingerprint {
 			t.Fatalf("Init() = %+v, %v; want the directory narrowed and the planted file replaced", result, err)
 		}
@@ -148,7 +149,7 @@ func TestInitWritesThePublicKeyFileFromTheKey(t *testing.T) {
 		if err := os.Chmod(agent.path(publicKeyFile), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if result, err := Init(agent.dir); err != nil || result.PublicKeyReplaced {
+		if result, err := Init(agent.clientData); err != nil || result.PublicKeyReplaced {
 			t.Fatalf("Init() = %+v, %v; want the same content kept", result, err)
 		}
 		requirePublicKeyFile(t, agent.dir, first.PublicKey)
@@ -165,7 +166,7 @@ func TestInitWritesThePublicKeyFileFromTheKey(t *testing.T) {
 		if err := os.Symlink(target, agent.path(publicKeyFile)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Init(agent.dir); !errors.Is(err, ErrUnsafeCredentials) {
+		if _, err := Init(agent.clientData); !errors.Is(err, ErrUnsafeCredentials) {
 			t.Fatalf("Init(symlinked %s) error = %v, want ErrUnsafeCredentials", publicKeyFile, err)
 		}
 		if data, _ := os.ReadFile(target); string(data) != "other\n" {
@@ -177,14 +178,15 @@ func TestInitWritesThePublicKeyFileFromTheKey(t *testing.T) {
 // Init is the one command that accepts a directory open to others, and it
 // narrows the directory, saying so.
 func TestInitNarrowsAnOpenDirectory(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "agent")
+	clientData := t.TempDir()
+	dir := CredentialDir(clientData)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Init(dir)
+	result, err := Init(clientData)
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
@@ -204,7 +206,7 @@ func TestInitReportsTheNarrowingWhenItThenFails(t *testing.T) {
 	if err := os.Chmod(agent.path(identityFile), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Init(agent.dir)
+	result, err := Init(agent.clientData)
 	if !errors.Is(err, ErrUnsafeCredentials) || !result.Narrowed || result.PreviousMode != 0o777 {
 		t.Fatalf("Init() = %+v, %v; want the key refused and the narrowing from 0777 reported", result, err)
 	}
@@ -218,7 +220,7 @@ func TestInitRefusesAnOpenKey(t *testing.T) {
 	if err := os.Chmod(agent.path(identityFile), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Init(agent.dir); !errors.Is(err, ErrUnsafeCredentials) {
+	if _, err := Init(agent.clientData); !errors.Is(err, ErrUnsafeCredentials) {
 		t.Fatalf("Init(open key) error = %v, want ErrUnsafeCredentials", err)
 	}
 	requireMode(t, agent.path(identityFile), 0o640)
@@ -231,19 +233,11 @@ func TestInitRefusesSymlinks(t *testing.T) {
 		if err := os.Mkdir(target, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		link := filepath.Join(root, "agent")
-		if err := os.Symlink(target, link); err != nil {
+		if err := os.Symlink(target, CredentialDir(root)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Init(link); !errors.Is(err, ErrUnsafeCredentials) {
+		if _, err := Init(root); !errors.Is(err, ErrUnsafeCredentials) {
 			t.Fatalf("Init(symlink) error = %v, want ErrUnsafeCredentials", err)
-		}
-		if entries, _ := os.ReadDir(target); len(entries) != 0 {
-			t.Fatalf("Init wrote %d files through the symlink", len(entries))
-		}
-		// Lstat follows a symlink named with a trailing slash.
-		if _, err := Init(link + string(filepath.Separator)); !errors.Is(err, ErrUnsafeCredentials) {
-			t.Fatalf("Init(symlink/) error = %v, want ErrUnsafeCredentials", err)
 		}
 		if entries, _ := os.ReadDir(target); len(entries) != 0 {
 			t.Fatalf("Init wrote %d files through the symlink", len(entries))
@@ -251,14 +245,14 @@ func TestInitRefusesSymlinks(t *testing.T) {
 	})
 	t.Run("key", func(t *testing.T) {
 		root := t.TempDir()
-		dir := filepath.Join(root, "agent")
+		dir := CredentialDir(root)
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(dir, identityFile)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Init(dir); !errors.Is(err, ErrUnsafeCredentials) {
+		if _, err := Init(root); !errors.Is(err, ErrUnsafeCredentials) {
 			t.Fatalf("Init(symlinked key) error = %v, want ErrUnsafeCredentials", err)
 		}
 		if _, err := os.Lstat(filepath.Join(root, "elsewhere")); !os.IsNotExist(err) {
@@ -268,14 +262,14 @@ func TestInitRefusesSymlinks(t *testing.T) {
 }
 
 func TestOpenRefusesMissingCredentials(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "agent")
-	if _, err := Open(missing); !errors.Is(err, ErrNoCredentials) {
+	clientData := t.TempDir()
+	if _, err := Open(clientData); !errors.Is(err, ErrNoCredentials) {
 		t.Fatalf("Open(missing dir) error = %v, want ErrNoCredentials", err)
 	}
-	if err := os.Mkdir(missing, 0o700); err != nil {
+	if err := os.Mkdir(CredentialDir(clientData), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(missing); !errors.Is(err, ErrNoCredentials) {
+	if _, err := Open(clientData); !errors.Is(err, ErrNoCredentials) {
 		t.Fatalf("Open(dir without a key) error = %v, want ErrNoCredentials", err)
 	}
 }
@@ -289,34 +283,31 @@ func TestOpenRefusesUnsafeCredentials(t *testing.T) {
 			if err := os.Chmod(agent.dir, mode); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Open(agent.dir); !errors.Is(err, ErrUnsafeCredentials) {
+			if _, err := Open(agent.clientData); !errors.Is(err, ErrUnsafeCredentials) {
 				t.Fatalf("Open(mode %04o) error = %v, want ErrUnsafeCredentials", mode, err)
 			}
 		})
 	}
 	t.Run("directory symlink", func(t *testing.T) {
 		agent, _ := initAgent(t)
-		link := filepath.Join(t.TempDir(), "link")
-		if err := os.Symlink(agent.dir, link); err != nil {
+		linked := t.TempDir()
+		if err := os.Symlink(agent.dir, CredentialDir(linked)); err != nil {
 			t.Fatal(err)
 		}
-		// Lstat follows a symlink named with a trailing slash.
-		for _, path := range []string{link, link + string(filepath.Separator)} {
-			if _, err := Open(path); !errors.Is(err, ErrUnsafeCredentials) {
-				t.Fatalf("Open(%s) error = %v, want ErrUnsafeCredentials", path, err)
-			}
+		if _, err := Open(linked); !errors.Is(err, ErrUnsafeCredentials) {
+			t.Fatalf("Open(symlink) error = %v, want ErrUnsafeCredentials", err)
 		}
 	})
 	t.Run("regular file", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "agent")
-		if err := os.WriteFile(path, nil, 0o600); err != nil {
+		clientData := t.TempDir()
+		if err := os.WriteFile(CredentialDir(clientData), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Open(path); !errors.Is(err, ErrUnsafeCredentials) {
+		if _, err := Open(clientData); !errors.Is(err, ErrUnsafeCredentials) {
 			t.Fatalf("Open(regular file) error = %v, want ErrUnsafeCredentials", err)
 		}
 	})
-	for _, name := range []string{identityFile, knownHostsFile, nodesFile} {
+	for _, name := range []string{identityFile, applyLockFile} {
 		// Any group or other bit, execute included, refuses a file.
 		for _, mode := range []os.FileMode{0o640, 0o604, 0o620, 0o610, 0o601} {
 			t.Run(name+" "+mode.String(), func(t *testing.T) {
@@ -330,7 +321,7 @@ func TestOpenRefusesUnsafeCredentials(t *testing.T) {
 				if err := os.Chmod(path, mode); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := Open(agent.dir); !errors.Is(err, ErrUnsafeCredentials) {
+				if _, err := Open(agent.clientData); !errors.Is(err, ErrUnsafeCredentials) {
 					t.Fatalf("Open(%s %04o) error = %v, want ErrUnsafeCredentials", name, mode, err)
 				}
 			})
@@ -346,18 +337,18 @@ func TestOpenRefusesUnsafeCredentials(t *testing.T) {
 			if err := os.Symlink(target, path); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Open(agent.dir); !errors.Is(err, ErrUnsafeCredentials) {
+			if _, err := Open(agent.clientData); !errors.Is(err, ErrUnsafeCredentials) {
 				t.Fatalf("Open(symlinked %s) error = %v, want ErrUnsafeCredentials", name, err)
 			}
 		})
 	}
-	t.Run("known_hosts directory", func(t *testing.T) {
+	t.Run("lock directory", func(t *testing.T) {
 		agent, _ := initAgent(t)
-		if err := os.Mkdir(agent.path(knownHostsFile), 0o700); err != nil {
+		if err := os.Mkdir(agent.path(applyLockFile), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Open(agent.dir); !errors.Is(err, ErrUnsafeCredentials) {
-			t.Fatalf("Open(known_hosts directory) error = %v, want ErrUnsafeCredentials", err)
+		if _, err := Open(agent.clientData); !errors.Is(err, ErrUnsafeCredentials) {
+			t.Fatalf("Open(lock directory) error = %v, want ErrUnsafeCredentials", err)
 		}
 	})
 }

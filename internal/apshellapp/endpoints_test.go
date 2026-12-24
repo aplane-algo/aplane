@@ -335,19 +335,27 @@ func TestEndpointDiscoverCosignersReportsUnavailableEndpoint(t *testing.T) {
 	}
 }
 
-func TestEndpointDiscoverCosignersRejectsAuthenticationAndMalformedMetadata(t *testing.T) {
+// An endpoint this client is not enrolled at, which may be apdeploy's alone, is
+// reported and does not hide the others.
+func TestEndpointDiscoverCosignersSkipsAnEndpointThatRefusesTheKey(t *testing.T) {
+	dataDir := t.TempDir()
+	writeLiveCosignerEndpoint(t, dataDir, "cosigner-a", newUnenrolledEndpointKeysServer(t, nil))
+	writeLiveCosignerEndpoint(t, dataDir, "cosigner-b", newEndpointKeysServer(t, nil))
+	result, err := newEndpointTestApp(t, dataDir).EndpointDiscoverCosigners(t.Context(), EndpointDiscoverCosignersRequest{})
+	if err != nil || len(result.Endpoints) != 2 {
+		t.Fatalf("EndpointDiscoverCosigners() = %+v, %v", result, err)
+	}
+	if refused := result.Endpoints[0]; !refused.Skipped || !strings.Contains(refused.Error, "SSH auth failed") || result.Endpoints[1].Skipped {
+		t.Fatalf("endpoints = %+v, want only the first skipped", result.Endpoints)
+	}
+}
+
+func TestEndpointDiscoverCosignersRejectsMalformedMetadata(t *testing.T) {
 	tests := []struct {
 		name    string
 		server  func(*testing.T) *sshtest.Node
 		wantErr string
 	}{
-		{
-			name: "authentication",
-			server: func(t *testing.T) *sshtest.Node {
-				return newUnenrolledEndpointKeysServer(t, nil)
-			},
-			wantErr: "SSH auth failed",
-		},
 		{
 			name: "metadata",
 			server: func(t *testing.T) *sshtest.Node {

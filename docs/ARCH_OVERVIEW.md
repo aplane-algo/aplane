@@ -1080,8 +1080,8 @@ Current client config includes:
 
 Signer and cosigner routing is not stored as active top-level `config.yaml`
 state. Normal client routing lives in `endpoints.yaml` through
-`internal/config.ClientEndpointRegistry`: at most one `signer` endpoint and up
-to 12 `cosigner` endpoints. Endpoint records carry URL, identity file, and
+`internal/config.ClientEndpointRegistry`: at most one `signer` endpoint, any
+number of `other-signer` ones and up to 12 `cosigner` endpoints. Endpoint records carry URL, identity file, and
 `known_hosts`; no credential, because the enrolled identity key is the
 credential; and no port beyond the one in the URL, because the
 node's SSH server forwards every channel to its own REST listener. Neither

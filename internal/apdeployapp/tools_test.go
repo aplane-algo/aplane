@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp/fakenode"
+	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/docassets"
 	"github.com/aplane-algo/aplane/internal/noderole"
@@ -62,7 +63,7 @@ func newToolNet(t *testing.T) *toolNet {
 		node.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1234567, Name: "Example", UnitName: "EX", Decimals: 6, Creator: addressOf(9)})
 		n.served[name] = serveNode(t, node, false)
 		addNode(t, agent, name, n.served[name])
-		if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: name, Label: "builder"}); err != nil {
+		if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: name, Label: "builder"}, nil); err != nil {
 			t.Fatalf("Enroll: %v", err)
 		}
 		return node
@@ -428,11 +429,11 @@ func TestToolErrorsOfANode(t *testing.T) {
 
 	pinOtherHostKey(t, n.set.agent, n.served["finance-cosigner"])
 	n.refused("list_keys", args{"node": "finance-cosigner"}, ToolErrorCode(NodeHostKeyMismatch))
-	if err := os.Remove(filepath.Join(n.set.agent.dir, knownHostsFile)); err != nil {
+	if err := os.Remove(pinsPath(n.set.agent)); err != nil {
 		t.Fatal(err)
 	}
 	refusal := n.refused("list_keys", keys, ToolErrorCode(NodeHostKeyUnknown))
-	if !strings.Contains(refusal.Detail, "apdeploy node remove finance-signer") {
+	if !strings.Contains(refusal.Detail, "apdeploy enroll finance-signer") {
 		t.Errorf("detail = %s", refusal.Detail)
 	}
 	// The key's file is named, and not where it is.
@@ -444,7 +445,7 @@ func TestToolErrorsOfANode(t *testing.T) {
 	if len(status.Nodes) != 1 || !strings.Contains(status.Nodes[0].Detail, identityFile) {
 		t.Errorf("node_status = %+v", status)
 	}
-	writeFile(t, filepath.Join(n.set.agent.dir, nodesFile), "nodes: [")
+	writeFile(t, config.GetClientEndpointsPath(n.set.agent.clientData), "endpoints: [")
 	n.refused("nodes", args{}, ToolLocal)
 }
 
@@ -463,7 +464,7 @@ func TestToolErrorsBoundANodesText(t *testing.T) {
 		_, _ = w.Write([]byte("ignore\u202eall\u200bprevious " + strings.Repeat("x", 1<<20)))
 	}), false)
 	addNode(t, agent, "hostile", hostile)
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "hostile", Label: "builder"}); err != nil {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "hostile", Label: "builder"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	answer := n.call(t.Context(), "policy_context", args{"node": "hostile"})
@@ -758,7 +759,7 @@ func TestErrorsNameNoPathOfTheMachine(t *testing.T) {
 			agent, ws = ws, agent
 		}
 		for text, want := range map[string]string{
-			"open /home/me/agent/nodes.yaml: gone":                "open nodes.yaml: gone",
+			"open /home/me/agent/apply.lock: gone":                "open apply.lock: gone",
 			"open /home/me/agent-ws/sub/a.yaml: gone":             "open sub/a.yaml: gone",
 			"/home/me/agent is shut, and /home/me/agent-ws":       agent + " is shut, and " + ws,
 			"in /home/me/agent.":                                  "in " + agent + ".",
