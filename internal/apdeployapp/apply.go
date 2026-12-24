@@ -4,13 +4,11 @@
 package apdeployapp
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"time"
@@ -34,7 +32,7 @@ type ApplyRequest struct {
 
 // ErrChangedSincePlan refuses to apply a file that no longer stands for what the
 // plan agreed to showed.
-var ErrChangedSincePlan = errors.New("the file, or a file or an apshell name it uses, changed after that plan was shown")
+var ErrChangedSincePlan = errors.New("the file, or something it uses, changed after that plan was shown: a file, an apshell name, or a node's endpoint")
 
 // ApplyResult is what an apply wrote, and where the deployment stands after
 // it.
@@ -155,7 +153,7 @@ func (a *Agent) apply(ctx context.Context, ws *workspace, name string, agreed *P
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	if agreed != nil && !maps.EqualFunc(job.content, agreed.content, bytes.Equal) {
+	if agreed != nil && !job.same(agreed.job) {
 		return ApplyResult{}, ErrChangedSincePlan
 	}
 	result, err := applyDeployment(ctx, job.bundle, job.principal, job.connect)

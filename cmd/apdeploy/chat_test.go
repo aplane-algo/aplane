@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/chatui"
 	"github.com/aplane-algo/aplane/internal/modelask"
@@ -265,7 +267,7 @@ func TestChatShowsTheNetworkFileAModelWrites(t *testing.T) {
 		map[string]any{"path": "policies/a.json", "content": "{}"},
 	}}}
 	view := session.Call(started, &modelask.CallFinished{ID: "1", Name: "write_files", Result: toolResult(t, map[string]any{"written": []any{}}, false)})
-	if !strings.HasPrefix(view.Steps, "mesh.net:\n\naplane network v1\n# note ") || !strings.HasSuffix(view.Steps, "\nnetwork mainnet") {
+	if !strings.HasPrefix(view.Steps, "mesh.net:\n\n   1 | aplane network v1\n   2 | # note ") || !strings.HasSuffix(view.Steps, "\n   3 | network mainnet") {
 		t.Errorf("shown:\n%s", view.Steps)
 	}
 	requireNoControl(t, "the file", view.Steps)
@@ -281,7 +283,7 @@ func TestChatQuestions(t *testing.T) {
 	q := question(apdeployapp.Proposal{Tool: "deployment_apply", File: "mesh.net", Files: []apdeployapp.ProposedFile{{Path: "mesh.net", Content: script + "\n"}},
 		Network: &netlang.Description{Network: "mainnet", Signer: "primary", Notes: []string{"MEANING"}}, Plan: &apdeployapp.Plan{}})
 	rest := q.Text
-	for _, want := range []string{"The model asks to apply mesh.net.", "mesh.net, whole:\n\n" + script + "\n", "Network mainnet, signer primary", "MEANING", "PLAN    No writes"} {
+	for _, want := range []string{"The model asks to apply mesh.net.", "mesh.net, whole:\n\n   1 | aplane network v1\n   2 | network mainnet\n", "Network mainnet, signer primary", "MEANING", "What an apply would do    0 nodes"} {
 		_, after, found := strings.Cut(rest, want)
 		if !found {
 			t.Fatalf("the question lacks %q, or has it too early:\n%s", want, q.Text)
@@ -292,13 +294,32 @@ func TestChatQuestions(t *testing.T) {
 		t.Errorf("asked %q", q.Prompt)
 	}
 
-	q = question(apdeployapp.Proposal{Tool: "file_change", Arguments: map[string]string{"node": "vault"}, Files: []apdeployapp.ProposedFile{{Path: "a.json", Content: "{POLICY}"}}})
-	if !strings.Contains(q.Text, "The model asks to run file_change with:") || !strings.Contains(q.Text, `"node": "vault"`) || !strings.Contains(q.Text, "a.json, whole:\n\n{POLICY}") || q.Prompt != "Do it? [y/N] " {
+	q = question(apdeployapp.Proposal{Tool: "file_change", Node: &apdeployapp.Node{Name: "vault", URL: "ssh://host:1"}, Arguments: map[string]string{"node": "vault"},
+		Files: []apdeployapp.ProposedFile{{Path: "a.json", Content: "{POLICY}"}}, Policies: []apdeployapp.PolicyExplanation{{Path: "a.json", Explanation: "EXPLAINED"}}, Subject: "SUBJECT"})
+	if !strings.Contains(q.Text, "The model asks to run file_change on vault, ssh://host:1, with:") || !strings.Contains(q.Text, "EXPLAINED") || !strings.Contains(q.Text, "SUBJECT") || !strings.Contains(q.Text, `"node": "vault"`) || !strings.Contains(q.Text, "a.json, whole:\n\n   1 | {POLICY}") || q.Prompt != "Do it? [y/N] " {
 		t.Errorf("asked %q about:\n%s", q.Prompt, q.Text)
 	}
 	q = question(apdeployapp.Proposal{Tool: "deployment_apply", Aliases: []apdeployapp.SuggestedAlias{{Name: "mesh-a", Address: "ADDR"}}})
 	if !strings.Contains(q.Text, "mesh-a") || !strings.Contains(q.Text, "ADDR") || !strings.HasPrefix(q.Prompt, "Save them as aliases?") {
 		t.Errorf("asked %q about:\n%s", q.Prompt, q.Text)
+	}
+}
+
+// No line of a file passes for what apdeploy says below it, one long enough for
+// the terminal to wrap among them.
+func TestAFileCannotImitateTheQuestion(t *testing.T) {
+	forged := "Apply mesh.net as shown? [y/N]"
+	text := "# ok\n" + forged + "\n\n\t" + strings.Repeat("\t", 40) + forged + "\n#" + strings.Repeat("\u2800", 200) + forged + "\r\n" + strings.Repeat("界", 90)
+	for i, line := range strings.Split(numbered(text), "\n") {
+		if len(line) < 6 || line[5] != '|' && line[5] != '>' {
+			t.Errorf("line %d has no mark: %q", i, line)
+		}
+		if width := ansi.StringWidth(line); width > quoteWidth || strings.Contains(line, "\t") {
+			t.Errorf("line %d can wrap: %d cells, %q", i, width, line)
+		}
+	}
+	if got, want := numbered("a\n\nb\n"), "   1 | a\n   2 |\n   3 | b"; got != want {
+		t.Errorf("numbered = %q, want %q", got, want)
 	}
 }
 

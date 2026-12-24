@@ -111,7 +111,7 @@ func orNothing[R any](result R, err error) (any, error) {
 // onNode gives a client for a node to read, whose requests write nothing.
 func onNode[R any](ctx context.Context, a *Agent, name string, read func(*signerclient.Client) (R, error)) (R, error) {
 	var none R
-	client, closeConnection, err := a.connectNamed(ctx, name)
+	_, client, closeConnection, err := a.connectNamed(ctx, name)
 	if err != nil {
 		return none, err
 	}
@@ -124,16 +124,16 @@ func onNode[R any](ctx context.Context, a *Agent, name string, read func(*signer
 }
 
 // connectNamed connects to the node of that name.
-func (a *Agent) connectNamed(ctx context.Context, name string) (*signerclient.Client, func(), error) {
+func (a *Agent) connectNamed(ctx context.Context, name string) (Node, *signerclient.Client, func(), error) {
 	node, err := a.node(name)
 	if err != nil {
-		return nil, nil, err
+		return Node{}, nil, nil, err
 	}
 	client, closeConnection, err := a.connect(ctx, node)
 	if err != nil {
-		return nil, nil, a.connectError(node, err)
+		return Node{}, nil, nil, a.connectError(node, err)
 	}
-	return client, closeConnection, nil
+	return node, client, closeConnection, nil
 }
 
 func (t *Toolset) listKeys(ctx context.Context, p nodeParams) (any, error) {
@@ -287,10 +287,7 @@ func (t *Toolset) generateKey(ctx context.Context, p generateKeyParams) (any, er
 		return nil, err
 	}
 	defer unlock()
-	if err := t.agreed(ctx, Proposal{Tool: "generate_key", Arguments: p}); err != nil {
-		return nil, err
-	}
-	client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
+	node, client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
 	if err != nil {
 		return nil, err
 	}
@@ -298,6 +295,9 @@ func (t *Toolset) generateKey(ctx context.Context, p generateKeyParams) (any, er
 	request := signerapi.AdminGenerateRequest{KeyType: p.KeyType, Parameters: p.Parameters, Label: p.Label}
 	if _, err := client.AdminGeneratePrepare(ctx, request); err != nil {
 		return nil, readError(err)
+	}
+	if err := t.agreed(ctx, Proposal{Tool: "generate_key", Node: &node, Arguments: p}); err != nil {
+		return nil, err
 	}
 	answer, err := client.AdminGenerate(ctx, request)
 	if err != nil {
@@ -359,10 +359,7 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := t.agreedChange(ctx, p, docs); err != nil {
-		return nil, err
-	}
-	client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
+	node, client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
 	if err != nil {
 		return nil, err
 	}
@@ -405,6 +402,9 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 	if s.open != nil {
 		result.Change, result.AlreadyFiled = *s.open, true
 		return result, nil
+	}
+	if err := t.agreedChange(ctx, node, p, docs); err != nil {
+		return nil, err
 	}
 	filing.RequestID = s.request
 	answer, err := client.FileChange(ctx, filing)
@@ -492,10 +492,21 @@ type withdrawChangeParams struct {
 }
 
 func (t *Toolset) withdrawChange(ctx context.Context, p withdrawChangeParams) (any, error) {
-	if err := t.agreed(ctx, Proposal{Tool: "withdraw_change", Arguments: p}); err != nil {
-		return nil, err
-	}
-	return orNothing(t.agent.WithdrawChange(ctx, WithdrawChangeRequest(p)))
+	return orNothing(t.agent.withdrawChange(ctx, WithdrawChangeRequest(p), func(node Node, client *signerclient.Client) error {
+		if t.agree == nil {
+			return nil
+		}
+		answer, err := client.GetChange(ctx, p.ID)
+		if err != nil {
+			return readError(err)
+		}
+		if state := answer.Change.State; state != signerapi.ChangeStatePending && state != signerapi.ChangeStateApplying {
+			// It has ended, as the node will answer.
+			return nil
+		}
+		subject, _ := describeChange(node.Name, answer.Change)
+		return t.agreed(ctx, Proposal{Tool: "withdraw_change", Node: &node, Arguments: p, Subject: subject})
+	}))
 }
 
 type deploymentParams struct {
@@ -507,11 +518,7 @@ func (t *Toolset) deploymentPlan(ctx context.Context, p deploymentParams) (any, 
 }
 
 func (t *Toolset) deploymentApply(ctx context.Context, p deploymentParams) (any, error) {
-	plan, err := t.agreedPlan(ctx, p.File)
-	if err != nil {
-		return nil, err
-	}
-	result, err := t.agent.apply(ctx, t.workspace.forTool(), p.File, plan)
+	result, err := t.apply(ctx, p.File)
 	if result.Writes == nil {
 		return nil, err
 	}

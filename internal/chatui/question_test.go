@@ -246,9 +246,17 @@ func TestPlainAsksAQuestionDuringATurn(t *testing.T) {
 func TestPlainQuestionWithoutAnAnswer(t *testing.T) {
 	got := make(chan reply, 1)
 	session := &fakeSession{t: t}
-	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){asking(session, Question{Prompt: "Proceed? [y/N] "}, got)}
+	var ended error
+	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
+		turn, err := asking(session, Question{Prompt: "Proceed? [y/N] "}, got)(ctx, observe)
+		ended = ctx.Err()
+		return turn, err
+	}}
 	if _, err := runPlain(t, session, "y\nGo.\n"); err != nil {
 		t.Fatal(err)
+	}
+	if ended == nil {
+		t.Error("the turn goes on with nobody there")
 	}
 	if answer := <-got; !errors.Is(answer.err, ErrQuestionClosed) {
 		t.Errorf("at the end of the input the call got %+v", answer)

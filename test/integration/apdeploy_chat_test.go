@@ -172,6 +172,15 @@ func (c *chatProcess) agree(file string) string {
 	return shown
 }
 
+// numberedLines is text as the chat shows a file, if none of its lines is long.
+func numberedLines(text string) string {
+	var out strings.Builder
+	for i, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		out.WriteString(strings.TrimRight(fmt.Sprintf("%4d | %s", i+1, line), " ") + "\n")
+	}
+	return out.String()
+}
+
 // approvePending approves, as each node's operator, every change of the
 // agent's that the deployment waits on.
 func (w *planWorld) approvePending() {
@@ -250,7 +259,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 	}
 	chat.typed("Yes, apply it.")
 	for range 2 {
-		if shown := chat.agree("deployment.yaml"); !strings.Contains(shown, text) || !strings.Contains(shown, "PLAN    No writes") {
+		if shown := chat.agree("deployment.yaml"); !strings.Contains(shown, numberedLines(text)) || !strings.Contains(shown, "What an apply would do") {
 			t.Fatal("the person was not shown the file and its plan")
 		}
 		if applied := chat.prompt("> "); !strings.Contains(applied, "reviews") || !strings.Contains(applied, "in apadmin") {
@@ -333,7 +342,7 @@ a, b may be rekeyed only to d, home
 	if !strings.Contains(shown, "explain_network mesh.net  failed: network_invalid") {
 		t.Fatal("the draft was not refused")
 	}
-	if !strings.Contains(shown, "mesh.net, whole:\n\n"+script) || !strings.Contains(shown, "What it means") || !strings.Contains(shown, w.funder.GetAddress()) {
+	if !strings.Contains(shown, "mesh.net, whole:\n\n"+numberedLines(script)) || !strings.Contains(shown, "What it means") || !strings.Contains(shown, w.funder.GetAddress()) {
 		t.Fatal("the person was not shown the script, what it means and the address behind home")
 	}
 	chat.typed("n")

@@ -61,6 +61,8 @@ type Toolset struct {
 	dir       string
 	// agree is asked before a tool writes on a node. It is a chat's, or nil.
 	agree AgreeFunc
+	// offered are the aliases the person has answered for.
+	offered []SuggestedAlias
 }
 
 // NewToolset returns the tools of agent over the workspace at dir. It refuses

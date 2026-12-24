@@ -2321,8 +2321,8 @@ answer. Esc declines a question or the consent, and stays at the leave
 prompt. A question taller than the transcript shows, beside its prompt, how
 many of its lines are out of view and the key that shows them (`pgup: N
 more lines above`); it is a hint and holds nothing up. Plain mode, for no
-terminal, reads its consent as a line and refuses a host's question
-(`ErrNoQuestions`).
+terminal, reads its consent as a line, and a host's question as the next line
+of the input: `y` or `yes` agrees, and the end of the input ends the turn.
 
 **Signer waits.** During a chat the shell's progress lines
 (`REPLState.ProgressLine`), the signer client's "Waiting for approval from
@@ -3188,11 +3188,15 @@ says yes to it, and the tools enforce that, not the prompt: `Chat.Send` gives th
 toolset an `AgreeFunc`, and `deployment_apply`, `generate_key`, `file_change` and
 `withdraw_change` put a `Proposal` to it first (`proposal.go`). For an apply that
 is the files as they were read, the deployment's own first, what a network file
-means, and the plan, all from one reading; the plan agreed to is then
-`ApplyRequest.Agreed`, so an apply whose files, or whose aliases and sets, have
-changed since is refused (`ErrChangedSincePlan`, `files_changed`). For the others
-it is the call's arguments, with the documents of a policies change as they are
-filed. Nothing in it is the model's text about the call. A no is `declined`, and
+means or each policy document says, and the plan, all from one reading; the plan
+agreed to is then what the apply is held to, so one whose files, aliases, sets or
+nodes' endpoints have changed since is refused (`ErrChangedSincePlan`,
+`files_changed`). For the others it is the node and its URL, and the call's
+arguments, with the documents of a policies change as they are filed and what
+they say, or what the change to withdraw is; the connection made before the
+question carries the write. Where there is nothing to write, or the call would
+be refused, nothing is asked. The host numbers each line of a file, and breaks
+long ones itself, so that no text in it passes for apdeploy's. Nothing in it is the model's text about the call. A no is `declined`, and
 a question closed or cancelled `interrupted`. After an apply the new accounts'
 aliases are offered in the same way. The toolset of `--mcp` has no `AgreeFunc`:
 an MCP client asks its own user before it runs a tool, and the manual has the

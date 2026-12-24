@@ -39,6 +39,11 @@ type WithdrawChangeResult struct {
 // node shows an agent no other change. Withdrawing one that is withdrawn
 // already succeeds, so a run whose answer was lost can be repeated.
 func (a *Agent) WithdrawChange(ctx context.Context, req WithdrawChangeRequest) (WithdrawChangeResult, error) {
+	return a.withdrawChange(ctx, req, func(Node, *signerclient.Client) error { return nil })
+}
+
+// withdrawChange is WithdrawChange once agree, given the node, does not fail.
+func (a *Agent) withdrawChange(ctx context.Context, req WithdrawChangeRequest, agree func(Node, *signerclient.Client) error) (WithdrawChangeResult, error) {
 	if !changeID.MatchString(req.ID) {
 		return WithdrawChangeResult{}, fmt.Errorf("%w: %q", ErrInvalidChangeID, req.ID)
 	}
@@ -51,6 +56,9 @@ func (a *Agent) WithdrawChange(ctx context.Context, req WithdrawChangeRequest) (
 		return WithdrawChangeResult{}, a.connectError(node, err)
 	}
 	defer closeConnection()
+	if err := agree(node, client); err != nil {
+		return WithdrawChangeResult{}, err
+	}
 	answer, err := client.WithdrawChange(ctx, req.ID)
 	var status *signerclient.HTTPStatusError
 	if errors.As(err, &status) && status.Code == signerapi.ErrCodeChangeNotPending {

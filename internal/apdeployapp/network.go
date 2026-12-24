@@ -84,6 +84,9 @@ func (a *Agent) openNetwork(path string) (*netlang.Network, error) {
 }
 
 func (a *Agent) compileNetwork(ws *workspace, name string) (*netlang.Network, error) {
+	if strings.Contains(name, "/") {
+		return nil, fmt.Errorf("%w: %s: a network file is in the workspace itself, not in a subdirectory", ErrWorkspace, name)
+	}
 	data, err := ws.readFile(name, netlang.MaxFileBytes)
 	if err != nil {
 		return nil, err

@@ -429,13 +429,10 @@ func (w *window) answer(yes bool, err error) {
 	w.withdraw()
 }
 
-// withdraw takes the question down, and shows the end of the transcript, where
-// the turn goes on.
+// withdraw takes the question down.
 func (w *window) withdraw() {
 	w.asked = nil
 	w.picked = 0
-	w.refresh()
-	w.viewport.GotoBottom()
 }
 
 // await drops the keys for what the window now asks until it has been

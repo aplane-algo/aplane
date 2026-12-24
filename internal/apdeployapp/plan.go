@@ -4,6 +4,7 @@
 package apdeployapp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -408,8 +409,14 @@ type Plan struct {
 	Unresolved []Unresolved           `json:"unresolved,omitempty"`
 	Warnings   []Warning              `json:"warnings,omitempty"`
 
-	// content is the deploymentJob's it was made from.
-	content map[string][]byte
+	// job is what it was made from.
+	job *deploymentJob
+}
+
+// writes reports whether an apply that makes this plan would write anything.
+func (p Plan) writes() bool {
+	return !slices.ContainsFunc(p.Ops, func(op Op) bool { return op.Status == StatusConflict }) &&
+		slices.ContainsFunc(p.Ops, func(op Op) bool { return op.proposesWrite() || len(op.Supersedes) > 0 })
 }
 
 // Settled reports that nothing in the plan is blocked or in conflict, and
@@ -450,11 +457,16 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 	return job.plan(ctx)
 }
 
+// same reports that other is the same deployment, on the same nodes.
+func (j *deploymentJob) same(other *deploymentJob) bool {
+	return maps.EqualFunc(j.content, other.content, bytes.Equal) && maps.Equal(j.nodes, other.nodes)
+}
+
 func (j *deploymentJob) plan(ctx context.Context) (Plan, error) {
 	targets, closeConnections := j.connect(ctx, nil)
 	defer closeConnections()
 	plan := planDeployment(ctx, j.bundle, j.principal, targets, nil, true).plan
-	plan.Names, plan.content = j.names(), j.content
+	plan.Names, plan.job = j.names(), j
 	return plan, ctx.Err()
 }
 

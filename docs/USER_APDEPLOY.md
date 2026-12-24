@@ -981,20 +981,24 @@ walkthroughs.
 printed whole, beside the call that wrote it. When the model asks to apply one,
 `apdeploy` stops it and shows you:
 
-1. the file as it is on disk, every line of it;
+1. the file as it is on disk, every line of it with its number;
 2. what it means, account by account, as `apdeploy show` says;
 3. the plan, as `apdeploy plan` prints it.
 
+The question opens at the file's first line. PgDn shows the rest.
+
 None of that is the model's account of the file: `apdeploy` reads it and works it
 out itself. It goes on only at your `y`. With a no, nothing is written and the
-model is told so, and you can say what to change. If the file, or an alias it
-uses, changes while you read, nothing is applied either. A deployment written by
-hand is shown the same way, with every policy file it names.
+model is told so, and you can say what to change. If the file, an alias it uses
+or a node's endpoint changes while you read, nothing is applied either. A
+deployment written by hand is shown the same way, with every policy file it names
+and what each says.
 
-It asks again at each apply, so twice or more where operators review changes, and
-before anything else the model would write on a node: a key or a change outside
-any file, or withdrawing a change. Once accounts exist, it asks whether to save
-their names in `apshell`, as `apdeploy apply` does.
+It asks again at each apply that has something to write, so twice or more where
+operators review changes, and before anything else the model would write on a
+node: a key or a change outside any file, or withdrawing a change. Once accounts
+exist, it asks whether to save their names in `apshell`, as `apdeploy apply`
+does, once for each.
 
 The model runs in a model provider plugin from the data directory you share
 with apshell, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
@@ -1071,7 +1075,8 @@ it reads it again from there.
 
 `--plain`, or a stdin or stdout that is not a terminal, talks line by line
 instead of in the window. This is for scripts. A question then takes the next
-line as its answer, and only `y` or `yes` agrees.
+line as its answer, one typed before the question included, and only `y` or `yes`
+agrees. The end of the input ends the turn.
 
 A provider runs for one program at a time. Close the apshell or the other
 chat that uses it before you start a chat. Before anyone funds or rekeys,

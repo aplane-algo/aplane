@@ -31,16 +31,19 @@ type plain struct {
 	// line is the read that is under way, if a cancelled question left one: the
 	// next line asked for is its.
 	line chan typed
-	out  io.Writer
-	sent bool
+	// cancel ends the running turn.
+	cancel context.CancelFunc
+	out    io.Writer
+	sent   bool
 	// calls are the running turn's calls by ID.
 	calls map[string]modelask.CallStarted
 }
 
-// typed is a line the person typed, or the end of their input.
+// typed is a line the person typed, or the end of their input. A line longer
+// than maxLine is over, and has no text.
 type typed struct {
-	text string
-	ok   bool
+	text     string
+	over, ok bool
 }
 
 // RunPlain runs session line by line, reading the person's lines from in,
@@ -110,21 +113,22 @@ func (p *plain) readUntil(ctx context.Context) (typed, error) {
 	if p.line == nil {
 		line := make(chan typed, 1)
 		p.line = line
-		go func() {
-			text, ok := p.scan()
-			line <- typed{text, ok}
-		}()
+		go func() { line <- p.scan() }()
 	}
 	select {
 	case line := <-p.line:
 		p.line = nil
+		if line.over {
+			p.writeln(fmt.Sprintf("That line is over the %d KiB a request may carry, so it was not read.", maxLine>>10))
+		}
 		return line, nil
 	case <-ctx.Done():
 		return typed{}, ctx.Err()
 	}
 }
 
-// ask puts a question of the running turn, and only y or yes agrees.
+// ask puts a question of the running turn, and only y or yes agrees. The end of
+// the input ends the turn too: nobody is there to answer the next.
 func (p *plain) ask(ctx context.Context, question Question) (bool, error) {
 	if text := strings.TrimRight(termsafe.Lines(question.Text), "\n"); text != "" {
 		p.writeln(text + "\n")
@@ -136,6 +140,7 @@ func (p *plain) ask(ctx context.Context, question Question) (bool, error) {
 		p.writeln("")
 		return false, err
 	case !line.ok:
+		p.cancel()
 		return false, ErrQuestionClosed
 	}
 	return agrees(line.text), nil
@@ -145,7 +150,7 @@ func agrees(answer string) bool {
 	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
 }
 
-func (p *plain) scan() (string, bool) {
+func (p *plain) scan() typed {
 	var line []byte
 	over := false
 	for {
@@ -160,14 +165,11 @@ func (p *plain) scan() (string, bool) {
 			continue
 		}
 		if err != nil && len(line) == 0 && !over {
-			return "", false
+			return typed{}
 		}
 		break
 	}
-	if over {
-		p.writeln(fmt.Sprintf("That line is over the %d KiB a request may carry, so it was not read.", maxLine>>10))
-	}
-	return strings.TrimSpace(string(line)), true
+	return typed{text: strings.TrimSpace(string(line)), over: over, ok: true}
 }
 
 // consented asks the person to agree when the session needs it, and
@@ -221,6 +223,7 @@ func (p *plain) run(ctx context.Context, command *Command, arg string) {
 func (p *plain) send(ctx context.Context, line string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
+	p.cancel = stop
 	p.calls, p.sent = map[string]modelask.CallStarted{}, true
 	turn, err := p.session.Send(ctx, line, TurnIO{Observe: p.observe, Activity: func(string) {}, Ask: p.ask})
 	if errors.Is(err, ErrConsentNeeded) {

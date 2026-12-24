@@ -220,11 +220,11 @@ func (w *workspace) replaces(rel string) (bool, error) {
 // refuse. The reason is that of the kind whose schema or format is in the data.
 func checkDraftKind(name string, data []byte) error {
 	if IsNetworkFile(name) {
-		switch {
-		case len(data) > netlang.MaxFileBytes:
+		if len(data) > netlang.MaxFileBytes {
 			return fmt.Errorf("a network file has at most %d bytes, not %d", netlang.MaxFileBytes, len(data))
-		case !netlang.IsNetwork(data):
-			return fmt.Errorf("the content is no network file: its first statement is %q", netlang.Header)
+		}
+		if err := netlang.CheckHeader(data); err != nil {
+			return fmt.Errorf("the content is no network file: %w", err)
 		}
 		return nil
 	}
