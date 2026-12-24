@@ -59,7 +59,8 @@ Code anchors:
     publishQueueLocked.
   - ResyncRegistry/ResyncQueue are ensureRegistryDurableLocked and
     ensureQueueDurableLocked; Crash is the restart that reloads every file
-    (LoadRegistries, which refuses registries that share a key, and
+    (LoadRegistries, which refuses registries that share a key and syncs
+    the files' directory, so that what it read is durable, and
     LoadEnrollmentQueue); Lapse is enrollqueue.TTL (lapsed entries are
     dropped by every reader).
   - The publish outcomes are internal/fsutil/durable.go WriteFileDurable as

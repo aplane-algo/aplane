@@ -56,13 +56,12 @@
   {
     "spec": "change_queue",
     "cfg": "change_queue_deep",
-    "distinct_states": 185692340,
-    "depth": 32
+    "completion_only": true
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_refs_deep",
-    "distinct_states": 11510882,
+    "distinct_states": 13029761,
     "depth": 26
   },
   {

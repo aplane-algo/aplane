@@ -192,7 +192,7 @@ Code anchors:
     assetBaseLocked, its base and then the read readProposedAsset made
     before the lock; a base moved, or an asset changed or gone, is
     endStaleLocked; a read that failed, and the other refusals, move
-    nothing, so are no step), reserveLocked (Queue.Reserve with
+    nothing, so are no step), the reservation (Queue.Reserve with
     ActivePaths().GenerationID()), applyReservedLocked (a reservation not
     durable, or an intent LogChangeApplyIntentDurable cannot write, is
     refused through releaseLocked),
@@ -222,8 +222,8 @@ Code anchors:
     registry published first) with endConnections (the retirement under the
     store mutation lock, a failure only warned), denyDeploy (the same order,
     a failure reported), Approve and ImportClient (the registry publish
-    alone, outside that lock), and allowDeployLocked (DurableClient, the audit intent,
-    retireChangesLocked, then the registry publish), over
+    alone, outside that lock), and allowDeployLocked (DurableClient, the
+    audit intent, retireChangesLocked, then the registry publish), over
     admin/changes_approve.go RetireChangesLocked (nothing for a principal
     that may deploy; a queue not durable or damaged,
     productruntime.ErrChangeQueueDamaged, is an error) and
@@ -246,8 +246,8 @@ Code anchors:
     changes_approve.go referenceBaseLocked: ReferenceNameHeld(name, the
     change's own ID) refuses (reference_name_held), fsutil.SyncDir of the
     library's directory, the fresh read (endStaleLocked,
-    reference_in_use), then reserveLocked with no generation
-    (changequeue.Queue.Reserve, Kind.MintsGeneration). ImportRef is
+    reference_in_use), then the reservation with no generation
+    (Queue.Reserve, Kind.MintsGeneration). ImportRef is
     commitReferenceChangeLocked over cosignerrefs.Import (putRecord: the
     product directory synced, then fsutil.WriteFileDurable); RefFinish is
     referenceOutcome (cosigners/ synced, cosignerrefs.Get) then
@@ -635,7 +635,7 @@ ApproveDrift(c, o) ==
     /\ Publish([MarkStale(qLive) EXCEPT ![c] = "stale"], o)
     /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
-\* reserveLocked, then applyReservedLocked: pending -> applying, reserved at
+\* approveChangeLocked's Queue.Reserve, then applyReservedLocked: pending -> applying, reserved at
 \* the current generation. A late-failed reservation is not durable and is
 \* released.
 \* ReserveBeforeCommit = FALSE goes straight to the commit, unreserved and
@@ -1085,7 +1085,12 @@ ResyncRegistry ==
 \* durable (ResyncQueue). LoadSyncsQueue = FALSE is the code before that
 \* sync: the queue loaded counts as durable whether or not it is. Every
 \* unlock's ReconcileStoreRoot syncs the same directory too, but the hold
-\* does not rely on it. Restarts = FALSE leaves the step out.
+\* does not rely on it. productruntime.LoadRegistries likewise syncs the
+\* registry's directory, and serves a registry whose sync failed as not
+\* durable (unsynced), which the next operation on it publishes again: the
+\* registry's files are left as they are here, and ResyncRegistry is that
+\* sync, which every later publish needs (RegSynced). Restarts = FALSE
+\* leaves the step out.
 Restart ==
     /\ Restarts
     /\ \E synced \in BOOLEAN :

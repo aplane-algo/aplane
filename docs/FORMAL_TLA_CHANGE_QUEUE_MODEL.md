@@ -231,7 +231,10 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   retired durably before the registry publish. It is refused if the
   retirement cannot be made durable (`RetireFirstLate`), or if the queue is
   damaged (`productruntime.ErrChangeQueueDamaged`, a refusal that moves
-  nothing). `epoch` is a ghost that counts the grants to each client, so a
+  nothing). A grant whose registry file cannot be read back after a failed
+  write is refused too, and the registry committed to leaves it out
+  (`publishRegistryFileLocked`, `addsGrant`), so it moves nothing here
+  either. `epoch` is a ghost that counts the grants to each client, so a
   change can be tied to the grant it was filed under; a key enrolled again
   has none until the operator gives it one, so a grant is of one enrollment
   too.

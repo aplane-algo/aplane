@@ -60,7 +60,8 @@ that holds its key.
   set, checked under the store mutation lock. It also stands for
   `admin.Service.admitClientLocked`, which admits a client's change-queue
   mutation (filing, withdrawal) under the same lock on the same flag, and
-  besides requires the signer unlocked and the key still enrolled. A mutation admitted before a
+  besides requires the signer unlocked and out of recovery, and the key still
+  enrolled and allowed to deploy. A mutation admitted before a
   flag pass therefore commits before the revocation is answered, and one
   after it is refused, even when the key has been enrolled again since: the
   flag is never cleared (`auth.Revocation`). A client's deletion

@@ -81,7 +81,11 @@ and the packages around it:
   `ResyncQueue` actions that gate the operations.
 - `Crash` is a restart: each file comes back as either what it last held or
   what was last durable, and `LoadRegistries` and `LoadEnrollmentQueue` read
-  them as the state of record. `LoadRegistries` refuses to serve registries
+  them as the state of record. A restart with no power loss reads files that
+  a crash could still take back, so `LoadRegistries` syncs their directory
+  before it counts them as durable; with that sync failed they stay not
+  durable, which is the state before the restart, and `ResyncRegistry` and
+  `ResyncQueue` follow. `LoadRegistries` refuses to serve registries
   that share a key, which EQ7 shows never happens. `Lapse` is
   `enrollqueue.TTL`.
 
