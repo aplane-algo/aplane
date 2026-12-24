@@ -213,11 +213,11 @@ func TestNetworkNamesComeFromApshell(t *testing.T) {
 			}
 		})
 	}
-	agent, file := networkAgent(t, strings.ReplaceAll(meshNetwork, "network mainnet", "network private"))
-	if err := os.WriteFile(filepath.Join(agent.clientData, "config.yaml"), []byte("network: private\nnetworks:\n  private: {algod_server: http://127.0.0.1, algod_port: 4001}\n"), 0o600); err != nil {
+	agent, file := networkAgent(t, strings.NewReplacer("network mainnet", "network private", "usdc", "31566704").Replace(meshNetwork))
+	if err := os.WriteFile(filepath.Join(agent.clientData, "config.yaml"), []byte("network: private\nnetworks:\n  private: {algod: {server: \"http://127.0.0.1:4001\"}}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.Show(file); err == nil || strings.Contains(err.Error(), "network private") {
-		t.Fatalf("a configured network: %v, want only its asset refused", err)
+	if d, err := agent.Show(file); err != nil || d.Network != "private" {
+		t.Fatalf("Show() on a configured network = %+v, %v", d, err)
 	}
 }

@@ -29,7 +29,7 @@ func TestApdeployBuildsANetworkFile(t *testing.T) {
 	}
 	// What apshell has for a network that is not built in. Nothing dials it.
 	if !config.IsReservedNetworkID(w.network) {
-		settings := fmt.Sprintf("network: %[1]s\nnetworks:\n  %[1]s: {algod_server: http://localhost, algod_port: 4001}\n", w.network)
+		settings := fmt.Sprintf("network: %[1]s\nnetworks:\n  %[1]s: {algod: {server: \"http://localhost:4001\"}}\n", w.network)
 		if err := os.WriteFile(filepath.Join(w.clientData, "config.yaml"), []byte(settings), 0o600); err != nil {
 			t.Fatal(err)
 		}
