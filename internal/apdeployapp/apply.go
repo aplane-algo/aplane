@@ -38,6 +38,9 @@ type ApplyResult struct {
 	// Next are what is to be done now, and by whom. With a Plan, it is empty
 	// only once the deployment is in place.
 	Next []NextStep `json:"next,omitempty"`
+	// Aliases are names SaveAliases can give a network file's accounts in
+	// apshell.
+	Aliases []SuggestedAlias `json:"suggested_aliases,omitempty"`
 }
 
 // WriteKind is what a write asks of a node.
@@ -145,7 +148,8 @@ func (a *Agent) apply(ctx context.Context, ws *workspace, name string) (ApplyRes
 	}
 	result, err := applyDeployment(ctx, job.bundle, job.principal, job.connect)
 	if result.Plan != nil {
-		result.Plan.Names = job.names
+		result.Plan.Names = job.names()
+		result.Aliases = a.suggestAliases(name, job.network, *result.Plan)
 	}
 	return result, err
 }

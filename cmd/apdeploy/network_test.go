@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/cache"
 	"github.com/aplane-algo/aplane/internal/netlang"
 )
@@ -100,5 +101,40 @@ func TestANetworksNamesAreShown(t *testing.T) {
 		if got := runApdeploy(t, "", "-d", dir, command, file); !strings.Contains(got.stdout, want) || !strings.Contains(got.stdout, "gen:vault.till") {
 			t.Errorf("%s = %+v", command, got)
 		}
+	}
+}
+
+// The aliases are saved for a yes only.
+func TestOfferAliases(t *testing.T) {
+	dir, _ := initDir(t)
+	agent, err := apdeployapp.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const address = "AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE"
+	offered := []apdeployapp.SuggestedAlias{{Name: "mesh-a", Address: address}}
+	offer := func(aliases []apdeployapp.SuggestedAlias, answer string) string {
+		t.Helper()
+		var out strings.Builder
+		if err := offerAliases(agent, aliases, strings.NewReader(answer), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	held := func() map[string]string { return cache.LoadAliasCacheFromStore(cache.NewStore(dir)).Aliases }
+
+	if out := offer(nil, "y\n"); out != "" {
+		t.Fatalf("nothing to offer prints %q", out)
+	}
+	for _, answer := range []string{"", "\n", "n\n", "mesh-a\n"} {
+		if out := offer(offered, answer); !strings.Contains(out, "mesh-a                "+address) || strings.Contains(out, "Saved") || len(held()) != 0 {
+			t.Fatalf("answer %q prints %q and saves %v", answer, out, held())
+		}
+	}
+	if out := offer(offered, "y\n"); !strings.HasSuffix(out, "Saved mesh-a.\n") || held()["mesh-a"] != address {
+		t.Fatalf("a yes prints %q and saves %v", out, held())
+	}
+	if out := offer(offered, "y\n"); !strings.Contains(out, "None saved") {
+		t.Fatalf("a second yes prints %q", out)
 	}
 }

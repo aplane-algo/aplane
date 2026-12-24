@@ -220,6 +220,13 @@ alias or a set changes later, the file means something else: `plan` reports a
 conflict where a program would differ, and `apply` files a new policy where
 only the policy does.
 
+### Names for the new accounts
+
+Once `apply` has made the accounts, it offers to save each as an `apshell`
+alias after the file and the account: `mesh-a` for `a` of `mesh.net`. Answer `y`
+and `send 1 algo from mesh-a to mesh-b` works in `apshell`. It replaces no
+alias, skips an account that has one, and asks only at a terminal.
+
 ### Going further by hand
 
 ```bash

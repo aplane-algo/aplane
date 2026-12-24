@@ -4,17 +4,21 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
+
+	"golang.org/x/term"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-func runApply(ctx context.Context, dir, file string, asJSON bool, stdout, stderr io.Writer) int {
+func runApply(ctx context.Context, dir, file string, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := interruptible(ctx)
 	defer stop()
 	agent, file, err := openForDeployment(dir, file)
@@ -33,10 +37,51 @@ func runApply(ctx context.Context, dir, file string, asJSON bool, stdout, stderr
 	if err != nil {
 		return fail(stderr, err)
 	}
+	if !asJSON && isTerminal(stdin) && isTerminal(stdout) {
+		// Ctrl-C ends the question again, and not only the apply.
+		stop()
+		if err := offerAliases(agent, result.Aliases, stdin, stdout); err != nil {
+			return fail(stderr, fmt.Errorf("the deployment is as shown, but its aliases are not saved: %w", err))
+		}
+	}
 	if !result.Plan.Settled() {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// offerAliases saves aliases in apshell's data once the person agrees.
+func offerAliases(agent *apdeployapp.Agent, aliases []apdeployapp.SuggestedAlias, stdin io.Reader, stdout io.Writer) error {
+	if len(aliases) == 0 {
+		return nil
+	}
+	writeln(stdout, "\nNew names for apshell")
+	for _, alias := range aliases {
+		writef(stdout, "  %-20s  %s\n", alias.Name, alias.Address)
+	}
+	writes(stdout, "Save them as aliases? [y/N]: ")
+	if !saysYes(bufio.NewReader(stdin)) {
+		return nil
+	}
+	saved, err := agent.SaveAliases(aliases)
+	if err != nil {
+		return err
+	}
+	if len(saved) == 0 {
+		writeln(stdout, "None saved: apshell has since used each name or named each account.")
+		return nil
+	}
+	names := make([]string, len(saved))
+	for i, alias := range saved {
+		names[i] = alias.Name
+	}
+	writef(stdout, "Saved %s.\n", strings.Join(names, ", "))
+	return nil
+}
+
+func isTerminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
 }
 
 // renderApply writes what an apply wrote, where the deployment stands after

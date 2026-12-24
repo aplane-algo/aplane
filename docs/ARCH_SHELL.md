@@ -2544,6 +2544,11 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
   address does not depend on its rules, so anchors can name each other; bounded
   accounts that do are refused as a cycle. No account may be rekeyed to an
   anchor, whose plain key nothing limits.
+- **Aliases for the new accounts.** An apply's result suggests one for each
+  account whose key exists, after the file and the account: `mesh-a`. `apply`
+  at a terminal asks before `SaveAliases` writes them, under the client data
+  lock. No alias is replaced, and an account that has one gets no other. A
+  guard key gets none: it is not an address to pay.
 - **Not taken:** `--write-resolved` and the `policy` commands, which work on
   files on disk: use `export` first. An assistant's tools read and write no
   `.net` file.

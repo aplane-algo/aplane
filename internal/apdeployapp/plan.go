@@ -446,7 +446,7 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 	targets, closeConnections := job.connect(ctx, nil)
 	defer closeConnections()
 	plan := planDeployment(ctx, job.bundle, job.principal, targets, nil, true).plan
-	plan.Names = job.names
+	plan.Names = job.names()
 	return plan, ctx.Err()
 }
 
@@ -454,10 +454,11 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 // read from, the node each of its endpoints names, and the agent that works
 // on it.
 type deploymentJob struct {
-	files     []FileDigest
-	agent     *Agent
-	bundle    *deployment.Bundle
-	names     []netlang.ResolvedName
+	files  []FileDigest
+	agent  *Agent
+	bundle *deployment.Bundle
+	// network is what bundle was made from, if it was a network file.
+	network   *netlang.Network
 	nodes     map[string]Node
 	principal string
 }
@@ -466,12 +467,10 @@ type deploymentJob struct {
 // names, or compiles the network file name, and finds its nodes.
 func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, error) {
 	var bundle *deployment.Bundle
-	var names []netlang.ResolvedName
+	var network *netlang.Network
 	var err error
 	if isNetworkFile(name) {
-		var network *netlang.Network
 		if network, err = a.compileNetwork(ws, name); err == nil {
-			names = network.Names
 			bundle, err = bindNetwork(network)
 		}
 	} else {
@@ -488,7 +487,7 @@ func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, erro
 	if err != nil {
 		return nil, err
 	}
-	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, names: names, nodes: nodes, principal: principal}, nil
+	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, network: network, nodes: nodes, principal: principal}, nil
 }
 
 // principal is the agent as a node records it on the keys it generated.
