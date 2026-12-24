@@ -49,7 +49,8 @@ before it was renamed `enroll`.
   time, with no model. `apdeploy show` says what the file means and whether an
   account's program or the signer's policy holds each rule, and `apdeploy
   export` writes the files, to go on from by hand. Recipients and assets may be
-  apshell's aliases, sets and asset names. See
+  apshell's aliases, sets and asset names, and `apply` offers to save the new
+  accounts as aliases. See
   [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
 
 - **Shorter `apdeploy` commands.** `apdeploy plan`, `apply` and `status` take

@@ -134,7 +134,7 @@ func (a *Agent) deploymentStatus(ctx context.Context, ws *workspace, name, resol
 		return DeploymentStatus{}, err
 	}
 	status := p.status()
-	status.Plan.Names = job.names
+	status.Plan.Names = job.names()
 	for i := range status.Handoff {
 		// A node whose pins cannot be read was not connected to either, and
 		// the status says why.

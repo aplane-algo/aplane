@@ -185,7 +185,7 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	case name == "plan" && len(operands) == 1:
 		return func(dir string) int { return runPlan(ctx, dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
 	case name == "apply" && len(operands) == 1:
-		return func(dir string) int { return runApply(ctx, dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
+		return func(dir string) int { return runApply(ctx, dir, operands[0], *asJSON, stdin, stdout, stderr) }, exitOK, true
 	}
 	writeln(stderr, "usage: "+synopsis)
 	return nil, exitUsage, false
@@ -448,13 +448,18 @@ func hostKeyPrompt(stdin io.Reader, stderr io.Writer) sshtunnel.HostKeyApprovalH
 		writeln(stderr, "Compare it with the node's operator before you trust it.")
 		writeln(stderr, sshtunnel.HostKeyApprovalTimeoutNotice())
 		writes(stderr, "Trust this host key? [y/N]: ")
-		answer, _ := answers.ReadString('\n')
-		switch strings.ToLower(strings.TrimSpace(answer)) {
-		case "y", "yes":
-			return true, nil
-		}
-		return false, nil
+		return saysYes(answers), nil
 	}
+}
+
+// saysYes reads a line, and reports whether it is y or yes.
+func saysYes(answers *bufio.Reader) bool {
+	answer, _ := answers.ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return true
+	}
+	return false
 }
 
 // runEnroll asks a node to enroll the agent. The label is printed

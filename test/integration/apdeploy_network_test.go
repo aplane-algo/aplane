@@ -52,6 +52,10 @@ a, b fee at most 0.02 algo
 		t.Fatalf("a second apply wrote %+v", again.Writes)
 	}
 	a, b, d := w.heldSelector("vault", "a"), w.heldSelector("vault", "b"), w.heldSelector("vault", "d")
+	want := []apdeployapp.SuggestedAlias{{Name: "mesh-a", Address: a}, {Name: "mesh-b", Address: b}, {Name: "mesh-d", Address: d}}
+	if !slices.Equal(result.Aliases, want) {
+		t.Fatalf("suggested aliases %+v, want %+v", result.Aliases, want)
+	}
 	w.fund(2_000_000, a, b)
 	spender := w.newSpendingClient("vault")
 	spender.ownsListed(a, b)

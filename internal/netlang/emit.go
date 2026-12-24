@@ -28,9 +28,9 @@ func (n *Network) Files() map[string][]byte {
 	for _, a := range n.Accounts {
 		switch a.Kind {
 		case KindEd25519Unrestricted, KindAnchor:
-			line("  %q: {key_type: native.ed25519, policy: inherit}", n.key(a.Name))
+			line("  %q: {key_type: native.ed25519, policy: inherit}", n.Key(a.Name))
 		case KindFalconUnrestricted:
-			line("  %q: {key_type: native.falcon1024, policy: inherit}", n.key(a.Name))
+			line("  %q: {key_type: native.falcon1024, policy: inherit}", n.Key(a.Name))
 		}
 	}
 	for _, a := range n.Accounts {
@@ -40,7 +40,7 @@ func (n *Network) Files() map[string][]byte {
 		label := a.signingLabel()
 		path := "policies/" + label + ".json"
 		files[path] = n.policy(a)
-		line("  %q:", n.key(label))
+		line("  %q:", n.Key(label))
 		line("    key_type: aplane.falcon1024.v1")
 		line("    parameters:")
 		line("      spend_effects: %q", strings.Join(a.spendEffects(), ","))
@@ -85,11 +85,11 @@ func (a *Account) signingLabel() string {
 	return a.Name
 }
 
-// key names the key labelled label in the deployment file.
-func (n *Network) key(label string) string { return n.node + "." + label }
+// Key names the key labelled label in the deployment file.
+func (n *Network) Key(label string) string { return n.node + "." + label }
 
 // ref refers to that key.
-func (n *Network) ref(label string) string { return "@" + n.key(label) }
+func (n *Network) ref(label string) string { return "@" + n.Key(label) }
 
 // party is a party as a deployment's files write it.
 func (n *Network) party(p Party) string {
