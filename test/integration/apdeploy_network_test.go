@@ -5,13 +5,14 @@ package integration_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
-	"github.com/aplane-algo/aplane/internal/apshellapp"
+	"github.com/aplane-algo/aplane/internal/cache"
 	"github.com/aplane-algo/aplane/internal/config"
-	"github.com/aplane-algo/aplane/internal/engine"
 )
 
 // A network file takes an empty signer to a mesh that pays within itself and
@@ -21,9 +22,17 @@ func TestApdeployBuildsANetworkFile(t *testing.T) {
 	w.addNode("vault", "signer")
 	w.approveAgent("vault")
 	w.setDirect("vault")
-	shell := apshellapp.New(engine.NewEngine(w.network), config.DefaultConfig(), w.clientData)
-	if _, err := shell.Alias(t.Context(), []string{"home", w.funder.GetAddress()}); err != nil {
+	aliases := cache.LoadAliasCacheFromStore(cache.NewStore(w.clientData))
+	aliases.Aliases["home"] = w.funder.GetAddress()
+	if err := aliases.SaveCacheLocked(); err != nil {
 		t.Fatal(err)
+	}
+	// What apshell has for a network that is not built in. Nothing dials it.
+	if !config.IsReservedNetworkID(w.network) {
+		settings := fmt.Sprintf("network: %[1]s\nnetworks:\n  %[1]s: {algod_server: http://localhost, algod_port: 4001}\n", w.network)
+		if err := os.WriteFile(filepath.Join(w.clientData, "config.yaml"), []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.write("mesh.net", fmt.Sprintf(`aplane network v1
 network %s
