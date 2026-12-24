@@ -14,9 +14,9 @@ import (
 type Role string
 
 const (
-	// RoleClient is an enrolled client key: it may sign, read, generate
-	// keys and propose changes for the operator's review, and it never
-	// administers.
+	// RoleClient is an enrolled client key: it may sign, read and generate
+	// keys, and one the operator lets deploy (Identity.MayDeploy) may
+	// propose changes for the operator's review. It never administers.
 	RoleClient Role = "client"
 )
 
