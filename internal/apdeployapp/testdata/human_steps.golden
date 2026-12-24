@@ -34,7 +34,7 @@ In apshell, with that file:
 solo's operator approves the client in apadmin.
 
 Fund        Send 2.5 ALGO to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis not recognised)
-Careful     It answers to neither its own key nor the key it is to be rekeyed to: whoever holds that authorizer can spend what you send. If it left on purpose, do not fund it: take its rekey out of the deployment file.
+Careful     It answers to neither its own key nor the key it is to be rekeyed to: whoever holds that authorizer can spend what you send. If it left on purpose, do not fund it: leave it as it is, and take its rekey out of a deployment file written by hand.
 It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
 Skip this if the account already holds 2.5 ALGO above its minimum balance: apdeploy does not read balances.
 Fund this account, never the key it is rekeyed to.
@@ -47,10 +47,10 @@ Fund this account, never the key it is rekeyed to.
 Decide      AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
 It answers to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE, on vault.i's rekey-to list, as of round 8: it was probably recovered to that address.
 The file rekeys it to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.i), which would undo the recovery: that key would authorize the account again, and it may be lost, or in other hands.
-The account's holder must decide, so no commands are given here. To leave the account as it is, take its rekey out of the deployment file.
+The account's holder must decide, so no commands are given here. To leave the account as it is, do nothing: a network file goes on showing this. In a deployment file written by hand, take its rekey out.
 
 Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis not recognised) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.g)
-Careful     It answers to neither its own key nor vault.g: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: take its rekey out of the deployment file.
+Careful     It answers to neither its own key nor vault.g: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: leave it as it is, and take its rekey out of a deployment file written by hand.
 First       In an apshell connected to hold, check that its keys command lists AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4.
 apshell does not ask before it sends a rekey. It warns "Rekeying to Address You Cannot Sign For": vault.g is on vault, which spenders connect to afterwards.
 Then, in that apshell:

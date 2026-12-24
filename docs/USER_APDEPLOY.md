@@ -912,8 +912,8 @@ takeover, so its warnings say what to do if it was meant:
 
 ```text
 Warnings
-  rekey:localnet/@vault.a  rekey_from_other_address  @vault.a answers to EXIT_ADDRESS, neither its own key nor vault.a-guard: whoever holds that key signs the rekey. If the account left on purpose, take its rekey out of the deployment file instead
-  rekey:localnet/@vault.a  still_payable             @vault.a is still named by the programs of vault.b-guard, vault.c-guard and the policies in policies/b-guard.json, policies/c-guard.json, so accounts can still pay it, and whoever holds EXIT_ADDRESS's key then has the money. A program cannot change. If the account left on purpose, take it out of those policies.
+  rekey:localnet/@vault.a  rekey_from_other_address  @vault.a answers to EXIT_ADDRESS, neither its own key nor vault.a-guard: whoever holds that key signs the rekey. If the account left on purpose, leave it as it is, and take its rekey out of a deployment file written by hand
+  rekey:localnet/@vault.a  still_payable             @vault.a is still named by the programs of vault.b-guard, vault.c-guard and the policies in policies/b-guard.json, policies/c-guard.json, so accounts can still pay it, and whoever holds EXIT_ADDRESS's key then has the money. A program cannot change. If the account left on purpose, take it out of those policies if they are written by hand.
 ```
 
 Take the account's rekey out of the deployment file:

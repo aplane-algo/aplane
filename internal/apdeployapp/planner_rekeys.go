@@ -323,7 +323,7 @@ func (p *planner) warnOtherAuthorizer(r readyRekey) {
 		return
 	}
 	r.op.otherAuthorizer = WarningRekeyFromOther
-	p.warn(r.op.ID, WarningRekeyFromOther, fmt.Sprintf("%s answers to %s, neither its own key nor %s: whoever holds that key signs the rekey. If the account left on purpose, take its rekey out of the deployment file instead",
+	p.warn(r.op.ID, WarningRekeyFromOther, fmt.Sprintf("%s answers to %s, neither its own key nor %s: whoever holds that key signs the rekey. If the account left on purpose, leave it as it is, and take its rekey out of a deployment file written by hand",
 		r.rekey.Account, auth, r.rekey.To))
 	// Whoever holds the authorizer's key has what the file still pays the
 	// account.
@@ -337,7 +337,7 @@ func (p *planner) warnOtherAuthorizer(r readyRekey) {
 		payers, after = append(payers, "the programs of "+strings.Join(names, ", ")), append(after, "A program cannot change.")
 	}
 	if len(files) > 0 {
-		payers, after = append(payers, "the policies in "+strings.Join(files, ", ")), append(after, "If the account left on purpose, take it out of those policies.")
+		payers, after = append(payers, "the policies in "+strings.Join(files, ", ")), append(after, "If the account left on purpose, take it out of those policies if they are written by hand.")
 	}
 	if len(payers) > 0 {
 		p.warn(r.op.ID, WarningStillPayable, fmt.Sprintf("%s is still named by %s, so accounts can still pay it, and whoever holds %s's key then has the money. %s",

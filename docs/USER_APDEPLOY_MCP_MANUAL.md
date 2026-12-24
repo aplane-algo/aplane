@@ -363,7 +363,7 @@ An operation has an `id`, a `kind`, a `status`, and mostly a `code` and a
 | `apply` | You | Call `deployment_apply` |
 | `apply_again` | You, later | The node was busy or takes no more for now: wait a minute, then apply again |
 | `status` | You | Call `deployment_status`, after a minute if one could not read everything |
-| `decide_rekey` | The account's holder | Decides whether to rekey an account that looks recovered: the rekey would undo that |
+| `decide_rekey` | The account's holder | Decides whether to rekey an account that looks recovered: the rekey would undo that. A network file cannot say that an account left: if it is to stay as it is, change nothing, and the status goes on showing this |
 | `rekey` | The account's holder | Rekeys it, as `human_steps` say |
 
 ### Operation codes
