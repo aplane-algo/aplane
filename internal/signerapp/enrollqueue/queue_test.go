@@ -218,3 +218,23 @@ func TestWithRequestKeepsTheRole(t *testing.T) {
 		t.Fatalf("round trip = %+v, %v", got, ok)
 	}
 }
+
+// A queue file whose label the registry would refuse does not load: a label
+// is written on the key's registry line, where a line break would start
+// another key's.
+func TestLoadRefusesALabelTheRegistryWould(t *testing.T) {
+	q, _, _, err := (&Queue{}).WithRequest(testKey(t), auth.RoleClient, "LABEL", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testKey(t))))
+	for label, want := range map[string]bool{
+		"builder": true, " builder ": true,
+		`x\naplane-deploy ` + other: false, `a\u001bb`: false, "   ": false, strings.Repeat("x", 65): false,
+	} {
+		loaded, err := Parse([]byte(strings.Replace(string(q.Marshal()), "LABEL", label, 1)), t0)
+		if (err == nil) != want || (want && loaded.Entries()[0].Label != "builder") {
+			t.Errorf("label %q: %v, want accepted %v", label, err, want)
+		}
+	}
+}
