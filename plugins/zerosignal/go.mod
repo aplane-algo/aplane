@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.3
 
 require (
-	github.com/TxnLab/zerosignal/go v0.27.3
+	github.com/TxnLab/zerosignal/go v0.29.0
 	github.com/algorand/go-algorand-sdk/v2 v2.14.0
 )
 
