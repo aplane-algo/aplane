@@ -66,9 +66,9 @@ agent's changes directly. It is experimental.
 apdeploy init                                                    # in APCLIENT_DATA, as apshell's
 apdeploy enroll finance-signer                                   # an apshell endpoint; compare its host key
 apdeploy policy check finance/deployment.yaml finance/policies/treasury.json   # offline
-apdeploy deployment plan finance/deployment.yaml
-apdeploy deployment apply finance/deployment.yaml
-apdeploy deployment status finance/deployment.yaml
+apdeploy plan finance/deployment.yaml
+apdeploy apply finance/deployment.yaml
+apdeploy status finance/deployment.yaml
 ```
 
 [USER_APDEPLOY.md](docs/USER_APDEPLOY.md) walks through these commands by hand,
@@ -83,7 +83,7 @@ directory. In an MCP client's configuration:
 {"mcpServers": {"apdeploy": {"command": "apdeploy", "args": ["-d", "/home/me/aplane/apclient", "--mcp", "--workspace", "/home/me/finance"]}}}
 ```
 
-Before you fund or rekey an account, run `apdeploy deployment status` on the file in
+Before you fund or rekey an account, run `apdeploy status` on the file in
 your own terminal and follow what it prints, not the assistant's copy: that copy
 is only as trustworthy as the assistant and everything it has read. Some rekeys
 cannot be undone.

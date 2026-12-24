@@ -59,7 +59,8 @@ for the address).
 - `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
 - `cmd/apdeploy/`: Deployment client that builds signer and cosigner networks from
   empty nodes, which are apshell's endpoints: its credential directory, enrollment, node status, its
-  own changes, and a deployment file's plan, apply and status.
+  own changes, a deployment file's plan, apply and status, and the network
+  language (`.net` files) that writes one.
   It reaches a node only over SSH with its own key enrolled in the agent role;
   never an admin, no IPC or admin protocol
 - `cmd/aplocalnet/`: LocalNet setup TUI/CLI for algod reachability, client/signer network config, plugin activation, and KMD plugin environment
@@ -70,6 +71,7 @@ for the address).
 - `internal/engine/`: Client-side business logic and transaction orchestration
 - `internal/apdeployapp/`: apdeploy's workflows (credentials, nodes, enrollment, status, changes, plan, apply, deployment status) with typed requests and results, and the MCP tool table over them
 - `internal/deployment/`: The deployment file (`aplane.deployment.v1`): strict parse, validation, references, generation order and resolved form; bytes in, values out
+- `internal/netlang/`: The network language (`.net` files): parser, compiler to a deployment file and its policies, and the description `apdeploy show` prints; text and names in, values out
 - `internal/clientstate/`: Cache-backed client mutation and display state
 - `internal/engine/connect/`: Signer connection state, tunnel lifecycle, and signer-facing HTTP
 - `internal/appresult/`: Shared structured results and MCP projection

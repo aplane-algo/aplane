@@ -2362,6 +2362,7 @@ chat's model provider plugin: `plugins.yaml`, `plugins.available/` and
 
 ```
 cmd/apdeploy             flags, prompts, rendering, the MCP transport, the chat's adapter, clientlog host
+internal/netlang         the network language: parse, compile, describe (text and names in, files out)
 internal/apdeployapp     credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools, the chat (typed requests and results)
 internal/chatui          the chat window and plain mode, over a host's session (no host's code)
 internal/modelask        the ask loop, its checks, the conversation engine, and the model provider adapter
@@ -2388,7 +2389,7 @@ credential: apdeploy's key is its own.
 | `DIR/apdeploy/` | 0700 | The directory |
 | `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
 | `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apdeploy never reads it |
-| `apply.lock` | 0600 | Empty. `deployment apply` and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
+| `apply.lock` | 0600 | Empty. `apdeploy apply` and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
 
 - **Every command but `init`** refuses the directory when it is missing, a
   symlink, not a directory, or has any group or other permission bit, and
@@ -2429,15 +2430,17 @@ credential: apdeploy's key is its own.
 ```
 apdeploy [-d DIR] init
 apdeploy [-d DIR] enroll NAME [--label TEXT]
-apdeploy [-d DIR] status [NAME]
+apdeploy [-d DIR] nodes [NAME]
 apdeploy [-d DIR] keys NODE [--json]
 apdeploy [-d DIR] keytypes NODE [--json]
 apdeploy [-d DIR] references NODE [--json]
 apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json]
 apdeploy [-d DIR] change withdraw NODE ID
-apdeploy [-d DIR] deployment plan FILE [--json]
-apdeploy [-d DIR] deployment apply FILE [--json]
-apdeploy [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+apdeploy [-d DIR] show NETWORK [--json]
+apdeploy [-d DIR] export NETWORK DEPLOYMENT-DIR
+apdeploy [-d DIR] plan FILE [--json]
+apdeploy [-d DIR] apply FILE [--json]
+apdeploy [-d DIR] status FILE [--write-resolved PATH] [--json]
 apdeploy policy check FILE POLICY [--json]
 apdeploy policy explain FILE POLICY
 apdeploy policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [--amount N] [--asset-id ID] [--fee N]
@@ -2454,13 +2457,15 @@ apdeploy --version
 |---|---|
 | `init` | Makes the credential directory and key, or reports the key there, writes `id_ed25519.pub`, and prints the key's fingerprint and public key |
 | `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left. For a node with no pinned host key it first connects once under the agent's key and shows the key: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. See **Host keys** |
-| `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
+| `nodes` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
 | `keys`, `keytypes`, `references` | `list_keys`, `list_keytypes` and `list_references` for a person (`Agent.Keys`, `KeyTypes`, `References`, which the tools call): a table of each key's selector, label, type and generator; each type with the parameters it takes; each reference's name, type and Witness Key ID. `--json` prints the tool's result |
 | `change list` | `list_changes` (`Agent.Changes`): a page of this agent's changes on NODE, newest first, a line each with its ID, state, filing time and subject, and a stale mark or the operator's reason under it. A page that is not the last ends with the command for the next, `--cursor` set; `--json` prints the tool's result |
 | `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is an endpoint alias, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
-| `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
-| `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
-| `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
+| `show` | Compiles a [network file](#network-file) and prints what it means, account by account, and what holds each rule; `--json` prints the `netlang.Description` struct. It reads no node |
+| `export` | Writes the deployment and policy files a network file compiles to, in a directory it makes if there is none. It replaces no file |
+| `plan` | Reads FILE, a deployment file or a network file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
+| `apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
+| `status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
 | `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apdeployapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
 | `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
@@ -2474,7 +2479,7 @@ with apdeploy's advice to run `enroll`. A pin that differs is always
 `ErrHostKeyMismatch`, never replaced: a person checks the new key with the
 node's operator, removes the old line from `known_hosts`, and enrolls again.
 
-**Status** is node-level: whether apdeploy can work on the node, not whether
+**`nodes`** is node-level: whether apdeploy can work on the node, not whether
 a deployment has converged. A node that cannot be read is reported with a
 code, and the other nodes are still read:
 
@@ -2488,7 +2493,7 @@ code, and the other nodes are still read:
 | `unavailable` | The node could not be reached or did not answer |
 
 ```text
-$ apdeploy status
+$ apdeploy nodes
 NODE              STATUS        NODE ROLE  STATE     AGENT ROLE  CHANGES
 finance-cosigner  not_enrolled  -          -         -           -
 finance-signer    ok            signer     unlocked  agent       review
@@ -2501,15 +2506,47 @@ Text a node sent, an error, and a path the operator gave are escaped with
 printed as they are, since only text safe to show passes their checks. The exit code
 is 0 on success, `-h` included, which prints apdeploy's usage after any
 command. It is 1 when a command fails, an unreadable `endpoints.yaml` included,
-when `status` finds a node that is not `ok`, when `deployment plan` or
-`deployment apply` has an operation blocked, in conflict or to withdraw (a
-wait is 0), when `deployment status` finds the deployment `blocked` or in
+when `nodes` finds a node that is not `ok`, when `apdeploy plan` or
+`apdeploy apply` has an operation blocked, in conflict or to withdraw (a
+wait is 0), when `apdeploy status` finds the deployment `blocked` or in
 `conflict` (`pending` is 0) or does not write the resolved manifest it is
 asked for, because the deployment is not `converged`, its files changed while
 the nodes were read, or the file exists already, or when one of them is
 interrupted. It is 2 for a usage
 error, an invalid node name, URL or change ID given on the command line, an
-invalid deployment file and a path its workspace refuses included.
+invalid deployment or network file and a path its workspace refuses included.
+
+### Network File
+
+A file whose name ends in `.net` is in the network language: one-line
+statements that describe accounts on one signer and what each may do.
+`internal/netlang` compiles it to an `aplane.deployment.v1` file and the policy
+files that names, in memory; `plan`, `apply` and `status` then parse and bind
+those as they do files, so every check of a deployment applies. The statements
+are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
+
+- **Same input, same bytes.** The compiler is pure. The same file and the same
+  names give the same deployment and policies, so an apply after a failure goes
+  on from what the node holds.
+- **Names** come from apshell's data directory (`apdeployapp.clientNames`): the
+  networks in `config.yaml` and its `networks_allowed`, and the alias, set and
+  ASA caches. A dynamic set (`@all`, `@signers`) is refused, since a program's
+  list is fixed. An account may not have an alias's name. The plan and
+  the description carry each alias and set used with its addresses.
+- **Nothing is guessed.** An account the file's rules limit needs a statement on
+  sending, on rekeying and on fees. A problem is a `netlang.Problem` with its
+  line; all are reported at once, and exit 2.
+- **Two layers.** The account's program holds who it may pay, its rekey-to list
+  and its fee limit. The policy repeats these and adds which asset may go to
+  whom, which a program cannot say. `Describe` names the layer of each rule.
+- **Anchors.** `ed25519 anchor, guarded by falcon` makes a native key and a
+  bounded key `NAME-guard`, and a rekey from one to the other. An anchor's
+  address does not depend on its rules, so anchors can name each other; bounded
+  accounts that do are refused as a cycle. No account may be rekeyed to an
+  anchor, whose plain key nothing limits.
+- **Not taken:** `--write-resolved` and the `policy` commands, which work on
+  files on disk: use `export` first. An assistant's tools read and write no
+  `.net` file.
 
 ### Deployment File
 
@@ -2881,7 +2918,7 @@ decided.
 
 ### Deployment Status
 
-`deployment status` is the plan's own read, the authorizers included, with no
+`apdeploy status` is the plan's own read, the authorizers included, with no
 asset looked up: one that is not in a node's set is `propose`, whatever the
 chain says of it. It shows every operation, matched ones too.
 
@@ -2996,7 +3033,7 @@ whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
   a known effect, setting or policy source, an address, a label, a digest. Anything
   else is called not recognised, and of a list the lines say how many entries were
   left out, and name at most 20. The manual has the assistant hand them over unchanged,
-  and has the person run `apdeploy deployment status FILE` in their own terminal
+  and has the person run `apdeploy status FILE` in their own terminal
   before they fund or rekey anything: the chat's copy is only as trustworthy as the
   assistant.
 - **Arguments** are decoded strictly: an unknown field, also one that differs only
@@ -3342,6 +3379,8 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apdeployapp/tools.go`, `tools_nodes.go`, `tools_policy.go`, `tool_errors.go` | The tool table, its schemas and arguments; each tool; what a failure answers |
 | `internal/apdeployapp/node_errors.go` | What a failed request to a node comes to, and the bounds of a node's answer |
 | `cmd/apdeploy/mcp.go` | The tools over MCP on stdin and stdout |
+| `internal/netlang/` | The network language: its statements, the compiler to a deployment and policies, and the description |
+| `internal/apdeployapp/network.go`, `names.go` | `Agent.Show`, `Agent.Export` and network files in place of a deployment; the names apshell's data gives them |
 | `internal/apdeployapp/plan.go` | `Agent.Plan`, the plan's types and codes |
 | `internal/apdeployapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
 | `internal/apdeployapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |

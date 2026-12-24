@@ -42,7 +42,7 @@ const enrollTimeout = 60 * time.Second
 
 // Enroll asks a node to enroll the agent's key in the agent role. It
 // returns at once: the operator approves the request later in apadmin, and
-// status shows when they have. It is the one place apdeploy trusts a host key
+// Nodes shows when they have. It is the one place apdeploy trusts a host key
 // on first use: approve is shown an unpinned node's key and decides. A pinned
 // key that differs is refused, never replaced.
 func (a *Agent) Enroll(ctx context.Context, req EnrollRequest, approve sshtunnel.HostKeyApprovalHandler) (EnrollResult, error) {

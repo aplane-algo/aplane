@@ -2,7 +2,7 @@
 
 [`ask`](USER_COMMANDS.md#ask) lets a model answer a question by working
 through apshell's tools, [`chat`](USER_COMMANDS.md#chat) lets you talk with
-it over the same tools, and [`apdeploy chat`](USER_APDEPLOY.md#7-talking-to-a-model)
+it over the same tools, and [`apdeploy chat`](USER_APDEPLOY.md#8-talking-to-a-model)
 lets one build a deployment through apdeploy's. The model runs in a model provider plugin, and the
 one APlane bundles is `zerosignal`: inference on
 [ZeroSignal](https://zerosignal.ai)'s network of independent nodes, paid

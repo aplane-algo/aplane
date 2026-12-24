@@ -92,7 +92,7 @@ Inspect     Each node's operator compares the keys, programs and policies in apa
 
 Back up     Each node's operator creates a backup and exports it: the keys exist only on their nodes.
 
-Check       Run apdeploy deployment status again.
+Check       Run apdeploy status again.
 
 Test        Fund each account with a small amount, and spend from it, before anything larger.
 A key that other accounts are rekeyed to is their authorizer, not an account to fund.

@@ -2,7 +2,8 @@
 
 `apdeploy` builds signer and cosigner nodes from a deployment file: one YAML
 file that says which keys, cosigner references, assets and policies each node
-should hold. This guide is for a person who works with `apdeploy` at a
+should hold. For accounts on one signer, it can write that file from
+[a short description](#2-describe-a-network). This guide is for a person who works with `apdeploy` at a
 terminal, without an assistant. It sets up the tools, then builds two networks
 on LocalNet. [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md) is the
 reference for every field, status and code; it is written to an assistant, but
@@ -103,7 +104,7 @@ apadmin clients approve AGENT_FINGERPRINT --role agent --shown-label='LABEL' --d
 ### Status, review and direct
 
 ```bash
-apdeploy status
+apdeploy nodes
 ```
 
 ```text
@@ -149,7 +150,87 @@ covers every key on the node, keys that follow the node default included. The
 walkthroughs work either way; the run that proved them had it on. A cosigner
 never asks: it signs what its policy allows and refuses the rest.
 
-## 2. Walkthrough 1: a cosigned treasury
+## 2. Describe a network
+
+For accounts on one signer that pay each other or a fixed list, write what
+each may do and let `apdeploy` make the deployment and its policies. The
+description is a text file whose name ends in `.net`:
+
+```text
+aplane network v1
+
+network mainnet
+signer  finance-signer
+
+account a, b, c : ed25519 anchor, guarded by falcon
+account d       : falcon, unrestricted
+
+a, b, c may send algo, usdc to each other
+a, b, c may be rekeyed only to d
+a, b, c fee at most 0.01 algo
+```
+
+```bash
+apdeploy show mesh.net
+apdeploy plan mesh.net
+apdeploy apply mesh.net
+apdeploy status mesh.net
+```
+
+`show` says what the file means, account by account, and what holds each rule:
+the account's program, on chain and for good, or the signer's policy, which its
+operator can change. It reads no node. `plan`, `apply` and `status` work on the
+file as they do on a deployment file, which the rest of this guide uses.
+
+### Statements
+
+One statement a line, in any order after the first. `#` starts a comment, and a
+list has commas between its names.
+
+| Statement | Says |
+|---|---|
+| `aplane network v1` | The language's version. It comes first |
+| `network NAME` | The network the accounts are on: a public one, or one in `apshell`'s `config.yaml` |
+| `signer NODE` | The signer that holds the keys, by its endpoint's name in `apshell` |
+| `account NAMES : KIND` | Accounts to make, and what each is made of |
+| `NAMES may send ASSETS to WHO` | What they may send, to `each other`, `anyone`, or names. Several lines add up |
+| `NAMES may be rekeyed only to WHO` | The only addresses they can move to, at most 16 |
+| `NAMES may never be rekeyed` | No way to change their key |
+| `NAMES fee at most N algo` | The most each pays in fees on a transaction. One by a Falcon key costs 0.002 ALGO or more |
+
+| Kind | Is |
+|---|---|
+| `ed25519 anchor, guarded by falcon` | An ordinary account, rekeyed to a second key named `NAME-guard` whose program enforces the rules. Use it for accounts that name each other |
+| `falcon, bounded` | An account whose own program enforces the rules, from the start |
+| `falcon, unrestricted`, `ed25519, unrestricted` | A key no rule here limits: the signer's default policy decides |
+
+Every anchor and bounded account needs a line on what it may send, one on
+rekeying and one on fees: `apdeploy` names what is missing and guesses nothing.
+What the lines do not allow is refused, close-outs and clawbacks included. An
+account may opt in to the ASAs it sends or that the file has another send it.
+
+### Names
+
+A recipient or recovery address is an account of the file, an `apshell` alias,
+an `apshell` set such as `@suppliers`, or an address. An asset is `algo`, or an
+ASA by its ID, name or unit name as `apshell` knows it. `show` and `plan` list
+each alias and set with its addresses in full. Compare them before you
+apply: a program holds its recipients and recovery addresses for good. If an
+alias or a set changes later, the file means something else: `plan` reports a
+conflict where a program would differ, and `apply` files a new policy where
+only the policy does.
+
+### Going further by hand
+
+```bash
+apdeploy export mesh.net mesh/
+```
+
+writes the `deployment.yaml` and policy files the description stands for, and
+replaces no file. Go on from them for what the language does not say, such as
+cosigners, amount limits or more than one node.
+
+## 3. Walkthrough 1: a cosigned treasury
 
 A treasury account on the signer may pay only a hot wallet, an ordinary
 account on the same signer. Every treasury payment needs the cosigner's
@@ -258,11 +339,11 @@ apdeploy policy try deployment.yaml policies/witness.json --from @vault.treasury
 
 `check` knows only the built-in networks and assets, so it warns that
 `localnet` is not one it knows: the node maps it. The try `rejects` the
-payment, citing `reject_above`. `deployment plan` then checks the documents
+payment, citing `reject_above`. `apdeploy plan` then checks the documents
 as each node would, with stand-ins for keys that do not exist yet:
 
 ```bash
-apdeploy deployment plan deployment.yaml
+apdeploy plan deployment.yaml
 ```
 
 It writes nothing. It lists each operation: keys to create, the reference and
@@ -273,7 +354,7 @@ the documents as the node holds them (below).
 ### Apply, and the operators' reviews
 
 ```bash
-apdeploy deployment apply deployment.yaml
+apdeploy apply deployment.yaml
 ```
 
 The first apply creates the witness and the hot wallet, and files the
@@ -301,7 +382,7 @@ place.
 ### Status
 
 ```bash
-apdeploy deployment status deployment.yaml
+apdeploy status deployment.yaml
 ```
 
 It reads the nodes again and starts with `CONVERGED`. Its handoff lists, for
@@ -419,7 +500,7 @@ send 0.6 algo from TREASURY_ADDRESS to HOT_ADDRESS
 exceeds reject threshold 0.5 ALGO on localnet
 ```
 
-## 3. Walkthrough 2: a mesh with a cosigner-gated exit
+## 4. Walkthrough 2: a mesh with a cosigner-gated exit
 
 Three accounts on the signer, `a`, `b` and `c`, may pay only each other, and
 those payments need no cosigner. An account leaves only by a rekey to an
@@ -586,15 +667,15 @@ As in walkthrough 1:
 
 ```bash
 cd mesh
-apdeploy deployment plan deployment.yaml
-apdeploy deployment apply deployment.yaml
+apdeploy plan deployment.yaml
+apdeploy apply deployment.yaml
 ```
 
 Then the operators approve what `Next` names, and you apply again, until the
 status lists only the rekeys:
 
 ```bash
-apdeploy deployment status deployment.yaml
+apdeploy status deployment.yaml
 ```
 
 It starts with `PENDING ... 0 of 3 rekeys made`, and its human steps say, for
@@ -625,7 +706,7 @@ rekey B_ADDRESS to B_GUARD_ADDRESS
 rekey C_ADDRESS to C_GUARD_ADDRESS
 ```
 
-`apdeploy deployment status` then reports `CONVERGED ... 3 of 3 rekeys made`.
+`apdeploy status` then reports `CONVERGED ... 3 of 3 rekeys made`.
 
 ### Pay within the mesh
 
@@ -695,7 +776,7 @@ File `mesh/policies/exits.json` (open):
 Apply it. The cosigner's operator sees exactly what opens, and approves:
 
 ```bash
-apdeploy deployment apply deployment.yaml
+apdeploy apply deployment.yaml
 ```
 
 ```text
@@ -724,9 +805,9 @@ apply. Once the cosigner's operator approves, every rekey is refused again:
   tightened  /rekey_policy/allowed: removed A_ADDRESS → EXIT_ADDRESS
 ```
 
-## 4. After an exit
+## 5. After an exit
 
-`deployment status` now says `PENDING ... 2 of 3 rekeys made`, and lists
+`apdeploy status` now says `PENDING ... 2 of 3 rekeys made`, and lists
 steps to fund `a` and rekey it to its guard. Do not follow them, as both
 steps say: that rekey would undo the exit, and it can only be signed by whoever holds
 `EXIT_ADDRESS`'s key. The status cannot tell an exit that was meant from a
@@ -768,7 +849,7 @@ and `c-guard.json`, and apply:
 After the operator's approval the signer refuses those payments
 (`route_miss`).
 
-## 5. What apdeploy never does
+## 6. What apdeploy never does
 
 `apdeploy` never signs or sends a transaction, never funds or rekeys an
 account, and never deletes a key. It never approves its own changes, and it is
@@ -782,15 +863,15 @@ When the work is over, each operator revokes it:
 apadmin clients revoke AGENT_FINGERPRINT
 ```
 
-## 6. Read the status in your own terminal
+## 7. Read the status in your own terminal
 
-Before anyone funds or rekeys an account, run `apdeploy deployment status` in
+Before anyone funds or rekeys an account, run `apdeploy status` in
 your own terminal and follow what it prints. It reads the nodes and the chain
 again. A copy, in a chat, a message, an assistant's answer or an old
 terminal, is only as good as whoever passed it on. Some rekeys cannot be
 undone.
 
-## 7. Talking to a model
+## 8. Talking to a model
 
 `apdeploy chat` lets you build a deployment by talking with a model. The
 model has the tools `apdeploy --mcp` serves, over a workspace, and acts with
@@ -843,7 +924,7 @@ ask no model and cost nothing:
 
 | Command | Does |
 |---|---|
-| `/status [FILE]` | Shows where the deployment of `FILE` (`deployment.yaml`) stands, as `deployment status` prints it |
+| `/status [FILE]` | Shows where the deployment of `FILE` (`deployment.yaml`) stands, as `apdeploy status` prints it |
 | `/balance` | Asks the provider for the payer's balance, and shows it as the provider last read it, with the payer's limits; a balance it could not read is unknown |
 | `/save` | Writes the conversation to a new `chat-TIME.md` in the workspace, mode 0600: every turn, one the model was never given again included. Your messages, the model's and each call are in fenced blocks or code spans, and the chat's own notes under `## Host` |
 | `/clear` | Empties the chat and starts a new conversation; `/save` first to keep the old one |
@@ -880,7 +961,7 @@ chat that uses it before you start a chat. Before anyone funds or rekeys,
 run the status in your own terminal, as section 6 says: the model's account
 of it is a copy.
 
-## 8. Where to look next
+## 9. Where to look next
 
 - [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md): every field of a deployment
   file, every status and code, boundary files, and `apdeploy --mcp`

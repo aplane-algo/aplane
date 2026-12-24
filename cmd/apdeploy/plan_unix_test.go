@@ -27,7 +27,7 @@ func TestDeploymentPlanEndsOnAnInterrupt(t *testing.T) {
 			<-release
 		}
 	})
-	got := runApdeploy(t, "", "-d", dir, "deployment", "plan", planWorkspace(t, planDeployment))
+	got := runApdeploy(t, "", "-d", dir, "plan", planWorkspace(t, planDeployment))
 	if got.code != exitFailed || got.stdout != "" || !strings.Contains(got.stderr, "context canceled") {
 		t.Fatalf("deployment plan = %+v", got)
 	}
@@ -45,7 +45,7 @@ func TestDeploymentApplyEndsOnAnInterrupt(t *testing.T) {
 		once.Do(func() { _ = syscall.Kill(os.Getpid(), syscall.SIGINT) })
 		<-release
 	})
-	got := runApdeploy(t, "", "-d", dir, "deployment", "apply", planWorkspace(t, planDeployment))
+	got := runApdeploy(t, "", "-d", dir, "apply", planWorkspace(t, planDeployment))
 	if got.code != exitFailed || !strings.Contains(got.stderr, "context canceled") ||
 		!strings.Contains(got.stdout, "gen:control.ops  generate  created") || !strings.Contains(got.stdout, "gen:vault.hot    generate  unknown") ||
 		!strings.Contains(got.stdout, "Interrupted. The nodes were not read after these writes") {
@@ -65,7 +65,7 @@ func TestDeploymentApplyRefusesASecondRun(t *testing.T) {
 		// A second run that is not refused waits here too, for the first's
 		// write: it is given no more than a while.
 		once.Do(func() {
-			go func() { ended <- runApdeploy(t, "", "-d", dir, "deployment", "apply", file) }()
+			go func() { ended <- runApdeploy(t, "", "-d", dir, "apply", file) }()
 			select {
 			case second := <-ended:
 				ended <- second
@@ -73,7 +73,7 @@ func TestDeploymentApplyRefusesASecondRun(t *testing.T) {
 			}
 		})
 	})
-	if first := runApdeploy(t, "", "-d", dir, "deployment", "apply", file); first.code != exitOK {
+	if first := runApdeploy(t, "", "-d", dir, "apply", file); first.code != exitOK {
 		t.Fatalf("the first apply = %+v", first)
 	}
 	if second := <-ended; second.code != exitFailed || second.stdout != "" || !strings.Contains(second.stderr, "running with these credentials") {

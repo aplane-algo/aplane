@@ -1,0 +1,34 @@
+Network mainnet, signer vault
+
+a: ed25519 anchor, guarded by falcon
+  may pay only b, c and cold                                 on chain, permanent
+  sends algo to b and c                                      signer policy, can be changed
+  sends algo to cold                                         signer policy, can be changed
+  sends nothing else                                         signer policy, can be changed
+  may be rekeyed only to d                                   on chain, permanent
+  pays at most 0.01 ALGO in fees on a transaction            on chain, permanent
+  makes no close-out, clawback or other type of transaction  on chain, permanent
+
+b: ed25519 anchor, guarded by falcon
+  may pay only a and c                                       on chain, permanent
+  sends algo to a and c, and nothing else                    signer policy, can be changed
+  may be rekeyed only to d                                   on chain, permanent
+  pays at most 0.01 ALGO in fees on a transaction            on chain, permanent
+  makes no close-out, clawback or other type of transaction  on chain, permanent
+
+c: ed25519 anchor, guarded by falcon
+  may pay only a and b                                       on chain, permanent
+  sends algo to a and b, and nothing else                    signer policy, can be changed
+  may be rekeyed only to d                                   on chain, permanent
+  pays at most 0.01 ALGO in fees on a transaction            on chain, permanent
+  makes no close-out, clawback or other type of transaction  on chain, permanent
+
+d: falcon, unrestricted
+  follows vault's default policy: each transaction is as its operator decides
+  a, b and c may be rekeyed to it, and then follow its rules, not their own
+
+Names from apshell
+  cold                  AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE
+
+The rules of a, b and c are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.
+No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.

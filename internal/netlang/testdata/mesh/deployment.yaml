@@ -1,0 +1,41 @@
+schema: aplane.deployment.v1
+nodes:
+  "ap5": {endpoint: "ap5", role: signer}
+keys:
+  "ap5.a": {key_type: native.ed25519, policy: inherit}
+  "ap5.b": {key_type: native.ed25519, policy: inherit}
+  "ap5.c": {key_type: native.ed25519, policy: inherit}
+  "ap5.d": {key_type: native.falcon1024, policy: inherit}
+  "ap5.a-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["@ap5.b", "@ap5.c"]
+      rekey_authority: only_these
+      rekey_to: ["@ap5.d"]
+      max_fee: "10000"
+    policy: policies/a-guard.json
+  "ap5.b-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["@ap5.a", "@ap5.c"]
+      rekey_authority: only_these
+      rekey_to: ["@ap5.d"]
+      max_fee: "10000"
+    policy: policies/b-guard.json
+  "ap5.c-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["@ap5.a", "@ap5.b"]
+      rekey_authority: only_these
+      rekey_to: ["@ap5.d"]
+      max_fee: "10000"
+    policy: policies/c-guard.json
+assets:
+  - {node: "ap5", network: "mainnet", asset_id: 31566704}
+rekeys:
+  - {network: "mainnet", account: "@ap5.a", to: "@ap5.a-guard"}
+  - {network: "mainnet", account: "@ap5.b", to: "@ap5.b-guard"}
+  - {network: "mainnet", account: "@ap5.c", to: "@ap5.c-guard"}

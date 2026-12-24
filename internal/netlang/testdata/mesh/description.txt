@@ -1,0 +1,27 @@
+mainnet ap5
+a: ed25519 anchor, guarded by falcon
+  may pay only b and c [program]
+  sends algo and usdc (31566704) to b and c, and nothing else [policy]
+  may opt in to usdc (31566704) only [policy]
+  may be rekeyed only to d [program]
+  pays at most 0.01 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+b: ed25519 anchor, guarded by falcon
+  may pay only a and c [program]
+  sends algo and usdc (31566704) to a and c, and nothing else [policy]
+  may opt in to usdc (31566704) only [policy]
+  may be rekeyed only to d [program]
+  pays at most 0.01 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+c: ed25519 anchor, guarded by falcon
+  may pay only a and b [program]
+  sends algo and usdc (31566704) to a and b, and nothing else [policy]
+  may opt in to usdc (31566704) only [policy]
+  may be rekeyed only to d [program]
+  pays at most 0.01 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+d: falcon, unrestricted
+  follows ap5's default policy: each transaction is as its operator decides []
+  a, b and c may be rekeyed to it, and then follow its rules, not their own []
+The rules of a, b and c are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.
+No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.

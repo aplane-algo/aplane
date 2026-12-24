@@ -25,6 +25,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/clientlog"
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/internal/version"
@@ -40,11 +41,15 @@ const (
 var synopses = map[string]string{
 	"init":       "apdeploy [-d DIR] init",
 	"enroll":     "apdeploy [-d DIR] enroll NAME [--label TEXT]",
-	"status":     "apdeploy [-d DIR] status [NAME]",
+	"nodes":      "apdeploy [-d DIR] nodes [NAME]",
 	"keys":       "apdeploy [-d DIR] keys NODE [--json]",
 	"keytypes":   "apdeploy [-d DIR] keytypes NODE [--json]",
 	"references": "apdeploy [-d DIR] references NODE [--json]",
-	"deployment": "apdeploy [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
+	"show":       "apdeploy [-d DIR] show NETWORK [--json]",
+	"export":     "apdeploy [-d DIR] export NETWORK DEPLOYMENT-DIR",
+	"plan":       "apdeploy [-d DIR] plan FILE [--json]",
+	"apply":      "apdeploy [-d DIR] apply FILE [--json]",
+	"status":     "apdeploy [-d DIR] status FILE [--write-resolved PATH] [--json]",
 	"chat":       "apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]",
 	"change":     "apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json] | change withdraw NODE ID",
 	"policy": "apdeploy policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...] | " +
@@ -140,14 +145,14 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	}
 	var writeResolved, cursor *string
 	switch name {
-	case "deployment":
-		writeResolved = flags.String("write-resolved", "", "status: write the resolved manifest, a new file beside FILE")
+	case "status":
+		writeResolved = flags.String("write-resolved", "", "write the resolved manifest, a new file beside FILE")
 	case "change":
 		cursor = flags.String("cursor", "", "list: the next page, after the one that gave this cursor")
 	}
 	var asJSON *bool
 	switch name {
-	case "deployment", "change", "keys", "keytypes", "references":
+	case "show", "plan", "apply", "status", "change", "keys", "keytypes", "references":
 		asJSON = flags.Bool("json", false, "print the result as JSON")
 	}
 	operands, code, ok := parseOperands(flags, args)
@@ -159,8 +164,8 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runInit(dir, stdout, stderr) }, exitOK, true
 	case name == "enroll" && len(operands) == 1:
 		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdin, stdout, stderr) }, exitOK, true
-	case name == "status" && len(operands) <= 1:
-		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
+	case name == "nodes" && len(operands) <= 1:
+		return func(dir string) int { return runNodes(ctx, dir, operands, stdout, stderr) }, exitOK, true
 	case name == "change" && len(operands) == 2 && operands[0] == "list":
 		return func(dir string) int {
 			return runChangeList(ctx, dir, apdeployapp.ChangesRequest{Node: operands[1], Cursor: *cursor}, *asJSON, stdout, stderr)
@@ -169,15 +174,18 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runChangeWithdraw(ctx, dir, operands[1], operands[2], stdout, stderr) }, exitOK, true
 	case (name == "keys" || name == "keytypes" || name == "references") && len(operands) == 1:
 		return readCommand(ctx, name, operands[0], *asJSON, stdout, stderr), exitOK, true
-	case name == "deployment" && len(operands) == 2 && operands[0] == "status":
+	case name == "show" && len(operands) == 1:
+		return func(dir string) int { return runShow(dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
+	case name == "export" && len(operands) == 2:
+		return func(dir string) int { return runExport(dir, operands[0], operands[1], stdout, stderr) }, exitOK, true
+	case name == "status" && len(operands) == 1:
 		return func(dir string) int {
-			return runDeploymentStatus(ctx, dir, operands[1], *writeResolved, *asJSON, stdout, stderr)
+			return runDeploymentStatus(ctx, dir, operands[0], *writeResolved, *asJSON, stdout, stderr)
 		}, exitOK, true
-	case name == "deployment" && *writeResolved != "":
-	case name == "deployment" && len(operands) == 2 && operands[0] == "plan":
-		return func(dir string) int { return runPlan(ctx, dir, operands[1], *asJSON, stdout, stderr) }, exitOK, true
-	case name == "deployment" && len(operands) == 2 && operands[0] == "apply":
-		return func(dir string) int { return runApply(ctx, dir, operands[1], *asJSON, stdout, stderr) }, exitOK, true
+	case name == "plan" && len(operands) == 1:
+		return func(dir string) int { return runPlan(ctx, dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
+	case name == "apply" && len(operands) == 1:
+		return func(dir string) int { return runApply(ctx, dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
 	}
 	writeln(stderr, "usage: "+synopsis)
 	return nil, exitUsage, false
@@ -238,13 +246,15 @@ func usage(w io.Writer) {
 	writes(w, `Usage:
   apdeploy [-d DIR] init
   apdeploy [-d DIR] enroll NAME [--label TEXT]
-  apdeploy [-d DIR] status [NAME]
+  apdeploy [-d DIR] nodes [NAME]
   apdeploy [-d DIR] keys NODE [--json]
   apdeploy [-d DIR] keytypes NODE [--json]
   apdeploy [-d DIR] references NODE [--json]
-  apdeploy [-d DIR] deployment plan FILE [--json]
-  apdeploy [-d DIR] deployment apply FILE [--json]
-  apdeploy [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+  apdeploy [-d DIR] show NETWORK [--json]
+  apdeploy [-d DIR] export NETWORK DEPLOYMENT-DIR
+  apdeploy [-d DIR] plan FILE [--json]
+  apdeploy [-d DIR] apply FILE [--json]
+  apdeploy [-d DIR] status FILE [--write-resolved PATH] [--json]
   apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json]
   apdeploy [-d DIR] change withdraw NODE ID
   apdeploy policy check FILE POLICY [--json]
@@ -272,13 +282,13 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            compares before enrolling the agent.
   enroll   ask the node to enroll this agent's key as an agent. The node
            queues the request and answers at once, pending, and its
-           operator approves it later in apadmin: status shows when they
+           operator approves it later in apadmin: nodes shows when they
            have. A node that has not answered in 60 seconds is given up
            on. The default label is apdeploy-<hostname>. For a node with no
            pinned host key it first shows the key for you to compare with
            the operator, and pins it. No other command trusts a new host
            key, and none replaces a pinned one.
-  status   read each node's status, or NAME's: its role, whether it is
+  nodes    read each node's status, or NAME's: its role, whether it is
            locked, the role it holds this agent's key in, and how the
            agent's changes take effect there (review or direct).
            Exit 1 when a node cannot be read or does not hold the key as
@@ -292,8 +302,16 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
   references
            list the cosigner references of the signer NODE: the witness
            keys an account on it can embed, each under a name.
-  deployment plan
-           read the deployment FILE, every file it names in FILE's
+  show     say what the network file NETWORK means, account by account, and
+           what holds each rule: the account's program, for good, or the
+           signer's policy, which can change. It reads no node. NETWORK is
+           a description in the network language, its name ending in .net;
+           the aliases, sets and assets it names are apshell's.
+  export   write the deployment and policy files NETWORK stands for in
+           DEPLOYMENT-DIR, to go on from by hand. It replaces no file.
+           plan, apply and status take NETWORK itself, or a deployment
+           file.
+  plan     read the deployment FILE, every file it names in FILE's
            directory, and every node it uses, and show what apply would
            do: each operation matched, to create or propose, waiting,
            blocked or in conflict, and the agent's open changes the file
@@ -301,8 +319,7 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            JSON. Exit 1 when an operation is blocked or in conflict, or an
            open change would undo what is in place or is for something
            the file does not ask for, 2 when the file is invalid.
-  deployment apply
-           carry that plan out: generate the keys the nodes lack, file
+  apply    carry that plan out: generate the keys the nodes lack, file
            references, assets and policies as changes, and withdraw the
            agent's own pending policies changes that ask for something
            else for a key the file gives a policy. It shows what it
@@ -312,13 +329,12 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            it goes on from what the nodes hold, so it is safe to repeat
            after any failure. It writes nothing while an operation is in
            conflict, never rekeys an account, and does not read whether
-           one was rekeyed: deployment status does. Exit 0 when the
+           one was rekeyed: status does. Exit 0 when the
            deployment is in place, or waits for others or for apply to be
            run again, 1 when an operation is blocked or in conflict, the
            run was interrupted, or another apply with the same
            credentials is running, 2 when the file is invalid.
-  deployment status
-           say where the deployment stands: converged, pending, blocked or
+  status   say where the deployment stands: converged, pending, blocked or
            conflict. It reads what plan reads and, for each account the
            file rekeys, its authorizer as the node's algod gives it. It
            shows what each node holds, for its operator to compare, and
@@ -338,7 +354,7 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            that printed it.
   change withdraw
            withdraw the agent's own pending change ID on the node NODE, a
-           name status shows, and show what it was for. Changes the
+           name nodes shows, and show what it was for. Changes the
            operator decided, or the node is applying, stay as they are.
   policy   check, explain or try the policy file POLICY, offline, as the
            deployment FILE names it: each @node.label in it stands for that
@@ -467,7 +483,7 @@ func runEnroll(ctx context.Context, dir, name, label string, stdin io.Reader, st
 	return exitOK
 }
 
-func runStatus(ctx context.Context, dir string, operands []string, stdout, stderr io.Writer) int {
+func runNodes(ctx context.Context, dir string, operands []string, stdout, stderr io.Writer) int {
 	agent, err := apdeployapp.Open(dir)
 	if err != nil {
 		return fail(stderr, err)
@@ -533,7 +549,7 @@ func statusProblem(node apdeployapp.NodeStatus) string {
 }
 
 // fail reports err and returns its exit code: a change ID that is none, a
-// deployment file that is invalid, a path outside its workspace, and a policy
+// deployment or network file that is invalid, a path outside its workspace, and a policy
 // command's arguments that are refused are usage errors. A deployment's
 // problems are listed one a line.
 func fail(stderr io.Writer, err error) int {
@@ -542,6 +558,18 @@ func fail(stderr io.Writer, err error) int {
 		writeln(stderr, "apdeploy: invalid deployment:")
 		for _, problem := range invalid.Problems {
 			writef(stderr, "  %s: %s (%s)\n", termsafe.Line(problem.Path), termsafe.Line(problem.Detail), problem.Code)
+		}
+		return exitUsage
+	}
+	var network *netlang.Error
+	if errors.As(err, &network) {
+		writeln(stderr, "apdeploy: invalid network file:")
+		for _, problem := range network.Problems {
+			at := ""
+			if problem.Line > 0 {
+				at = fmt.Sprintf("line %d: ", problem.Line)
+			}
+			writeLines(stderr, "  "+at, problem.Detail)
 		}
 		return exitUsage
 	}

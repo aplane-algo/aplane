@@ -708,7 +708,7 @@ A long list is cut in `text`, and whole in `handoff`.
 their own terminal, and follow what it prints rather than your copy:
 
 ```
-apdeploy deployment status FILE
+apdeploy status FILE
 ```
 
 It reads the nodes again and gives the same steps. What stands in this chat can be

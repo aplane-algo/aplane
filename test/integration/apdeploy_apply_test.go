@@ -22,7 +22,12 @@ import (
 // apply applies the workspace's deployment file.
 func (w *planWorld) apply() apdeployapp.ApplyResult {
 	w.t.Helper()
-	result, err := w.agent.Apply(w.t.Context(), apdeployapp.ApplyRequest{File: filepath.Join(w.workspace, "deployment.yaml")})
+	return w.applyFile("deployment.yaml")
+}
+
+func (w *planWorld) applyFile(name string) apdeployapp.ApplyResult {
+	w.t.Helper()
+	result, err := w.agent.Apply(w.t.Context(), apdeployapp.ApplyRequest{File: filepath.Join(w.workspace, name)})
 	if err != nil {
 		w.t.Fatalf("apply: %v", err)
 	}

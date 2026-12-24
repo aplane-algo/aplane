@@ -221,7 +221,7 @@ func (s *chatSession) Clear() {
 // the model, and none costs anything.
 func (s *chatSession) Commands() []chatui.Command {
 	return []chatui.Command{
-		{Name: "/status", Usage: "/status [FILE]  where the deployment of FILE (deployment.yaml) stands, as deployment status says", Run: s.status},
+		{Name: "/status", Usage: "/status [FILE]  where the deployment of FILE (deployment.yaml) stands, as apdeploy status says", Run: s.status},
 		{Name: "/balance", Usage: "/balance  what the provider's payer holds, and its caps", Run: s.balance, AfterEnd: true},
 		{Name: "/save", Usage: "/save  write the conversation to a new chat-<time>.md in the workspace, mode 0600", Run: s.save, AfterEnd: true},
 	}

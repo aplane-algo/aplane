@@ -101,6 +101,7 @@ func renderPlan(w io.Writer, plan apdeployapp.Plan) {
 		count(len(plan.Nodes), "node"), count(counts[apdeployapp.OpGenerate], "key"),
 		count(counts[apdeployapp.OpReference], "reference"), count(counts[apdeployapp.OpAsset], "asset"),
 		count(counts[apdeployapp.OpRekey], "rekey"))
+	renderNames(w, plan.Names)
 	renderNodes(w, plan)
 	renderOps(w, plan.Ops)
 	for _, node := range plan.Nodes {

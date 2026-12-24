@@ -1,0 +1,25 @@
+schema: aplane.deployment.v1
+nodes:
+  "signer": {endpoint: "Main.1", role: signer}
+keys:
+  "signer.staff": {key_type: native.ed25519, policy: inherit}
+  "signer.till":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJVBPJXY", "AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4", "@signer.fees"]
+      rekey_authority: refused
+      max_fee: "20000"
+    policy: policies/till.json
+  "signer.fees":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay"
+      recipient_scope: any
+      rekey_authority: only_these
+      rekey_to: ["AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE", "BEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOZFNMZM"]
+      max_fee: "1000000"
+    policy: policies/fees.json
+assets:
+  - {node: "signer", network: "mainnet", asset_id: 31566704}
+  - {node: "signer", network: "mainnet", asset_id: 246516580}

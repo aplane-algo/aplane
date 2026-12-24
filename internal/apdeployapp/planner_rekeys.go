@@ -41,7 +41,7 @@ func (p *planner) rekeys() []string {
 	}
 	if p.run != nil {
 		for _, r := range ready {
-			r.op.set(StatusWaiting, CodeAuthorizerUnread, "apply does not read who authorizes %s on %s: deployment status does", r.rekey.Account, r.rekey.Network)
+			r.op.set(StatusWaiting, CodeAuthorizerUnread, "apply does not read who authorizes %s on %s: apdeploy status does", r.rekey.Account, r.rekey.Network)
 		}
 		return ids
 	}

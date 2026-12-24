@@ -103,6 +103,11 @@ func (a *Agent) DeploymentStatus(ctx context.Context, req DeploymentStatusReques
 	defer ws.close()
 	resolved := ""
 	if req.WriteResolved != "" {
+		if isNetworkFile(req.File) {
+			// A resolved manifest names the policy files beside it, and a
+			// network file has none.
+			return DeploymentStatus{}, invalidArgument("a network file has no resolved manifest: write its deployment with apdeploy export, and resolve that")
+		}
 		if resolved, err = besideFile(req.WriteResolved, req.File); err != nil {
 			return DeploymentStatus{}, err
 		}
@@ -129,6 +134,7 @@ func (a *Agent) deploymentStatus(ctx context.Context, ws *workspace, name, resol
 		return DeploymentStatus{}, err
 	}
 	status := p.status()
+	status.Plan.Names = job.names
 	for i := range status.Handoff {
 		// A node whose pins cannot be read was not connected to either, and
 		// the status says why.

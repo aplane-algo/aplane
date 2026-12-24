@@ -134,5 +134,5 @@ func (p *planner) authorizersSpent(rekeys []readyRekey) {
 }
 
 func (p *planner) authorizersUnread(node, why string) {
-	p.partial(node, why+", so not every rekeyed account's authorizer was read. Run apdeploy deployment status after a minute")
+	p.partial(node, why+", so not every rekeyed account's authorizer was read. Run apdeploy status after a minute")
 }

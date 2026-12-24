@@ -1,0 +1,72 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "@signer.till",
+  "rekeys": "reject_all_rekeys",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "always_review_warnings": true,
+  "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {
+    "*": "reject",
+    "axfer": "allow",
+    "pay": "allow"
+  },
+  "transfer_policy": {
+    "on_no_route": "reject",
+    "close_on_no_route": "reject",
+    "clawback_on_no_route": "reject",
+    "routes": [
+      {
+        "id": "send-1",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@signer.till"
+        ],
+        "assets": [
+          "asa:31566704",
+          "asa:246516580"
+        ],
+        "destinations": [
+          "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJVBPJXY",
+          "AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4"
+        ]
+      },
+      {
+        "id": "send-2",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@signer.till"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "@signer.fees"
+        ]
+      },
+      {
+        "id": "opt-in",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@signer.till"
+        ],
+        "assets": [
+          "asa:31566704",
+          "asa:246516580"
+        ],
+        "destinations": [
+          "self"
+        ]
+      }
+    ]
+  }
+}
