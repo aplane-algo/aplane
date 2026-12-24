@@ -31,7 +31,7 @@ func (w *planWorld) assistant() mcpClient {
 	if output, err := build.CombinedOutput(); err != nil {
 		w.t.Fatalf("build apdeploy: %v\n%s", err, output)
 	}
-	c, err := client.NewStdioMCPClient(binary, nil, "-d", w.credentials, "--mcp", "--workspace", w.workspace)
+	c, err := client.NewStdioMCPClient(binary, nil, "-d", w.clientData, "--mcp", "--workspace", w.workspace)
 	if err != nil {
 		w.t.Fatal(err)
 	}

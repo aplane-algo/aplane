@@ -1466,12 +1466,12 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 
 ### Deployment Client Storage
 
-`apdeploy` keeps its own credential directory, apart from `APCLIENT_DATA`; see
+`apdeploy` keeps its own credential directory, `apdeploy/` in `APCLIENT_DATA`; see
 [ARCH_SHELL.md](ARCH_SHELL.md#credential-directory).
 
 | Element | Kind | Authority | Projection | Owner | Checks |
 |---|---|---|---|---|---|
-| Agent credential directory | authoritative root | `-d DIR` or `APDEPLOY_DATA` | `apdeployapp.Agent` | `internal/apdeployapp` | Mode 0700, not a symlink; any group or other bit refuses every command but `init`, which narrows it. |
+| Agent credential directory | authoritative root | `apdeploy/` in `-d DIR` or `APCLIENT_DATA` | `apdeployapp.Agent` | `internal/apdeployapp` | Mode 0700, not a symlink; any group or other bit refuses every command but `init`, which narrows it. |
 | Agent SSH identity | client secret | `id_ed25519` (0600), its public key in `id_ed25519.pub` (0644) | SSH tunnel private key, enrolled in the agent role | `internal/apdeployapp`, `internal/sshtunnel` | Made by `init` alone through `sshtunnel.CreateIdentityKey`, never replaced; every `init` writes `id_ed25519.pub` from it; every connection sets `RequireIdentityFile`, so no key is created and no SSH agent key offered. |
 | Agent known hosts | trust store | `known_hosts` (0600) | SSH host-key verification | `internal/apdeployapp`, `internal/sshtunnel` | Only `node add` pins a key, after the operator approves it, and only `node remove` removes one, with the node's entry; other commands refuse an unpinned or changed host key. |
 | Agent nodes | authoritative routing config | `nodes.yaml` (0600), `schema: aplane.apdeploy-nodes.v1` | `apdeployapp.Node` by name | `internal/apdeployapp` | Strict YAML; names follow the key label grammar; `ssh://host[:port]` URLs with a canonical host (an IP address, or a lower-case DNS name without a trailing dot), stored with the port; one name per URL; an unreadable file is `ErrInvalidNodesFile`; written atomically. |

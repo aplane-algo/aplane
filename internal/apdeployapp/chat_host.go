@@ -14,10 +14,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
 )
 
-// errNoClientData is a chat with no client data root to find its model
-// provider plugin in.
-var errNoClientData = errors.New("no client data directory: use -client-data DIR or set APCLIENT_DATA")
-
 // modelPlugins is all of the plugin manager a chat may use: it finds the
 // enabled plugins, asks a model provider for its status and its turns, and
 // stops what it started. It cannot run a plugin's commands or have one
@@ -46,9 +42,6 @@ type ModelHost struct {
 // OpenModelHost finds the first model provider plugin enabled in the client
 // data root clientData.
 func OpenModelHost(clientData string) (*ModelHost, error) {
-	if clientData == "" {
-		return nil, errNoClientData
-	}
 	return openModelHost(manager.NewManagerWithDataDir(clientData), clientData)
 }
 

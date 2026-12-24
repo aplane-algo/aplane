@@ -36,12 +36,9 @@ const (
 	exitUsage  = 2
 )
 
-// dataDirEnv names the credential directory when -d does not.
-const dataDirEnv = "APDEPLOY_DATA"
-
-// clientDataDir is the credential directory's name in the client data root,
-// where it is when neither -d nor dataDirEnv names one.
-const clientDataDir = "apdeploy"
+// credentialDir is the agent's credential directory in the client data
+// directory, which apshell and apdeploy share.
+const credentialDir = "apdeploy"
 
 // synopses are each command's usage line.
 var synopses = map[string]string{
@@ -53,7 +50,7 @@ var synopses = map[string]string{
 	"keytypes":   "apdeploy [-d DIR] keytypes NODE [--json]",
 	"references": "apdeploy [-d DIR] references NODE [--json]",
 	"deployment": "apdeploy [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
-	"chat":       "apdeploy [-d DIR] [-client-data DIR] chat --workspace DIR [--plain]",
+	"chat":       "apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]",
 	"change":     "apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json] | change withdraw NODE ID",
 	"policy": "apdeploy policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...] | " +
 		"[-d DIR] policy context NODE [--json] | [-d DIR] policy template NODE [--json] | policy template --role signer|cosigner [--json]",
@@ -66,8 +63,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlagSet("apdeploy", stderr)
-	dataDir := flags.String("d", "", "credential directory")
-	clientData := flags.String("client-data", "", "the client data directory, as apshell's: its plugins and the credential directory's default")
+	dataDir := flags.String("d", "", "client data directory, as apshell's (or set APCLIENT_DATA)")
 	printVersion := flags.Bool("version", false, "print the version")
 	mcp := flags.Bool("mcp", false, "serve an assistant over MCP on stdin and stdout")
 	workspace := flags.String("workspace", "", "with --mcp: the directory the assistant's files are in")
@@ -78,6 +74,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		writef(stdout, "apdeploy %s\n", version.String())
 		return exitOK
 	}
+	clientData := config.GetClientDataDir(*dataDir)
 	var command func(dir string) int
 	switch {
 	case *mcp && *workspace != "" && flags.NArg() == 0:
@@ -100,11 +97,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			// It reads the files it is given, and no credential directory.
 			return command("")
 		}
-		return inCredentialDirectory(*dataDir, *clientData, command, stderr)
+		return inCredentialDirectory(clientData, command, stderr)
 	case flags.Arg(0) == "chat":
 		var code int
 		var ok bool
-		if command, code, ok = parseChat(ctx, config.GetClientDataDir(*clientData), flags.Args()[1:], stdin, stdout, stderr); !ok {
+		if command, code, ok = parseChat(ctx, clientData, flags.Args()[1:], stdin, stdout, stderr); !ok {
 			return code
 		}
 	default:
@@ -114,23 +111,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return code
 		}
 	}
-	return inCredentialDirectory(*dataDir, *clientData, command, stderr)
+	return inCredentialDirectory(clientData, command, stderr)
 }
 
-// inCredentialDirectory runs command in the credential directory: dir, or
-// the one the environment names, or the one in the client data root.
-func inCredentialDirectory(dir, clientData string, command func(dir string) int, stderr io.Writer) int {
-	if dir == "" {
-		dir = os.Getenv(dataDirEnv)
-	}
-	if root := config.GetClientDataDir(clientData); dir == "" && root != "" {
-		dir = filepath.Join(root, clientDataDir)
-	}
-	if dir == "" {
-		writef(stderr, "apdeploy: no credential directory: use -d DIR, set %s, or give the client data directory with -client-data DIR or APCLIENT_DATA\n", dataDirEnv)
+// inCredentialDirectory runs command in clientData's credential directory.
+func inCredentialDirectory(clientData string, command func(dir string) int, stderr io.Writer) int {
+	if clientData == "" {
+		writeln(stderr, "apdeploy: no client data directory: use -d DIR or set APCLIENT_DATA")
 		return exitUsage
 	}
-	dir, err := filepath.Abs(dir)
+	dir, err := filepath.Abs(filepath.Join(clientData, credentialDir))
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -206,8 +196,8 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	return nil, exitUsage, false
 }
 
-// parseChat parses chat's arguments; clientData is the client data root,
-// where its model provider plugin is.
+// parseChat parses chat's arguments; clientData is the client data
+// directory, where its model provider plugin is.
 func parseChat(ctx context.Context, clientData string, args []string, stdin io.Reader, stdout, stderr io.Writer) (func(dir string) int, int, bool) {
 	flags := newFlagSet("apdeploy chat", stderr)
 	options := chatOptions{clientData: clientData}
@@ -284,14 +274,14 @@ func usage(w io.Writer) {
   apdeploy [-d DIR] policy template NODE [--json]
   apdeploy policy template --role signer|cosigner [--json]
   apdeploy [-d DIR] --mcp --workspace WORKSPACE
-  apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+  apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
   apdeploy --version
 
-DIR is the agent's credential directory, or $APDEPLOY_DATA, or else the
-apdeploy directory in the client data directory: its SSH key, the host keys
-of its nodes, and the nodes it knows. It must be 0700, and only init accepts
-it otherwise, narrowing it. CLIENT is the client data directory apshell uses,
-or $APCLIENT_DATA: its plugins.yaml, plugins.available and plugin-state.
+DIR is the client data directory apshell uses, or $APCLIENT_DATA. The agent's
+own credentials are in its apdeploy directory: its SSH key, the host keys of
+its nodes, and the nodes it knows. That one must be 0700, and only init
+accepts it otherwise, narrowing it. chat runs a model provider of DIR's
+plugins.yaml.
 
   init     create the directory and the agent's SSH key, or show the key
            there already, and write the key's public half to

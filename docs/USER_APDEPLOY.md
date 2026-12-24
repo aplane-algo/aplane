@@ -42,12 +42,14 @@ directory. It asks for the store passphrase.
 ### The agent's key
 
 ```bash
-export APDEPLOY_DATA=~/.apdeploy
 apdeploy init
 ```
 
-`init` makes the agent's SSH key and prints its fingerprint. That key is your
-credential at every node. Keep the directory to yourself.
+`apdeploy` uses the same data directory as `apshell`: the one in
+`APCLIENT_DATA`, which the installer's `apenv.sh` sets, or the one you give
+with `-d`. `init` makes the agent's SSH key in its `apdeploy` directory and
+prints its fingerprint. That key is your credential at every node, apart from
+the key `apshell` connects with. Keep the directory to yourself.
 
 ### Nodes
 
@@ -782,17 +784,15 @@ plans and applies. It never signs, and it cannot run any plugin's commands.
 The operators still approve what it files, in `apadmin`, as in the
 walkthroughs.
 
-The model runs in a model provider plugin from apshell's client data
-directory, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
+The model runs in a model provider plugin from the data directory you share
+with apshell, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
 fund it from apshell if it has a payer. Then:
 
 ```bash
-apdeploy -client-data ~/.apclient chat --workspace ~/finance
+apdeploy chat --workspace ~/finance
 ```
 
-`-client-data` defaults to `$APCLIENT_DATA`. Without `-d` or
-`APDEPLOY_DATA`, the agent's credential directory is the `apdeploy`
-directory in it. When several model provider plugins are enabled, the chat
+When several model provider plugins are enabled, the chat
 uses the first in `plugins.yaml` and says which it passes over.
 
 Before your first message leaves the machine, the chat shows what you agree

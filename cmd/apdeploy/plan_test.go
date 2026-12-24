@@ -153,7 +153,7 @@ func TestDeploymentPlan(t *testing.T) {
 
 	// A key the agent holds there is compared as its own: the plan knows the
 	// agent by the key it connects with.
-	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, "id_ed25519"))
+	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, credentialDir, "id_ed25519"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestDeploymentPlanExitsOneWhenNotSettled(t *testing.T) {
 func TestDeploymentPlanWithANodeOutOfReach(t *testing.T) {
 	dir, _ := initDir(t)
 	_, _, urls := fakeNodes(t, dir)
-	nodes := filepath.Join(dir, "nodes.yaml")
+	nodes := filepath.Join(dir, credentialDir, "nodes.yaml")
 	data, err := os.ReadFile(nodes)
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestDeploymentPlanRefusals(t *testing.T) {
 	}
 
 	// A workspace inside the credential directory is refused.
-	inside := filepath.Join(dir, "deployment.yaml")
+	inside := filepath.Join(dir, credentialDir, "deployment.yaml")
 	if err := os.WriteFile(inside, []byte(planDeployment), 0o600); err != nil {
 		t.Fatal(err)
 	}

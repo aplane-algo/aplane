@@ -30,6 +30,12 @@ before it was renamed `enroll`.
   `internal/modelask`, where both share it. See
   [USER_COMMANDS.md](USER_COMMANDS.md#chat).
 
+- **apdeploy uses apshell's data directory.** `-d DIR` or `APCLIENT_DATA`
+  names it, as in apshell, and the agent's own SSH key, pinned host keys and
+  nodes are in its `apdeploy` directory. There is no `APDEPLOY_DATA`, and `-d`
+  no longer names the credential directory itself: move an existing one to
+  `$APCLIENT_DATA/apdeploy`.
+
 - **A deployment plan warns of a recovery key that may free nothing.** An
   account rekeyed to a key is governed by that key's policy. When the policy
   of a key on another's rekey-to list refuses to pay an address outside the file
@@ -56,10 +62,8 @@ before it was renamed `enroll`.
   workspace, every turn included, those the conversation sent to the model
   keeps nothing of among them, and with `/balance` still works after a
   failure ends the session.
-  apdeploy finds the provider in apshell's client data directory
-  (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
-  time, and its credential directory defaults to the `apdeploy` directory
-  there when neither `-d` nor `APDEPLOY_DATA` names one. See
+  apdeploy finds the provider in the data directory it shares with apshell,
+  so both use one payer, one at a time. See
   [USER_APDEPLOY.md](USER_APDEPLOY.md#7-talking-to-a-model).
 
 - **With several model provider plugins enabled, `ask` uses the first.**
@@ -148,7 +152,7 @@ before it was renamed `enroll`.
   their rounds pass, not at their ceiling until settled.
 
 - **apagent is now apdeploy.** The binary and its command are renamed, and
-  so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema
+  so are what carry its name: the nodes file's schema
   `aplane.apdeploy-nodes.v1`, the default enrollment label
   `apdeploy-<hostname>`, the MCP server's name, the guides
   [USER_APDEPLOY.md](USER_APDEPLOY.md) and

@@ -63,8 +63,7 @@ its key as an agent's, and reviews what it files unless the node applies an
 agent's changes directly. It is experimental.
 
 ```bash
-export APDEPLOY_DATA=~/.apdeploy
-apdeploy init
+apdeploy init                                                    # in APCLIENT_DATA, as apshell's
 apdeploy node add finance-signer ssh://signer.example.com:1127   # compare the host key
 apdeploy enroll finance-signer                                   # its operator approves in apadmin
 apdeploy policy check finance/deployment.yaml finance/policies/treasury.json   # offline

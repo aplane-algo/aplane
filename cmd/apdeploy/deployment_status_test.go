@@ -54,7 +54,7 @@ func stable(text string, urls map[string]string) string {
 // pinned for that node.
 func requireHostKeys(t *testing.T, dir, text string, urls map[string]string) {
 	t.Helper()
-	pins, err := os.ReadFile(filepath.Join(dir, "known_hosts"))
+	pins, err := os.ReadFile(filepath.Join(dir, credentialDir, "known_hosts"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestDeploymentStatus(t *testing.T) {
 
 	// Without a pin no node is read, which is the node's state to show and no
 	// failure of the status.
-	if err := os.Remove(filepath.Join(dir, "known_hosts")); err != nil {
+	if err := os.Remove(filepath.Join(dir, credentialDir, "known_hosts")); err != nil {
 		t.Fatal(err)
 	}
 	if got := status(); got.code != exitFailed || got.stderr != "" || !strings.HasPrefix(got.stdout, "BLOCKED ") || !strings.Contains(got.stdout, "host_key_unknown") {

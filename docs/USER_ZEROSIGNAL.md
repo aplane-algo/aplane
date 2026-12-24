@@ -161,7 +161,7 @@ Funding, recovering and withdrawing stay in apshell, and so do `zs cap`,
 run none.
 
 ```bash
-apdeploy -client-data "$APCLIENT_DATA" chat --workspace ~/finance
+apdeploy chat --workspace ~/finance
 ```
 
 Each message you send there is one ask, against the same per-ask and

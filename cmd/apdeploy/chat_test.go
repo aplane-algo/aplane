@@ -274,7 +274,7 @@ func TestChatUsage(t *testing.T) {
 	for _, args := range [][]string{{"chat"}, {"chat", "--workspace", "w", "extra"}} {
 		var stderr strings.Builder
 		if code := run(t.Context(), append([]string{"-d", t.TempDir()}, args...), strings.NewReader(""), &strings.Builder{}, &stderr); code != exitUsage ||
-			!strings.Contains(stderr.String(), "chat --workspace DIR") {
+			!strings.Contains(stderr.String(), "chat --workspace WORKSPACE") {
 			t.Errorf("%q = %d, %q", args, code, stderr.String())
 		}
 	}

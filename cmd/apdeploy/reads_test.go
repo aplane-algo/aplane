@@ -22,7 +22,7 @@ import (
 func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, control, _ := fakeNodes(t, dir)
-	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, "id_ed25519"))
+	key, err := sshtunnel.ReadIdentityPublicKey(filepath.Join(dir, credentialDir, "id_ed25519"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 		CreatedAt: time.Date(2026, 12, 20, 23, 22, 58, 0, time.UTC), Reason: "not this one\x07",
 		Reference: &signerapi.ReferenceChange{Name: "ops-witness", KeyType: witness.Ed25519V1, WitnessKeyID: witnessKey.Address}})
 
-	agent, err := apdeployapp.Open(dir)
+	agent, err := apdeployapp.Open(filepath.Join(dir, credentialDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	}
 
 	// The default APlane ships needs no node, nor a credential directory.
-	t.Setenv(dataDirEnv, "")
+	t.Setenv("APCLIENT_DATA", "")
 	shipped := runApdeploy(t, "", "policy", "template", "--role", "cosigner")
 	if shipped.code != exitOK || !strings.Contains(shipped.stdout, `"role": "cosigner"`) {
 		t.Fatalf("policy template --role cosigner = %+v", shipped)
@@ -105,7 +105,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	if got := runApdeploy(t, "", "policy", "template", "--role", "admin"); got.code != exitUsage || !strings.Contains(got.stderr, "role is signer or cosigner") {
 		t.Fatalf("policy template --role admin = %+v", got)
 	}
-	if got := runApdeploy(t, "", "policy", "context", "vault"); got.code != exitUsage || !strings.Contains(got.stderr, "no credential directory") {
+	if got := runApdeploy(t, "", "policy", "context", "vault"); got.code != exitUsage || !strings.Contains(got.stderr, "no client data directory") {
 		t.Fatalf("policy context with no directory = %+v", got)
 	}
 }
@@ -140,7 +140,7 @@ func TestChangeListPages(t *testing.T) {
 			t.Errorf("%v with a hostile cursor = %+v", args, got)
 		}
 	}
-	agent, err := apdeployapp.Open(dir)
+	agent, err := apdeployapp.Open(filepath.Join(dir, credentialDir))
 	if err != nil {
 		t.Fatal(err)
 	}

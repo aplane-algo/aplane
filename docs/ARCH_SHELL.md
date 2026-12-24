@@ -2378,13 +2378,13 @@ else, so nothing listens on the agent's machine.
 
 ### Credential Directory
 
-`-d DIR`, or `APDEPLOY_DATA` when `-d` is not given, or else the `apdeploy`
-directory in the client data root (`-client-data DIR`, or `APCLIENT_DATA`).
-With none of them a command refuses to run.
+The `apdeploy` directory in the client data directory, which is `-d DIR` or
+`APCLIENT_DATA`, as for apshell. With neither, a command refuses to run. The
+two clients share that directory, not a credential: apdeploy's key is its own.
 
 | Path | Mode | Content |
 |---|---|---|
-| `DIR/` | 0700 | The directory |
+| `DIR/apdeploy/` | 0700 | The directory |
 | `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
 | `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apdeploy never reads it |
 | `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one, and only `node remove` removes one |
@@ -2458,7 +2458,7 @@ apdeploy [-d DIR] policy context NODE [--json]
 apdeploy [-d DIR] policy template NODE [--json]
 apdeploy policy template --role signer|cosigner [--json]
 apdeploy [-d DIR] --mcp --workspace WORKSPACE
-apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
 apdeploy --version
 ```
 
@@ -2515,7 +2515,7 @@ code, and the other nodes are still read:
 | `unavailable` | The node could not be reached or did not answer |
 
 ```text
-$ apdeploy -d ~/.apdeploy status
+$ apdeploy status
 NODE              STATUS        NODE ROLE  STATE     AGENT ROLE  CHANGES
 finance-cosigner  not_enrolled  -          -         -           -
 finance-signer    ok            signer     unlocked  agent       review
@@ -3106,11 +3106,11 @@ assistant writes, and nothing else as one:
 ### apdeploy chat
 
 ```
-apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+apdeploy [-d DIR] chat --workspace WORKSPACE [--plain]
 ```
 
 The chat gives the [tools](#apdeploy-tools) over `WORKSPACE` to the model of
-the first model provider plugin `CLIENT`'s `plugins.yaml` enables, the
+the first model provider plugin `DIR`'s `plugins.yaml` enables, the
 plugins apshell runs. It warns once when it passes others over.
 
 **Hosting.** `apdeployapp.OpenModelHost` opens a plugin manager on the

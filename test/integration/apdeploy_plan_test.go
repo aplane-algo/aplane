@@ -46,10 +46,12 @@ type planNode struct {
 // planWorld is an apdeploy credential directory, a workspace with a
 // deployment, and the real nodes the deployment uses.
 type planWorld struct {
-	t           *testing.T
-	chain       *harness.TestnetConfig
-	funder      *harness.FundTestAccount
-	agent       *apdeployapp.Agent
+	t      *testing.T
+	chain  *harness.TestnetConfig
+	funder *harness.FundTestAccount
+	agent  *apdeployapp.Agent
+	// credentials is the agent's directory in clientData.
+	clientData  string
 	credentials string
 	workspace   string
 	fingerprint string
@@ -478,8 +480,9 @@ func newPlanWorld(t *testing.T) *planWorld {
 	if err != nil {
 		t.Fatalf("load funding account: %v", err)
 	}
+	clientData := newClientData(t)
 	w := &planWorld{
-		t: t, chain: chain, funder: funder, credentials: filepath.Join(t.TempDir(), "agent"), workspace: t.TempDir(),
+		t: t, chain: chain, funder: funder, clientData: clientData, credentials: filepath.Join(clientData, "apdeploy"), workspace: t.TempDir(),
 		network: harness.IntegrationNetwork(), nodes: map[string]*planNode{},
 	}
 	identity, err := apdeployapp.Init(w.credentials)

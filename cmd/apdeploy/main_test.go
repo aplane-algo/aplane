@@ -39,11 +39,11 @@ func runApdeployReading(t *testing.T, stdin io.Reader, args ...string) outcome {
 	return outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
-// initDir runs apdeploy init in a fresh directory and returns it with init's
+// initDir runs apdeploy init in a fresh client data directory and returns it with init's
 // outcome.
 func initDir(t *testing.T) (string, outcome) {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "agent")
+	dir := filepath.Join(t.TempDir(), "apclient")
 	got := runApdeploy(t, "", "-d", dir, "init")
 	if got.code != exitOK {
 		t.Fatalf("init = %+v", got)
@@ -78,8 +78,8 @@ func addedNode(t *testing.T, dir string, handler http.Handler) *sshtest.Node {
 }
 
 func TestUsageErrors(t *testing.T) {
-	t.Setenv(dataDirEnv, "")
-	dir := filepath.Join(t.TempDir(), "agent")
+	t.Setenv("APCLIENT_DATA", "")
+	dir := filepath.Join(t.TempDir(), "apclient")
 	for name, args := range map[string][]string{
 		"no command":           nil,
 		"unknown command":      {"-d", dir, "deploy"},
@@ -138,9 +138,9 @@ func TestUsageErrors(t *testing.T) {
 }
 
 // -h prints apdeploy's usage and exits 0 wherever it is given, with no
-// credential directory needed.
+// client data directory needed.
 func TestHelp(t *testing.T) {
-	t.Setenv(dataDirEnv, "")
+	t.Setenv("APCLIENT_DATA", "")
 	for _, args := range [][]string{
 		{"-h"}, {"--help"}, {"init", "-h"}, {"node", "-h"}, {"node", "add", "-h"},
 		{"node", "add", "vault", "ssh://a:1", "-h"}, {"enroll", "-h"}, {"enroll", "vault", "--help"},
@@ -158,14 +158,14 @@ func TestHelp(t *testing.T) {
 	}
 }
 
-func TestTheCredentialDirectoryComesFromTheEnvironment(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "agent")
-	t.Setenv(dataDirEnv, dir)
+func TestTheClientDataDirectoryComesFromTheEnvironment(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "apclient")
+	t.Setenv("APCLIENT_DATA", dir)
 	got := runApdeploy(t, "", "init")
-	if got.code != exitOK || !strings.Contains(got.stdout, "Created the agent's SSH key in "+dir) {
+	if got.code != exitOK || !strings.Contains(got.stdout, "Created the agent's SSH key in "+filepath.Join(dir, credentialDir)) {
 		t.Fatalf("init = %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "id_ed25519")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, credentialDir, "id_ed25519")); err != nil {
 		t.Fatal(err)
 	}
 	// -d is used over the environment.
@@ -173,7 +173,7 @@ func TestTheCredentialDirectoryComesFromTheEnvironment(t *testing.T) {
 	if got := runApdeploy(t, "", "-d", other, "node", "list"); got.code != exitFailed || !strings.Contains(got.stderr, other) {
 		t.Fatalf("node list with -d = %+v, want %s, which does not exist, used", got, other)
 	}
-	t.Setenv(dataDirEnv, other)
+	t.Setenv("APCLIENT_DATA", other)
 	if got := runApdeploy(t, "", "-d", dir, "node", "list"); got.code != exitOK {
 		t.Fatalf("node list with -d = %+v, want %s used", got, dir)
 	}
@@ -182,11 +182,11 @@ func TestTheCredentialDirectoryComesFromTheEnvironment(t *testing.T) {
 func TestInitPrintsTheKey(t *testing.T) {
 	dir, got := initDir(t)
 	lines := strings.Split(got.stdout, "\n")
-	if len(lines) != 4 || lines[0] != "Created the agent's SSH key in "+dir ||
+	if len(lines) != 4 || lines[0] != "Created the agent's SSH key in "+filepath.Join(dir, credentialDir) ||
 		!strings.HasPrefix(lines[1], "Fingerprint  SHA256:") || !strings.HasPrefix(lines[2], "Public key   ssh-ed25519 ") {
 		t.Fatalf("init printed %q", got.stdout)
 	}
-	pub, err := os.ReadFile(filepath.Join(dir, "id_ed25519.pub"))
+	pub, err := os.ReadFile(filepath.Join(dir, credentialDir, "id_ed25519.pub"))
 	if err != nil || string(pub) != strings.TrimPrefix(lines[2], "Public key   ")+"\n" {
 		t.Fatalf("id_ed25519.pub = %q, %v; want the printed public key", pub, err)
 	}
@@ -194,7 +194,7 @@ func TestInitPrintsTheKey(t *testing.T) {
 		t.Fatalf("init warned %q", got.stderr)
 	}
 	// A new key replaces the public key file, and init says so.
-	if err := os.Remove(filepath.Join(dir, "id_ed25519")); err != nil {
+	if err := os.Remove(filepath.Join(dir, credentialDir, "id_ed25519")); err != nil {
 		t.Fatal(err)
 	}
 	again := runApdeploy(t, "", "-d", dir, "init")
@@ -205,14 +205,14 @@ func TestInitPrintsTheKey(t *testing.T) {
 
 func TestAnOpenCredentialDirectoryIsRefused(t *testing.T) {
 	dir, _ := initDir(t)
-	if err := os.Chmod(dir, 0o750); err != nil {
+	if err := os.Chmod(filepath.Join(dir, credentialDir), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if got := runApdeploy(t, "", "-d", dir, "node", "list"); got.code != exitFailed || !strings.Contains(got.stderr, "unsafe agent credentials") {
 		t.Fatalf("node list = %+v, want the directory refused", got)
 	}
 	got := runApdeploy(t, "", "-d", dir, "init")
-	if got.code != exitOK || !strings.Contains(got.stderr, "Narrowed "+dir+" from 0750 to 0700.") {
+	if got.code != exitOK || !strings.Contains(got.stderr, "Narrowed "+filepath.Join(dir, credentialDir)+" from 0750 to 0700.") {
 		t.Fatalf("init = %+v, want the directory narrowed", got)
 	}
 	// Nobody else could write to it.
@@ -228,7 +228,7 @@ func TestAnOpenCredentialDirectoryIsRefused(t *testing.T) {
 // files to check, and says it wrote id_ed25519.pub again.
 func TestInitWarnsOfAWritableDirectory(t *testing.T) {
 	dir, _ := initDir(t)
-	if err := os.Chmod(dir, 0o770); err != nil {
+	if err := os.Chmod(filepath.Join(dir, credentialDir), 0o770); err != nil {
 		t.Fatal(err)
 	}
 	got := runApdeploy(t, "", "-d", dir, "init")
@@ -241,14 +241,14 @@ func TestInitWarnsOfAWritableDirectory(t *testing.T) {
 // id_ed25519.pub, which init did not get to write.
 func TestInitReportsTheNarrowingWhenItThenFails(t *testing.T) {
 	dir, _ := initDir(t)
-	if err := os.Chmod(dir, 0o777); err != nil {
+	if err := os.Chmod(filepath.Join(dir, credentialDir), 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(filepath.Join(dir, "id_ed25519"), 0o640); err != nil {
+	if err := os.Chmod(filepath.Join(dir, credentialDir, "id_ed25519"), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	got := runApdeploy(t, "", "-d", dir, "init")
-	if got.code != exitFailed || !strings.Contains(got.stderr, "Narrowed "+dir+" from 0777 to 0700.") ||
+	if got.code != exitFailed || !strings.Contains(got.stderr, "Narrowed "+filepath.Join(dir, credentialDir)+" from 0777 to 0700.") ||
 		!strings.Contains(got.stderr, "check id_ed25519.pub, known_hosts and nodes.yaml.") ||
 		!strings.Contains(got.stderr, "unsafe agent credentials") {
 		t.Fatalf("init = %+v, want the narrowing and the refusal both reported", got)
@@ -275,7 +275,7 @@ func TestHostKeyPromptAnswers(t *testing.T) {
 		if got.code != exitFailed || !strings.Contains(got.stderr, "Trust this host key? [y/N]: ") {
 			t.Fatalf("answer %s: %+v, want the key refused", name, got)
 		}
-		if _, err := os.Lstat(filepath.Join(dir, "known_hosts")); !os.IsNotExist(err) {
+		if _, err := os.Lstat(filepath.Join(dir, credentialDir, "known_hosts")); !os.IsNotExist(err) {
 			t.Fatalf("answer %s pinned the host key: %v", name, err)
 		}
 	}
@@ -364,7 +364,7 @@ func TestNoNodes(t *testing.T) {
 // command line was right.
 func TestAnInvalidNodesFileIsAFailure(t *testing.T) {
 	dir, _ := initDir(t)
-	if err := os.WriteFile(filepath.Join(dir, "nodes.yaml"), []byte("schema: aplane.apdeploy-nodes.v1\nnodes:\n  Vault:\n    url: ssh://a:1\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, credentialDir, "nodes.yaml"), []byte("schema: aplane.apdeploy-nodes.v1\nnodes:\n  Vault:\n    url: ssh://a:1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"node", "list"}, {"status"}, {"enroll", "vault"}, {"node", "add", "vault", "ssh://a:2"}} {
@@ -384,7 +384,7 @@ func TestNodeAddReportsAPinnedHostKeyAndAnUnsyncedWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "known_hosts"), pins, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, credentialDir, "known_hosts"), pins, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
