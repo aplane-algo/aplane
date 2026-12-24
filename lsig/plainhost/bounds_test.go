@@ -91,8 +91,8 @@ func rekeyTarget(first byte) string {
 }
 
 // listedRekeyTo is the rekey-to list shapeRequest gives a list shape, in
-// canonical (byte) order.
-var listedRekeyTo = rekeyTarget(0x08) + "," + rekeyTarget(0xd0)
+// canonical order, that of the text.
+var listedRekeyTo = rekeyTarget(0xd0) + "," + rekeyTarget(0x08)
 
 // shapeRequest is the bounds request for a shape. A shape's Encoding may be auto,
 // which the request passes through for the provider to choose.
@@ -630,8 +630,8 @@ func TestRequestsCanonicalize(t *testing.T) {
 }
 
 // only_these is stored as rekey: refused plus a rekey-to list. The persisted values
-// hold the list in the order its tree uses, by address bytes, and never the root,
-// which key generation computes.
+// hold the list as a key records it, in the order of the addresses' text, and never
+// the root, which key generation computes.
 func TestOnlyTheseRequestResolves(t *testing.T) {
 	provider := falconHost(t)
 	low, high := rekeyTarget(0x08), rekeyTarget(0xd0)
@@ -639,13 +639,13 @@ func TestOnlyTheseRequestResolves(t *testing.T) {
 		t.Fatal("fixture: the targets must sort one way as text and the other as bytes")
 	}
 	params := shapeRequest(plainhost.Shape{Spend: everyTransfer, Encoding: boundary.EncodingInline, Rekey: boundary.RekeyOnlyThese}, testRecipients(2))
-	params[boundary.ParameterRekeyTo] = high + ", " + low
+	params[boundary.ParameterRekeyTo] = low + ", " + high
 	instance, err := provider.ResolveInstance(params)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := instance.Values[boundary.ParameterRekeyTo]; got != low+","+high {
-		t.Fatalf("rekey_to = %q, want canonical %q", got, low+","+high)
+	if got := instance.Values[boundary.ParameterRekeyTo]; got != high+","+low {
+		t.Fatalf("rekey_to = %q, want canonical %q", got, high+","+low)
 	}
 	if instance.Values[boundary.ParameterRekeyAuthority] != boundary.RekeyOnlyThese {
 		t.Fatalf("rekey_authority = %q", instance.Values[boundary.ParameterRekeyAuthority])
@@ -1079,8 +1079,8 @@ recipients:
 rekey:
   authority: only_these
   to:
-    - `+rekeyTarget(0xd0)+`
     - `+rekeyTarget(0x08)+`
+    - `+rekeyTarget(0xd0)+`
 `)
 	loaded, err := boundary.LoadFile(path)
 	if err != nil {
@@ -1088,7 +1088,7 @@ rekey:
 	}
 	flow, err := boundary.ParseFile([]byte("schema: aplane.boundary.v1\nspend: [pay, axfer, asset_opt_in]\n" +
 		"recipients: [" + testAddress(2) + ", " + testAddress(1) + "]\n" +
-		"rekey: {authority: only_these, to: [" + rekeyTarget(0xd0) + ", " + rekeyTarget(0x08) + "]}\n"))
+		"rekey: {authority: only_these, to: [" + rekeyTarget(0x08) + ", " + rekeyTarget(0xd0) + "]}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

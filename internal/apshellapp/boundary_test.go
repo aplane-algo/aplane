@@ -385,3 +385,16 @@ func TestBoundaryFileWithoutSpendIsOverlaysOnly(t *testing.T) {
 		}
 	}
 }
+
+// The preview's digest of a recipient list is the signer's, whatever order the
+// file gives the list in.
+func TestPreviewDigestsTheListAsTheSignerKeepsIt(t *testing.T) {
+	first, second := types.Address{1}.String(), types.Address{2}.String()
+	preview, err := (&App{}).PreviewBoundaryFile(boundaryHostKeyType, writeBoundaryBody(t, "spend: [pay]\nrecipients: ["+second+", "+first+"]\nrekey: {authority: refused}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, want := boundary.RecipientList(first + "," + second); preview.Recipients != 2 || preview.ListDigest != want {
+		t.Fatalf("preview counts %d with digest %s, want 2 with %s", preview.Recipients, preview.ListDigest, want)
+	}
+}
