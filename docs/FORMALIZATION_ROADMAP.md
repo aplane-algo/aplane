@@ -18,7 +18,7 @@ contracts; these models cover narrower security-critical transitions.
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
 | `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
-| `change_queue.tla` | the clients' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, the operator's grant to deploy, given and taken away, and retirement at revocation, when the grant is taken away, and before a grant or an enrollment, by approval or import, across failed writes and crashes |
+| `change_queue.tla` | the clients' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, the operator's grant to deploy, given and taken away, and retirement at revocation, when the grant is taken away, and before a grant, across failed writes and crashes |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -40,7 +40,8 @@ Every model change must update, in the same commit:
 - normal and deep configurations where the model has scalable bounds; a model
   whose normal configuration already exhausts its full finite state space
   needs no deep configuration and records that fact in its prose companion;
-- `formal/metrics.json` and `formal/metrics_deep.json` state counts;
+- `formal/metrics.json` and `formal/metrics_deep.json` state counts, or
+  `completion_only` for a run whose count one worker cannot reproduce;
 - copied-operator drift checks when operators are duplicated; and
 - mutation rationale for history flags or other load-bearing guards.
 
@@ -1713,10 +1714,7 @@ stay: `CQ11_ReservedOnlyWhileUnlocked` and `CQ12_ReservedOnItsBase`
 filing's import on a locked signer; `AdmitsOnlyUnlocked` now guards the
 approval as well as the filing, and with it off an approval reserves on a
 locked signer (372 states at depth 4, on the refs bounds). `Enroll` stands
-for an import as well as an approval: `enrollment.Service.ImportClient`
-enrolled a key without the store mutation lock and without ending its
-earlier changes, which mattered once any client could have some, and now
-does both.
+for an import as well as an approval.
 
 The grant to deploy ("may deploy", an option on a key's line of the client
 registry) is modeled in the same change. `may` and `mayDurable` hold the
@@ -1726,28 +1724,33 @@ retires best effort after, as a revocation does, and `Enroll` starts without
 it. A key files only under it and only its changes are reserved, so `epoch`
 now counts grants, and CQ6 is `CQ6_ReservedOnlyUnderTheFilersGrant` (was
 `CQ6_ReservedOnlyUnderTheFilersEnrollment`). `CQ13_FiledOnlyUnderTheGrant`
-and `CQ14_EnrollsOverNothingPending` are new, with the guards
-`ApprovalChecksGrant`, `FilingChecksGrant` and `GrantRetiresFirst` and a
-negative control for each (`approvalgrant` CQ6 486 at depth 4, `filinggrant`
-CQ13 244 at depth 3, `grant` CQ6 3,338 at depth 5). `EnrollRetiresFirst` no
-longer carries CQ6, since a grant retires first; its control violates CQ14
-instead (479 at depth 4).
+is new, with the guards `ApprovalChecksGrant`, `FilingChecksGrant`,
+`GrantRetiresFirst` and `EnrollGivesNoGrant` and a negative control for each
+(`approvalgrant` CQ6, 484 states at depth 4; `filinggrant` CQ13, 244 at
+depth 3; `grant` CQ6, 3,298 at depth 5; `enrollgrant` CQ6, 3,339 at depth
+5). `EnrollRetiresFirst`
+and its control `reenroll` are removed: an enrollment ends no earlier change
+any more, in the code or here, so that a damaged queue keeps no client out,
+and takes no store mutation lock. CQ6 carries what it guarded, that a change
+filed before a revocation is never approved: a grant retires first and an
+enrollment gives none.
 
-The grant doubled the normal run, to 37,740,645 states, too many for a run
+The grant doubled the normal run, to 40,155,959 states, too many for a run
 CI makes on every push on one worker. The positive configurations now use
 `VIEW UsedView`, which leaves out what an ended change no longer uses; the
-companion says why that is sound. Recorded with it: normal 12,282,388 at
-depth 24 (was 17,852,207 at 26), refs 2,868,670 at depth 24 (was 2,771,528
-at 23), deep 185,692,340 at depth 32 (was 170,421,774 at 30) and refs deep
-11,510,882 at depth 26 (was 5,868,756 at 25). The deep run used eighteen
-workers, the others one, as the runner does. On several workers the normal
-run reported depth 25 for the same states, and refs deep 11,510,934 states:
-under both `SYMMETRY` and `VIEW` the count depends a little on the order of
-exploration (the companion says why). So `make formal-test-deep`, on one
-worker, may find another count and depth for the deep run than recorded.
-Every negative control's count moved with the new
-state, each on the invariant it had but the re-enrollment's: `metrics.json`
-has them.
+companion says why that is sound. Recorded with it, on one worker as the
+runner uses: normal 13,561,720 at depth 24 (was 17,852,207 at 26), refs
+3,204,312 at depth 24 (was 2,771,528 at 23) and refs deep 13,029,761 at
+depth 26 (was 5,868,756 at 25). On six workers the normal run reported depth
+25 for the same states, and refs deep 13,029,776 states: under both
+`SYMMETRY` and `VIEW` the count depends a little on the order of exploration
+(the companion says why). The deep run completed with about 206 million
+states on seventeen workers (was 170,421,774). It is too large to record on
+the runner's one worker, so its entry in `metrics_deep.json` is
+`completion_only`: `make formal-test-deep` checks that it completes without
+a counterexample, and not its count. Every other negative control's count
+moved with the new state, each on the invariant it had: `metrics.json` has
+them.
 
 `recovery_binding.tla`: the restore's and the enrollment's delegation, the
 mode, RB5 to RB7, seven guards and seven negative controls are removed. A

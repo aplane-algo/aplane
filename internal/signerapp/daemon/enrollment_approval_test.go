@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -85,50 +84,6 @@ func generateKeyFor(t *testing.T, server *Signer, principal, label string) strin
 		t.Fatalf("GenerateKey(%s) = %+v", label, result)
 	}
 	return result.Address
-}
-
-// An enrollment, by approval or import, runs under the daemon's store
-// mutation lock, the one every filing and approval of a change runs under:
-// while that lock is held elsewhere it does not answer, and once it is
-// released it enrolls the key.
-func TestEnrollmentWaitsForTheStoreMutationLock(t *testing.T) {
-	for name, enroll := range map[string]func(server *Signer, key ssh.PublicKey) error{
-		"approval": func(server *Signer, key ssh.PublicKey) error {
-			_, err := server.adminServices().ApproveEnrollment(adminserver.SessionContext{},
-				adminproto.ApproveEnrollmentRequest{Fingerprint: ssh.FingerprintSHA256(key), Role: auth.RoleClient})
-			return err
-		},
-		"import": func(server *Signer, key ssh.PublicKey) error {
-			_, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(key)), "")
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			server, cleanup := setupTestSigner(t)
-			defer cleanup()
-			useTestAuditLog(t, server)
-			key := testClientKey(t)
-			if _, err := server.enrollmentService().Request(key, auth.RoleClient, "", "10.0.0.1:1"); err != nil {
-				t.Fatal(err)
-			}
-			server.storeMutationLock.Lock()
-			done := make(chan error, 1)
-			go func() { done <- enroll(server, key) }()
-			select {
-			case err := <-done:
-				server.storeMutationLock.Unlock()
-				t.Fatalf("answered %v while the store mutation lock was held", err)
-			case <-time.After(500 * time.Millisecond):
-			}
-			server.storeMutationLock.Unlock()
-			if err := <-done; err != nil {
-				t.Fatalf("once the lock was released: %v", err)
-			}
-			if _, enrolled := server.productRuntime().EnrolledRole(key); !enrolled {
-				t.Fatal("the key is not enrolled")
-			}
-		})
-	}
 }
 
 // A queue write that fails and leaves the file unreadable holds an empty

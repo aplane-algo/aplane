@@ -335,10 +335,11 @@ func TestChangeWritesAreRateLimited(t *testing.T) {
 	}
 }
 
-// While the change queue cannot be read, no client key is enrolled, by
-// approval or import: a file repaired rather than discarded would otherwise
-// bring back the changes a key filed before its revocation, approvable.
-func TestADamagedQueueRefusesEnrollment(t *testing.T) {
+// A change queue that cannot be read keeps no client out: a key is enrolled, by
+// approval or import, but not let deploy, and the refusal names the way out. A
+// file repaired rather than discarded brings back the change the key filed
+// before its revocation, which is never approved: the next grant ends it.
+func TestADamagedQueueRefusesOnlyTheGrant(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads mode 000 files")
 	}
@@ -358,21 +359,26 @@ func TestADamagedQueueRefusesEnrollment(t *testing.T) {
 	if err := ir.LoadChangeQueue(); err == nil {
 		t.Fatal("a mode 000 queue loaded")
 	}
-	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, deployer); err != nil {
-		t.Fatal(err)
+	revoke := func() {
+		t.Helper()
+		if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, deployer); err != nil {
+			t.Fatal(err)
+		}
 	}
+	revoke()
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleClient, "again", ""); err != nil {
 		t.Fatal(err)
 	}
 	request := adminproto.ApproveEnrollmentRequest{Fingerprint: deployer, Role: auth.RoleClient, ShownLabel: "again"}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, request); err == nil {
-		t.Fatal("a client key was enrolled again while the queue could not be read")
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, request); err != nil {
+		t.Fatalf("an approval while the queue cannot be read = %v", err)
 	}
-	if _, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(key)), "again"); err == nil {
-		t.Fatal("a client key was imported while the queue could not be read")
+	revoke()
+	if _, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(key)), "again"); err != nil {
+		t.Fatalf("an import while the queue cannot be read = %v", err)
 	}
-	if _, enrolled := ir.EnrolledRole(key); enrolled {
-		t.Fatal("a refused enrollment enrolled the key")
+	if err := setDeploy(server, deployer, true); err == nil || !strings.Contains(err.Error(), "was not allowed to deploy") || !strings.Contains(err.Error(), "apstore changes discard") {
+		t.Fatalf("the grant while the queue cannot be read = %v, want it refused, naming apstore changes discard", err)
 	}
 
 	// The operator repairs the file instead of discarding it.
@@ -382,14 +388,14 @@ func TestADamagedQueueRefusesEnrollment(t *testing.T) {
 	if err := ir.LoadChangeQueue(); err != nil {
 		t.Fatal(err)
 	}
-	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeChangeFilerNotEnrolled {
+	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeDeployNotAllowed {
 		t.Fatalf("approval of the change filed before the revocation = %+v", result)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, request); err != nil {
+	if err := setDeploy(server, deployer, true); err != nil {
 		t.Fatal(err)
 	}
 	if rec := changeRecord(t, server, filed.ID); rec.State != changequeue.StateRevoked {
-		t.Fatalf("after the enrollment the change is %s", rec.State)
+		t.Fatalf("after the grant the change is %s", rec.State)
 	}
 }
 

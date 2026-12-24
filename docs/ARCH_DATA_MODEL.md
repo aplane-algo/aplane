@@ -1151,12 +1151,10 @@ can only return a signature that assembly or the on-chain LogicSig rejects.
    and survive a restart. An approval names the
    label the operator was shown (`shown_label`), and is refused unless the
    request still carries it (`enrollment_label_changed`).
-6. On approval the server, under the store mutation lock, first ends any
-   change the key filed under an earlier enrollment, then adds the SSH public
-   key and label to the registry, without the grant to deploy,
-   removes the request, and audits `CLIENT_ENROLLED`; on
-   rejection it removes
-   the request and audits `CLIENT_ENROLLMENT_REJECTED`.
+6. On approval the server adds the SSH public key and label to the registry,
+   without the grant to deploy, removes the request, and audits
+   `CLIENT_ENROLLED`; on rejection it removes the request and audits
+   `CLIENT_ENROLLMENT_REJECTED`.
 7. The client connects as `aplane`; an enrolled key is accepted.
 8. The operator may let the key deploy, or stop it (`set_client_deploy`), at
    any time while it is enrolled.

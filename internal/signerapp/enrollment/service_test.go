@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -74,8 +73,6 @@ type fakeRegistry struct {
 	revoke   func(fingerprint string) (productruntime.Enrollment, bool, error)
 	all      func() ([]productruntime.Enrollment, bool, error)
 	imported func(key ssh.PublicKey, label string) (bool, bool, error)
-	pending  []enrollqueue.Entry
-	approved int
 	deploy   map[string]bool
 	set      func(mayDeploy bool) (applied bool, err error)
 }
@@ -104,14 +101,11 @@ func (r *fakeRegistry) SetClientDeploy(fingerprint string, mayDeploy bool) (bool
 	return applied, err
 }
 
-func (r *fakeRegistry) PendingEnrollments() []enrollqueue.Entry { return r.pending }
-
 func (r *fakeRegistry) QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (bool, bool, error) {
 	return r.queue(key, role, label, remoteAddr)
 }
 
 func (r *fakeRegistry) ApproveEnrollment(fingerprint string, role auth.Role, shownLabel, label string) (enrollqueue.Entry, bool, bool, error) {
-	r.approved++
 	return r.approve(fingerprint, role, shownLabel, label)
 }
 
@@ -293,8 +287,7 @@ func TestServiceRequestAppliedNotDurableIsRecordedButRefused(t *testing.T) {
 
 // An approval names a role the table knows, and one naming another role
 // than its request's is refused as invalid, saying which role the request
-// asks for, before anything is ended or published; a successful one is
-// audited with its role.
+// asks for; a successful one is audited with its role.
 func TestServiceApproveChecksTheRole(t *testing.T) {
 	w := newApprovalWorld(t)
 	approve := func() (adminproto.ApproveEnrollmentResult, error) { return w.approve(auth.RoleClient) }
@@ -303,19 +296,24 @@ func TestServiceApproveChecksTheRole(t *testing.T) {
 			t.Fatalf("Approve(role %q) = %v, want an invalid request", role, err)
 		}
 	}
-	waiting := w.registry.pending
-	w.registry.pending = []enrollqueue.Entry{{Fingerprint: w.client, Role: "another", Label: "builder"}}
+	enroll := w.registry.approve
+	refuse := func(entry enrollqueue.Entry, err error) {
+		w.registry.approve = func(string, auth.Role, string, string) (enrollqueue.Entry, bool, bool, error) {
+			return entry, false, false, err
+		}
+	}
+	refuse(enrollqueue.Entry{Fingerprint: w.client, Role: "another", Label: "builder"}, productruntime.ErrRoleMismatch)
 	if _, err := approve(); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "as another, not client") {
 		t.Fatalf("Approve(client) of a request for another role = %v, want an invalid request naming both roles", err)
 	}
-	w.registry.pending = nil
+	refuse(enrollqueue.Entry{}, enrollqueue.ErrNotPending)
 	if _, err := approve(); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "no enrollment request is waiting") {
 		t.Fatalf("Approve() with no waiting request = %v", err)
 	}
-	if len(w.audit.events) != 0 || len(w.events) != 0 {
-		t.Fatalf("a refused approval was audited %v or went on to %v", w.audit.events, w.events)
+	if len(w.audit.events) != 0 {
+		t.Fatalf("a refused approval was audited: %v", w.audit.events)
 	}
-	w.registry.pending = waiting
+	w.registry.approve = enroll
 	if result, err := approve(); err != nil || result.Label != "builder" {
 		t.Fatalf("Approve(client) = %+v, %v", result, err)
 	}
@@ -355,7 +353,6 @@ func newApprovalWorld(t *testing.T) *approvalWorld {
 	w.client = ssh.FingerprintSHA256(w.key)
 	publish := func() { w.events = append(w.events, fmt.Sprintf("publish locked=%v", w.lock.held)) }
 	w.registry = &fakeRegistry{
-		pending: []enrollqueue.Entry{{Fingerprint: w.client, Role: auth.RoleClient, Label: "builder"}},
 		approve: func(fp string, role auth.Role, _, _ string) (enrollqueue.Entry, bool, bool, error) {
 			publish()
 			return enrollqueue.Entry{Fingerprint: fp, Role: role, Label: "builder"}, true, true, nil
@@ -377,12 +374,10 @@ func (w *approvalWorld) approve(role auth.Role) (adminproto.ApproveEnrollmentRes
 	return w.svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: w.client, Role: role, ShownLabel: "builder"})
 }
 
-// Whichever way a key is enrolled, the changes it filed before end first,
-// under the store mutation lock its registry is published under, so none of
-// them can be approved once it is enrolled. A retirement that fails enrolls
-// nothing.
-func TestEnrollingEndsTheKeysEarlierChangesFirst(t *testing.T) {
-	failed := errors.New("queue not durable")
+// Enrolling a key, by approval or import, neither waits for the store mutation
+// lock nor touches the change queue: it gives no grant to deploy, so a queue
+// that cannot be read keeps no client out.
+func TestEnrollingLeavesTheChangeQueueAlone(t *testing.T) {
 	for name, enroll := range map[string]func(w *approvalWorld) error{
 		"approve": func(w *approvalWorld) error {
 			_, err := w.approve(auth.RoleClient)
@@ -394,14 +389,9 @@ func TestEnrollingEndsTheKeysEarlierChangesFirst(t *testing.T) {
 		},
 	} {
 		w := newApprovalWorld(t)
-		retired := "retire client:" + w.client + " locked=true"
-		if err := enroll(w); err != nil || !slices.Equal(w.events, []string{retired, "publish locked=true"}) || w.lock.held {
+		w.svc.Changes = fakeRetirer{lock: w.lock, events: &w.events, err: errors.New("queue damaged")}
+		if err := enroll(w); err != nil || !slices.Equal(w.events, []string{"publish locked=false"}) {
 			t.Fatalf("%s: %v, did %v", name, err, w.events)
-		}
-		w = newApprovalWorld(t)
-		w.svc.Changes = fakeRetirer{lock: w.lock, events: &w.events, err: failed}
-		if err := enroll(w); !errors.Is(err, failed) || len(w.events) != 1 || len(w.audit.events) != 0 || w.lock.held {
-			t.Fatalf("%s: %v, did %v, audited %v; want the retirement's failure and nothing enrolled", name, err, w.events, w.audit.events)
 		}
 	}
 }
@@ -584,46 +574,9 @@ func TestServiceRejectAuditsTheRequestsRole(t *testing.T) {
 	}
 }
 
-// An approval publishes the registry under the store mutation lock: while a
-// store mutation holds it, such as an approved change being applied, the approval
-// waits.
-func TestApprovalPublishesUnderTheMutationLock(t *testing.T) {
-	fp := ssh.FingerprintSHA256(testKey(t))
-	var lock sync.Mutex
-	published := make(chan struct{}, 1)
-	registry := &fakeRegistry{pending: []enrollqueue.Entry{{Fingerprint: fp, Role: auth.RoleClient}}, approve: func(string, auth.Role, string, string) (enrollqueue.Entry, bool, bool, error) {
-		if lock.TryLock() {
-			lock.Unlock()
-			t.Error("the registry was published without the mutation lock held")
-		}
-		published <- struct{}{}
-		return enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleClient}, true, true, nil
-	}}
-	svc := Service{Registry: registry, MutationLock: &lock}
-
-	lock.Lock()
-	done := make(chan error, 1)
-	go func() {
-		_, err := svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: auth.RoleClient})
-		done <- err
-	}()
-	select {
-	case <-published:
-		t.Fatal("the approval published while a mutation held the lock")
-	case <-time.After(100 * time.Millisecond):
-	}
-	lock.Unlock()
-	if err := <-done; err != nil {
-		t.Fatalf("Approve() = %v", err)
-	}
-	<-published
-}
-
-// An approval shown another label than the request carries is refused
-// under its own code and with the request as it waits, before
-// anything is read for it or the key's earlier changes are ended. A key that
-// asks again after that check, before the registry is published, is caught
-// by the registry's own, and answered the same.
+// An approval the registry refuses for its label is answered under its own
+// code and with the request as it waits; the registry is passed the label
+// shown and the replacement.
 func TestServiceApproveRefusesAnotherLabel(t *testing.T) {
 	at := time.Unix(1790000000, 0)
 	for _, role := range auth.Roles() {
@@ -640,38 +593,21 @@ func TestServiceApproveRefusesAnotherLabel(t *testing.T) {
 				w := newApprovalWorld(t)
 				now := enrollqueue.Entry{Fingerprint: w.client, Role: role, Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}
 				req := adminproto.ApproveEnrollmentRequest{Fingerprint: w.client, Role: role, ShownLabel: tc.shown, Label: "mine"}
-				refused := func(what string) {
-					t.Helper()
-					result, err := w.svc.Approve(adminserver.SessionContext{}, req)
-					if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || !strings.Contains(err.Error(), tc.says) {
-						t.Fatalf("%s: Approve() = %v, want enrollment_label_changed saying %s", what, err, tc.says)
-					}
-					if want := (adminproto.WaitingEnrollment{Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}); result.Waiting == nil || *result.Waiting != want {
-						t.Fatalf("%s: the refusal reports %+v, want %+v", what, result.Waiting, want)
-					}
-					if len(w.audit.events) != 0 {
-						t.Fatalf("%s: a refused approval was audited: %v", what, w.audit.events)
-					}
-				}
-
-				w.registry.pending = []enrollqueue.Entry{now}
-				refused("before the check")
-				if w.registry.approved != 0 || len(w.events) != 0 {
-					t.Fatalf("the refused approval went on to %v", w.events)
-				}
-
-				before := now
-				before.Label = tc.shown
-				w.registry.pending = []enrollqueue.Entry{before}
 				w.registry.approve = func(_ string, _ auth.Role, shown, label string) (enrollqueue.Entry, bool, bool, error) {
 					if shown != tc.shown || label != "mine" {
 						t.Errorf("the registry was passed (%q, %q), want the label shown and the replacement", shown, label)
 					}
 					return now, false, false, productruntime.ErrLabelChanged
 				}
-				refused("after the check")
-				if w.registry.approved != 1 {
-					t.Fatal("the registry's own check was not reached")
+				result, err := w.svc.Approve(adminserver.SessionContext{}, req)
+				if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || !strings.Contains(err.Error(), tc.says) {
+					t.Fatalf("Approve() = %v, want enrollment_label_changed saying %s", err, tc.says)
+				}
+				if want := (adminproto.WaitingEnrollment{Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}); result.Waiting == nil || *result.Waiting != want {
+					t.Fatalf("the refusal reports %+v, want %+v", result.Waiting, want)
+				}
+				if len(w.audit.events) != 0 {
+					t.Fatalf("a refused approval was audited: %v", w.audit.events)
 				}
 			})
 		}

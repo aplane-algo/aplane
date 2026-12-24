@@ -705,11 +705,11 @@ func errorText(err error) string {
 
 // RetireChangesLocked ends every pending change principal filed, unless
 // principal's key may deploy now: as it is revoked or the grant is taken
-// away, and before it is enrolled or granted again. It reports an error
-// unless the queue is durable with them ended. A damaged queue is such an
-// error: its file may be repaired rather than discarded, and would then hold
-// the changes, so a key is not enrolled or granted again until it can be
-// read. The caller holds the store mutation lock.
+// away, and before it is granted again. It reports an error unless the queue
+// is durable with them ended. A damaged queue is such an error: its file may
+// be repaired rather than discarded, and would then hold the changes, so a
+// key is not granted again until it can be read. The caller holds the store
+// mutation lock.
 func (s Service) RetireChangesLocked(ctx context.Context, principal string) error {
 	if _, mayDeploy := s.principalStands(principal); mayDeploy {
 		return nil

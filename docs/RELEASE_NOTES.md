@@ -689,11 +689,11 @@ before it was renamed `enroll`.
     - Every unlock resolves a change an interrupted approval left
       `applying`, from the store's lineage.
   - **Revocation:** revoking a client, or taking "may deploy" from it, ends its
-    pending changes. Enrolling a key, by approval or import, and letting it
-    deploy each first end any a lost retirement left.
-  - **An unreadable queue:** it refuses every change request, every
-    enrollment and every grant, until `apstore changes discard` removes it
-    with the daemon stopped. Signing never depends on the queue.
+    pending changes. One that could not be ended is refused at approval, also
+    once the key is enrolled again, and letting the key deploy ends it first.
+  - **An unreadable queue:** it refuses every change request and every grant
+    to deploy, until `apstore changes discard` removes it with the daemon
+    stopped. Signing and enrollment never depend on the queue.
   - `change_queue.tla` models the queue and the grant, each guard with a
     negative control.
 

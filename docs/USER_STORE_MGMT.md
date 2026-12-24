@@ -594,8 +594,8 @@ tokens again.
 The change queue (`identities/default/pending_changes.json`) is not
 part of the store's generations: a queue the daemon cannot read does not stop
 it starting, but every client's change and every change review is refused
-with `change_queue_unavailable`, and no key can be enrolled or let deploy,
-until it is gone. Stop the daemon and discard it:
+with `change_queue_unavailable`, and no key can be let deploy, until it is
+gone. Stop the daemon and discard it:
 
 ```bash
 ./apstore changes discard

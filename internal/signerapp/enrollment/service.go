@@ -47,7 +47,6 @@ type Registry interface {
 	QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending, added bool, err error)
 	ApproveEnrollment(fingerprint string, role auth.Role, shownLabel, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error)
 	RejectEnrollment(fingerprint string) (entry enrollqueue.Entry, rejected bool, err error)
-	PendingEnrollments() []enrollqueue.Entry
 	ImportClientKey(key ssh.PublicKey, label string) (added, cleared bool, err error)
 	RevokeAuthorizedKey(fingerprint string) (productruntime.Enrollment, bool, error)
 	RevokeAllAuthorizedKeys() ([]productruntime.Enrollment, bool, error)
@@ -101,12 +100,13 @@ type Service struct {
 	// MutationLock is the store mutation lock, and is required. A revocation
 	// sets its connections' flags under it, the lock under which a
 	// mutation's admission checks the flag of the connection its request
-	// came on, and an enrollment, or a grant to deploy, ends the changes its
-	// key filed before and publishes the registry under it.
+	// came on, and a grant to deploy ends the changes its key filed before and
+	// publishes the registry under it. An enrollment gives no grant, so it
+	// needs neither.
 	MutationLock sync.Locker
 	// Changes ends the pending changes of a key that was revoked or may no
-	// longer deploy, and those a key filed before it is enrolled or let
-	// deploy again. It may be nil, in tests.
+	// longer deploy, and those a key filed before it is let deploy again. It
+	// may be nil, in tests.
 	Changes ChangeRetirer
 	// Notify tells a connected operator about a new request. It may be nil
 	// and must not block.
@@ -198,18 +198,7 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	if err != nil {
 		return result, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
 	}
-	s.MutationLock.Lock()
-	if waiting, err := s.requireWaiting(fingerprint, role, req.ShownLabel); err != nil {
-		s.MutationLock.Unlock()
-		result.Waiting = waiting
-		return result, err
-	}
-	if err := s.endEarlierChangesLocked(ctx, role.PrincipalID(fingerprint)); err != nil {
-		s.MutationLock.Unlock()
-		return result, err
-	}
 	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, req.ShownLabel, label)
-	s.MutationLock.Unlock()
 	if enrolled {
 		s.audit(func(a AuditLogger) {
 			a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr)
@@ -241,31 +230,6 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	}
 	result.Label = entry.Label
 	return result, err
-}
-
-// requireWaiting refuses an approval of fingerprint as role, shown to the
-// operator under shownLabel, unless its request waits, asks for role and
-// carries that label, before anything ends the key's earlier changes, so a
-// refused approval changes nothing. It reads the queue the runtime
-// stands committed to, which ApproveEnrollment republishes and acts on.
-// Deliberately layered: ApproveEnrollment checks all three again as it
-// publishes, under the registry's own lock, since a request can lapse, be
-// repeated under another label or be answered from elsewhere meanwhile. A
-// refusal for the label returns the request as it waits.
-func (s Service) requireWaiting(fingerprint string, role auth.Role, shownLabel string) (*adminproto.WaitingEnrollment, error) {
-	for _, entry := range s.Registry.PendingEnrollments() {
-		if entry.Fingerprint != fingerprint {
-			continue
-		}
-		if entry.Role != role {
-			return nil, roleMismatch(fingerprint, entry.Role, role)
-		}
-		if entry.Label != shownLabel {
-			return labelChanged(entry)
-		}
-		return nil, nil
-	}
-	return nil, notWaiting(fingerprint)
 }
 
 // labelChanged refuses an approval that names another label than the
@@ -346,13 +310,7 @@ func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label s
 		label, imported.CommentRefused = "", true
 	}
 	fingerprint := ssh.FingerprintSHA256(key)
-	s.MutationLock.Lock()
-	if err := s.endEarlierChangesLocked(ctx, auth.RoleClient.PrincipalID(fingerprint)); err != nil {
-		s.MutationLock.Unlock()
-		return imported, err
-	}
 	added, cleared, err := s.Registry.ImportClientKey(key, label)
-	s.MutationLock.Unlock()
 	if added {
 		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "") })
 		if err != nil {
@@ -537,8 +495,8 @@ func (s Service) deployChanged(ctx adminserver.SessionContext, entry clientregis
 // lock: closing writes to the network. Under the same hold it ends the
 // revoked principals' pending changes: a filing admitted before the flags
 // has landed by then, and none is admitted after. A retirement that does
-// not complete leaves changes an approval refuses, since their filer is
-// not enrolled, and the key's next enrollment ends them first.
+// not complete leaves changes an approval refuses, since their filer may not
+// deploy, enrolled again or not, and the key's next grant ends them first.
 func (s Service) endConnections(ctx adminserver.SessionContext, principals []string, flag func(Connections), closeConns func(Connections) int) int {
 	s.MutationLock.Lock()
 	if s.Connections != nil {
@@ -554,18 +512,6 @@ func (s Service) endConnections(ctx adminserver.SessionContext, principals []str
 		return 0
 	}
 	return closeConns(s.Connections)
-}
-
-// endEarlierChangesLocked ends the changes principal's key filed before it
-// was revoked, as it is about to be enrolled again: it must not find them
-// pending, should their retirement at the revocation not have become
-// durable. They are ended durably first, or the key is not enrolled. The
-// caller holds the store mutation lock and enrolls the key under it.
-func (s Service) endEarlierChangesLocked(ctx adminserver.SessionContext, principal string) error {
-	if err := s.retireChangesLocked(ctx, principal); err != nil {
-		return fmt.Errorf("the key's earlier changes could not be ended, so it was not enrolled; repair the cause and try again: %w", err)
-	}
-	return nil
 }
 
 func (s Service) retireChangesLocked(ctx adminserver.SessionContext, principal string) error {

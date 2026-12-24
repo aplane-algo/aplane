@@ -101,10 +101,11 @@ tied to the grant it was filed under. Only a key with the grant files a
 change, and only its changes can be approved. A revocation, and the operator
 taking the grant away, publish the registry first, outside the store mutation
 lock, then retire the client's pending changes, best effort, under the lock.
-An enrollment, by approval or import, starts without the grant. An
-enrollment, and a grant, retire the key's earlier changes durably first and
-are refused if they cannot, the queue damaged included. A grant's durable
-audit intent is not modeled: it changes nothing here.
+An enrollment, by approval or import, starts without the grant and leaves the
+queue as it is, so it needs neither the queue nor the lock. A grant retires
+the key's earlier changes durably first and is refused if it cannot, the
+queue damaged included. Its durable audit intent is not modeled: it changes
+nothing here.
 
 Twenty guards are constants, TRUE in the positive configurations; each
 negative configuration sets one FALSE and must violate the invariant it
@@ -130,10 +131,9 @@ names:
                               mutation lock, not only the enrollment (CQ13).
   GrantRetiresFirst           a grant retires the key's earlier changes
                               durably before it lets the key deploy (CQ6).
-  EnrollRetiresFirst          an enrollment retires the key's earlier
-                              changes durably before it enrolls it (CQ14;
-                              layered on GrantRetiresFirst, since a key
-                              enrolled has no grant yet).
+  EnrollGivesNoGrant          an enrollment starts without the grant, so a
+                              key enrolled again can have no earlier change
+                              approved until a grant has ended it (CQ6).
   ResolveWalksLineage         resolution walks the lineage back to the
                               reserved generation, not just the current
                               generation (CQ5).
@@ -221,9 +221,8 @@ Code anchors:
     internal/signerapp/enrollment/service.go Revoke and RevokeAll (the
     registry published first) with endConnections (the retirement under the
     store mutation lock, a failure only warned), denyDeploy (the same order,
-    a failure reported), Approve and ImportClient (endEarlierChangesLocked
-    under MutationLock before the registry publish, a failure refusing the
-    enrollment), and allowDeployLocked (DurableClient, the audit intent,
+    a failure reported), Approve and ImportClient (the registry publish
+    alone, outside that lock), and allowDeployLocked (DurableClient, the audit intent,
     retireChangesLocked, then the registry publish), over
     admin/changes_approve.go RetireChangesLocked (nothing for a principal
     that may deploy; a queue not durable or damaged,
@@ -287,7 +286,7 @@ CONSTANTS
     ApprovalChecksGrant,
     FilingChecksGrant,
     GrantRetiresFirst,
-    EnrollRetiresFirst,
+    EnrollGivesNoGrant,
     ResolveWalksLineage,
     UncertainWaitsForReconcile,
     ReleaseOnlyBeforeCommit,
@@ -306,7 +305,7 @@ ASSUME NoOp \notin Clients \cup Envelopes
 ASSUME PolicyKind \notin Assets \cup Envelopes
 ASSUME Assets \cap Envelopes = {}
 ASSUME {ReserveBeforeCommit, ChecksBase, ChecksAssetBase, ApprovalChecksFiler, ApprovalChecksGrant,
-        FilingChecksGrant, GrantRetiresFirst, EnrollRetiresFirst,
+        FilingChecksGrant, GrantRetiresFirst, EnrollGivesNoGrant,
         ResolveWalksLineage, UncertainWaitsForReconcile,
         ReleaseOnlyBeforeCommit, ReplayAfterSync, AssetCommitMovesPolicyBase,
         ChecksRefBase, HoldsReferenceName, ApprovalRespectsHold,
@@ -369,7 +368,6 @@ VARIABLES
     offBaseMint,    \* history: a change's generation minted off its base or reserved generation
     reservedOutsideGrant, \* history: a change reserved outside the grant its filer filed it under
     filedUngranted, \* history: a change filed by a client that may not deploy
-    enrolledOverPending, \* history: a client enrolled with an earlier change of its own pending
     answeredUndurable, \* history: a filing answered as filed while the durable queue lacked it
     lib,            \* the reference library's file for the one name
     libDurable,     \* the file a crash cannot take back
@@ -383,7 +381,7 @@ storeVars == <<nGen, parentOf, opOf, policyOf, assetsOf, pruned, rootLive, rootD
 regVars == <<reg, may, regDurable, mayDurable, epoch, passDue>>
 apprVars == <<apprC, apprStep>>
 historyVars == <<unguardedMint, offBaseMint, reservedOutsideGrant, filedUngranted,
-                 enrolledOverPending, answeredUndurable, reservedLocked, reservedOffBase>>
+                 answeredUndurable, reservedLocked, reservedOffBase>>
 refVars == <<lib, libDurable, refWrote>>
 vars == <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
@@ -542,7 +540,6 @@ Init ==
     /\ offBaseMint = FALSE
     /\ reservedOutsideGrant = FALSE
     /\ filedUngranted = FALSE
-    /\ enrolledOverPending = FALSE
     /\ answeredUndurable = FALSE
     /\ lib = Absent
     /\ libDurable = Absent
@@ -577,7 +574,7 @@ File(c, t, o) ==
     /\ qDurable' = IF o = "ok" THEN qLive' ELSE qDurable
     /\ qSynced' = (o = "ok")
     /\ UNCHANGED <<res, storeVars, regVars, rt, apprVars, unguardedMint, offBaseMint,
-                   reservedOutsideGrant, enrolledOverPending, answeredUndurable,
+                   reservedOutsideGrant, answeredUndurable,
                    reservedLocked, reservedOffBase, refVars>>
 
 \* replayFilingLocked over Queue.Replay: the client retries a filing under
@@ -593,7 +590,7 @@ Replay(c) ==
     /\ answeredUndurable' = (answeredUndurable \/ qDurable[c] = "none")
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars,
                    unguardedMint, offBaseMint, reservedOutsideGrant, filedUngranted,
-                   enrolledOverPending, reservedLocked, reservedOffBase, refVars>>
+                   reservedLocked, reservedOffBase, refVars>>
 
 \* Withdraw, RejectChange, or the lapse: a pending change ends.
 End(c, o) ==
@@ -667,7 +664,7 @@ ApproveReserve(c, o) ==
        ELSE /\ UNCHANGED queueVars
             /\ apprStep' = "unaudited"
     /\ UNCHANGED <<base, target, filedEpoch, storeVars, regVars, rt, unguardedMint,
-                   offBaseMint, filedUngranted, enrolledOverPending, answeredUndurable, lib>>
+                   offBaseMint, filedUngranted, answeredUndurable, lib>>
 
 \* LogChangeApplyIntentDurable: the durable audit intent, or a write
 \* failure that releases the reservation.
@@ -713,7 +710,7 @@ Commit(o) ==
               /\ rootLive' = g /\ rootDurable' \in {rootDurable, g}
               /\ apprStep' = "uncertain" /\ rt' = "recovery"
     /\ UNCHANGED <<queueVars, changeVars, pruned, regVars, apprC, filedUngranted,
-                   reservedOutsideGrant, enrolledOverPending, answeredUndurable, reservedLocked,
+                   reservedOutsideGrant, answeredUndurable, reservedLocked,
                    reservedOffBase, refVars>>
 
 \* commitAndReload refuses a signer locked since the approval was
@@ -753,7 +750,7 @@ ImportRef(o) ==
     /\ refWrote' = Wrote(libDurable')
     /\ apprStep' = "imported"
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC, filedUngranted,
-                   reservedOutsideGrant, enrolledOverPending, answeredUndurable, reservedLocked,
+                   reservedOutsideGrant, answeredUndurable, reservedLocked,
                    reservedOffBase>>
 
 \* referenceOutcome after the import, then finishApprovalLocked: the
@@ -950,30 +947,28 @@ RetirePass(a) ==
     /\ UNCHANGED <<changeVars, storeVars, reg, may, regDurable, mayDurable, epoch, rt,
                    apprVars, historyVars, refVars>>
 
-\* The key's earlier changes retired durably before an enrollment or a
-\* grant; first = FALSE, a negative control's, skips it.
-RetireFirst(a, first) ==
-    IF first
+\* The key's earlier changes retired durably before a grant.
+RetireFirst(a) ==
+    IF GrantRetiresFirst
     THEN /\ qSynced
          /\ qLive' = Retire(qLive, a)
          /\ qDurable' = qLive'
          /\ UNCHANGED qSynced
     ELSE UNCHANGED queueVars
 
-\* enrollment.Service.Approve and ImportClient: the key's earlier changes
-\* retired durably, then the registry publish, the key without the grant.
-\* EnrollRetiresFirst = FALSE skips the retirement.
+\* enrollment.Service.Approve and ImportClient: the registry publish, the key
+\* without the grant, outside the store mutation lock. The changes the key
+\* filed before stay as they are. EnrollGivesNoGrant = FALSE lets the key
+\* deploy at once, a grant that ends nothing first.
 Enroll(a, o) ==
     /\ a \notin reg
-    /\ LockFree
-    /\ RetireFirst(a, EnrollRetiresFirst)
-    /\ PublishRegistry(reg \cup {a}, may, o)
-    /\ enrolledOverPending' =
-           (enrolledOverPending \/ \E c \in Changes : /\ Filer(c) = a
-                                                      /\ "pending" \in {qLive'[c], qDurable'[c]})
-    /\ UNCHANGED <<changeVars, storeVars, epoch, passDue, rt, apprVars, unguardedMint,
-                   offBaseMint, reservedOutsideGrant, filedUngranted, answeredUndurable,
-                   reservedLocked, reservedOffBase, refVars>>
+    /\ IF EnrollGivesNoGrant
+       THEN /\ PublishRegistry(reg \cup {a}, may, o)
+            /\ UNCHANGED epoch
+       ELSE /\ epoch[a] < MaxEpoch
+            /\ PublishRegistry(reg \cup {a}, may \cup {a}, o)
+            /\ epoch' = [epoch EXCEPT ![a] = epoch[a] + 1]
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, passDue, rt, apprVars, historyVars, refVars>>
 
 \* allowDeployLocked: the operator lets an enrolled key deploy, its earlier
 \* changes retired durably, then the registry publish. GrantRetiresFirst =
@@ -982,16 +977,16 @@ Grant(a, o) ==
     /\ a \in reg \ may
     /\ LockFree
     /\ epoch[a] < MaxEpoch
-    /\ RetireFirst(a, GrantRetiresFirst)
+    /\ RetireFirst(a)
     /\ PublishRegistry(reg, may \cup {a}, o)
     /\ epoch' = [epoch EXCEPT ![a] = epoch[a] + 1]
     /\ UNCHANGED <<changeVars, storeVars, passDue, rt, apprVars, historyVars, refVars>>
 
-\* The retirement fails after its rename: the enrollment, or the grant, is
-\* refused.
+\* The retirement fails after its rename: the grant is refused.
 RetireFirstLate(a) ==
-    /\ \/ EnrollRetiresFirst /\ a \notin reg
-       \/ GrantRetiresFirst /\ a \in reg \ may /\ epoch[a] < MaxEpoch
+    /\ GrantRetiresFirst
+    /\ a \in reg \ may
+    /\ epoch[a] < MaxEpoch
     /\ LockFree
     /\ qSynced
     /\ Retire(qLive, a) # qLive
@@ -1226,7 +1221,6 @@ TypeOK ==
     /\ offBaseMint \in BOOLEAN
     /\ reservedOutsideGrant \in BOOLEAN
     /\ filedUngranted \in BOOLEAN
-    /\ enrolledOverPending \in BOOLEAN
     /\ answeredUndurable \in BOOLEAN
     /\ lib \in LibStates /\ libDurable \in LibStates
     /\ refWrote \in [Changes -> BOOLEAN]
@@ -1306,10 +1300,6 @@ CQ12_ReservedOnItsBase == ~reservedOffBase
 \* stands when it is filed.
 CQ13_FiledOnlyUnderTheGrant == ~filedUngranted
 
-\* CQ14: an enrollment finds none of the key's earlier changes pending, in
-\* the live queue or in the durable one.
-CQ14_EnrollsOverNothingPending == ~enrolledOverPending
-
 Safety ==
     /\ TypeOK
     /\ CQ1_OneGenerationPerOperation
@@ -1325,6 +1315,5 @@ Safety ==
     /\ CQ11_ReservedOnlyWhileUnlocked
     /\ CQ12_ReservedOnItsBase
     /\ CQ13_FiledOnlyUnderTheGrant
-    /\ CQ14_EnrollsOverNothingPending
 
 =============================================================================

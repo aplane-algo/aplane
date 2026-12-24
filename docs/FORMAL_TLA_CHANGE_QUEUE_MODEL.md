@@ -3,11 +3,12 @@
 > Status: TLC checked with one client filing two changes, each a policy
 > change or an asset change for the one asset of the normal bounds, and
 > two generations minted after the first; the recorded positive run
-> generated 12,282,388 distinct reachable states at depth 24 with no
+> generated 13,561,720 distinct reachable states at depth 24 with no
 > counterexamples, and the deep run (`change_queue_deep.cfg`, two clients
 > with a change each and two assets, clients and assets under symmetry,
-> the same generation budget) 185,692,340 distinct states at depth 32 (on
-> eighteen workers). Changes for two different assets that both apply are
+> the same generation budget) about 206 million distinct states (on
+> seventeen workers; its entry in `metrics_deep.json` records only that it
+> completes). Changes for two different assets that both apply are
 > explored only in the deep run, for CI's cost: a second asset multiplies
 > the normal run, which CI runs on every push, and no invariant depends on
 > that case, which shows only that one asset's commit leaves a change for
@@ -16,10 +17,10 @@
 > each a policy change or a reference change for the one name with one of
 > two envelopes, one generation after the first, no assets, envelopes
 > under symmetry, and a restart of the process alone besides the power
-> loss), whose recorded run generated 2,868,670 distinct states at depth
+> loss), whose recorded run generated 3,204,312 distinct states at depth
 > 24 with no counterexamples, and its deep run
 > (`change_queue_refs_deep.cfg`, two clients with a change each)
-> 11,510,882 at depth 26; the normal and deep runs have no references and
+> 13,029,761 at depth 26; the normal and deep runs have no references and
 > no restart of the process alone (see "Why the kinds are checked apart"
 > below). The four positive runs count states under `UsedView`, which
 > leaves out what an ended change no longer uses (see "Modeling choices
@@ -70,7 +71,6 @@ The spec lives at [formal/change_queue.tla](formal/change_queue.tla).
 | CQ11 | A change is reserved only while the signer is unlocked and out of recovery | `CQ11_ReservedOnlyWhileUnlocked` |
 | CQ12 | A change is reserved only on its own kind's base: the approval judges it before its reservation, not only at its commit | `CQ12_ReservedOnItsBase` |
 | CQ13 | A change is filed only by a client that may deploy as the registry stands when it is filed | `CQ13_FiledOnlyUnderTheGrant` |
-| CQ14 | An enrollment finds none of the key's earlier changes pending, in the live queue or the durable one | `CQ14_EnrollsOverNothingPending` |
 
 ## What TLC actually verifies
 
@@ -224,11 +224,11 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   (`RetireChangesLocked`, nothing for a key that may deploy by then). It is
   best effort: a revocation warns if it cannot, and taking the grant away
   reports it. `Enroll` is `enrollment.Service.Approve` and
-  `enrollment.Service.ImportClient`, each of which retires the key's earlier
-  changes durably under the lock (`endEarlierChangesLocked`) before it
-  enrolls the key, without the grant. `Grant` is `allowDeployLocked`: the
+  `enrollment.Service.ImportClient`: the registry publish alone, outside the
+  lock, the key without the grant and the queue as it is
+  (`EnrollGivesNoGrant`). `Grant` is `allowDeployLocked`: the
   operator lets an enrolled key deploy, under the lock, its earlier changes
-  retired durably before the registry publish. Each is refused if the
+  retired durably before the registry publish. It is refused if the
   retirement cannot be made durable (`RetireFirstLate`), or if the queue is
   damaged (`productruntime.ErrChangeQueueDamaged`, a refusal that moves
   nothing). `epoch` is a ghost that counts the grants to each client, so a
@@ -318,7 +318,7 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   hold reads, and its outcome is never a lineage's (CQ4 and CQ5 exclude
   reference changes).
 
-CQ2, CQ3, CQ6, CQ8, CQ9, CQ13 and CQ14 are history flags or read one, set by the
+CQ2, CQ3, CQ6, CQ8, CQ9 and CQ13 are history flags or read one, set by the
 step that would break them: `unguardedMint` by a commit or import whose
 change's reservation is not durable or whose intent was not written,
 `offBaseMint` by a commit whose change is off its own kind's base or
@@ -326,8 +326,6 @@ reserved at another generation, or an import over a name that is not
 absent, `reservedOutsideGrant` by a reservation whose filer may not
 deploy or was given the grant anew since the change was filed,
 `filedUngranted` by a filing of a client that may not deploy,
-`enrolledOverPending` by an enrollment made while a change of the key's own
-is pending in the queue file or its durable copy,
 `answeredUndurable` by an answer that a change is filed while the durable
 queue lacks it, and `refWrote` by the step that makes a change's own
 import durable in the library, which CQ9 compares with the change's
@@ -345,24 +343,24 @@ the invariant its configuration names:
 | Configuration | Guard off | Violates | Found after |
 |---|---|---|---|
 | `change_queue_negative_reserve.cfg` | `ReserveBeforeCommit`: commit without a durable reservation and intent | `CQ2_CommitFollowsDurableReservationAndIntent` | 355 states, depth 4 |
-| `change_queue_negative_base.cfg` | `ChecksBase`: neither the approval nor the commit checks a policy change's base | `CQ3_CommitOnFiledBase` | 24,134 states, depth 6 |
-| `change_queue_negative_assetbase.cfg` | `ChecksAssetBase`: neither the approval nor the commit checks an asset change's base, its asset still one the ASA set can add | `CQ3_CommitOnFiledBase` | 15,637 states, depth 6 |
+| `change_queue_negative_base.cfg` | `ChecksBase`: neither the approval nor the commit checks a policy change's base | `CQ3_CommitOnFiledBase` | 23,951 states, depth 6 |
+| `change_queue_negative_assetbase.cfg` | `ChecksAssetBase`: neither the approval nor the commit checks an asset change's base, its asset still one the ASA set can add | `CQ3_CommitOnFiledBase` | 15,517 states, depth 6 |
 | `change_queue_negative_filer.cfg` | `ApprovalChecksFiler`: the approval checks neither that its filer is enrolled nor that it may deploy | `CQ6_ReservedOnlyUnderTheFilersGrant` | 479 states, depth 4 |
-| `change_queue_negative_approvalgrant.cfg` | `ApprovalChecksGrant`: the approval checks only that its filer is enrolled | `CQ6_ReservedOnlyUnderTheFilersGrant` | 486 states, depth 4 |
-| `change_queue_negative_grant.cfg` | `GrantRetiresFirst`: a grant does not first retire the key's earlier changes | `CQ6_ReservedOnlyUnderTheFilersGrant` | 3,338 states, depth 5 |
+| `change_queue_negative_approvalgrant.cfg` | `ApprovalChecksGrant`: the approval checks only that its filer is enrolled | `CQ6_ReservedOnlyUnderTheFilersGrant` | 484 states, depth 4 |
+| `change_queue_negative_grant.cfg` | `GrantRetiresFirst`: a grant does not first retire the key's earlier changes | `CQ6_ReservedOnlyUnderTheFilersGrant` | 3,298 states, depth 5 |
 | `change_queue_negative_filinggrant.cfg` | `FilingChecksGrant`: a filing checks only the enrollment under the store mutation lock | `CQ13_FiledOnlyUnderTheGrant` | 244 states, depth 3 |
-| `change_queue_negative_reenroll.cfg` | `EnrollRetiresFirst`: an enrollment does not first retire the key's earlier changes | `CQ14_EnrollsOverNothingPending` | 479 states, depth 4 |
-| `change_queue_negative_resolve.cfg` | `ResolveWalksLineage`: resolution reads only the current generation | `CQ5_FailedOnlyIfCommitDidNotLand` | 154,334 states, depth 8 |
-| `change_queue_negative_uncertain.cfg` | `UncertainWaitsForReconcile`: an approval reads the lineage of a root whose commit was uncertain, as the earlier code did | `CQ4_AppliedOnlyIfLineageHoldsOp` | 50,706 states, depth 7 |
-| `change_queue_negative_release.cfg` | `ReleaseOnlyBeforeCommit`: an approval also releases after a commit that did not land or was uncertain | `CQ1_OneGenerationPerOperation` | 422,728 states, depth 9 |
+| `change_queue_negative_enrollgrant.cfg` | `EnrollGivesNoGrant`: an enrollment lets the key deploy at once | `CQ6_ReservedOnlyUnderTheFilersGrant` | 3,339 states, depth 5 |
+| `change_queue_negative_resolve.cfg` | `ResolveWalksLineage`: resolution reads only the current generation | `CQ5_FailedOnlyIfCommitDidNotLand` | 155,413 states, depth 8 |
+| `change_queue_negative_uncertain.cfg` | `UncertainWaitsForReconcile`: an approval reads the lineage of a root whose commit was uncertain, as the earlier code did | `CQ4_AppliedOnlyIfLineageHoldsOp` | 50,451 states, depth 7 |
+| `change_queue_negative_release.cfg` | `ReleaseOnlyBeforeCommit`: an approval also releases after a commit that did not land or was uncertain | `CQ1_OneGenerationPerOperation` | 427,180 states, depth 9 |
 | `change_queue_negative_replay.cfg` | `ReplayAfterSync`: a retried filing is answered from the live queue | `CQ8_AnsweredFilingIsDurable` | 112 states, depth 3 |
-| `change_queue_negative_assetpolicy.cfg` | `AssetCommitMovesPolicyBase`: an asset change's commit keeps its parent's policy base | `CQ10_PolicyBaseFixesASASet` | 2,676 states, depth 5 |
-| `change_queue_negative_refbase.cfg` | `ChecksRefBase`: neither the approval nor its reservation checks a reference change's name is absent | `CQ3_CommitOnFiledBase` (and `CQ9_ReferenceReceiptMatchesImport`) | 15,511 states, depth 6 |
-| `change_queue_negative_hold.cfg` | `HoldsReferenceName`: the operator's import and removal ignore the hold | `CQ9_ReferenceReceiptMatchesImport` | 54,127 states, depth 7 |
-| `change_queue_negative_approvalhold.cfg` | `ApprovalRespectsHold`: an approval reserves a reference change while its name is held | `CQ9_ReferenceReceiptMatchesImport` | 967,198 states, depth 11 |
-| `change_queue_negative_refreserve.cfg` | `ReserveSyncsLibrary`: an approval reads the name and reserves without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 55,344 states, depth 7 |
-| `change_queue_negative_refsync.cfg` | `ResolveSyncsLibrary`: a reference change's outcome is read without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 13,422 states, depth 6 |
-| `change_queue_negative_loadsync.cfg` | `LoadSyncsQueue`: the queue loaded at a restart counts as durable without its directory's sync | `CQ9_ReferenceReceiptMatchesImport` | 785,204 states, depth 10 |
+| `change_queue_negative_assetpolicy.cfg` | `AssetCommitMovesPolicyBase`: an asset change's commit keeps its parent's policy base | `CQ10_PolicyBaseFixesASASet` | 2,664 states, depth 5 |
+| `change_queue_negative_refbase.cfg` | `ChecksRefBase`: neither the approval nor its reservation checks a reference change's name is absent | `CQ3_CommitOnFiledBase` (and `CQ9_ReferenceReceiptMatchesImport`) | 15,344 states, depth 6 |
+| `change_queue_negative_hold.cfg` | `HoldsReferenceName`: the operator's import and removal ignore the hold | `CQ9_ReferenceReceiptMatchesImport` | 54,075 states, depth 7 |
+| `change_queue_negative_approvalhold.cfg` | `ApprovalRespectsHold`: an approval reserves a reference change while its name is held | `CQ9_ReferenceReceiptMatchesImport` | 999,429 states, depth 11 |
+| `change_queue_negative_refreserve.cfg` | `ReserveSyncsLibrary`: an approval reads the name and reserves without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 55,172 states, depth 7 |
+| `change_queue_negative_refsync.cfg` | `ResolveSyncsLibrary`: a reference change's outcome is read without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 13,300 states, depth 6 |
+| `change_queue_negative_loadsync.cfg` | `LoadSyncsQueue`: the queue loaded at a restart counts as durable without its directory's sync | `CQ9_ReferenceReceiptMatchesImport` | 806,367 states, depth 10 |
 | `change_queue_negative_admitlocked.cfg` | `AdmitsOnlyUnlocked`: a filing and an approval are admitted while the signer is locked or in recovery | `CQ11_ReservedOnlyWhileUnlocked` | 372 states, depth 4 |
 
 The first thirteen of these run on the normal configuration, and the six
@@ -371,14 +369,14 @@ control approves a reference change on a locked signer: a policy or asset
 change's commit would refuse there (`CommitRefused`), but a reference's
 import checks no lock, so the admission is its only gate.
 The three base controls find CQ3, at the commit, or the import, that runs
-off the base; CQ12 alone fails sooner, at the reservation: after 862 states
+off the base; CQ12 alone fails sooner, at the reservation: after 856 states
 at depth 4 with `ChecksBase` off, 466 at depth 4 with `ChecksAssetBase` off
-and 492 at depth 4 with `ChecksRefBase` off.
+and 489 at depth 4 with `ChecksRefBase` off.
 The reference controls each find a second writer of the name, or a read
 of it that a crash can take back, while the file is the outcome's only
 evidence. The base control files a change, has the operator import the
 same envelope, and approves the change: its import writes nothing and its
-receipt says applied. CQ3 is found first; CQ9 alone fails after 15,537
+receipt says applied. CQ3 is found first; CQ9 alone fails after 15,371
 states at depth 6, when a restart after the reservation lets resolution
 read the operator's file as the change's import. The hold control reserves
 a change whose intent cannot be written and whose release is not
@@ -387,7 +385,7 @@ envelope, and resolution records the change applied. The approval-hold
 control does the same with a second change for the name, from the same
 client here (the code refuses one client a second pending change for a
 name, so this is two clients' changes there; on the refs deep bounds, with
-two clients, the control fails the same way after 1,739,044 states at depth
+two clients, the control fails the same way after 1,801,331 states at depth
 11): the second change imports the envelope, and resolution records the
 first applied. The reserve control removes the operator's envelope with
 the removal's directory sync failed, approves a change for the same
@@ -404,7 +402,7 @@ the queue it loads as durable, lets the operator import the change's
 envelope once the signer is unlocked (the hold's clause for a queue that
 is not durable is gone), and a power loss brings back applying for
 resolution to record applied. On the same bounds it breaks CQ8 sooner
-(6,483 states, depth 5): a filing whose write was late, a restart, and a
+(6,376 states, depth 5): a filing whose write was late, a restart, and a
 retried filing answered from a queue that is not durable. The code was
 safe before only because every unlock's `ReconcileStoreRoot` syncs the
 same directory, which nothing recorded as load-bearing; the load's own
@@ -420,15 +418,23 @@ revocation, or when the grant is taken away, is best effort, and one that
 did not run (a crash before its pass) or did not land leaves a change
 pending that only the check refuses. The grant control is the other half: a
 key given the grant again would pass the check, so the grant must end the
-earlier changes durably first. The enrollment's own retirement is a second
-layer under that: a key enrolled again cannot deploy until a grant that
-retires first, so with `EnrollRetiresFirst` off CQ6 and CQ13 still hold
-(22,958,299 states on `change_queue.cfg`), and CQ14 is what observes it.
+earlier changes durably first.
 
-The release control is why `refusedBeforeCommit` names only a refusal with nothing minted: a commit
-that did not land may still have published a generation carrying the
-operation ID, so releasing that change lets a second approval mint
-another.
+An enrollment ends nothing, so that a queue that is damaged or cannot be
+written keeps no client out. What a client is owed after a revocation, or
+after the grant is taken away, is that no change filed before is ever
+approved, whatever is enrolled, imported or granted since, and also when
+ending the change failed. CQ6 states it, since a grant's epoch is not the
+earlier one's, and three guards carry it: the approval refuses a filer that
+may not deploy (`ApprovalChecksGrant`), an enrollment does not give the
+grant (`EnrollGivesNoGrant`), and a grant ends the earlier changes durably
+first (`GrantRetiresFirst`). Each one's control breaks CQ6. The best-effort
+retirement carries none of it: without it CQ6 holds (a mutation below).
+
+The release control is why `refusedBeforeCommit` names only a refusal with
+nothing minted: a commit that did not land may still have published a
+generation carrying the operation ID, so releasing that change lets a second
+approval mint another.
 
 Validated by mutation as well: each change below was made to the spec
 alone and run under the positive configuration, the violated invariant
@@ -453,10 +459,9 @@ The grant's mutations, each on the final model:
 
 | Mutation | Result |
 |---|---|
-| An enrollment and a grant accept a retirement that is not durable | `CQ6` after 54,069, depth 7; `CQ14` alone after 481, depth 4 |
-| An enrollment starts with the grant | holds, 13,806,342 states: the enrollment ended the key's earlier changes, and no invariant says who gives the grant. `TestEnrollingStartsWithoutTheGrant` covers the code |
-| Neither a revocation nor taking the grant away retires the key's changes | holds, 2,824,138 states on `change_queue_refs.cfg`: the approval's check covers it |
-| A filing reads only the enrollment, checked for CQ6 alone | holds, 24,794,825 states: the approval's check covers it |
+| A grant accepts a retirement that is not durable | `CQ6` after 51,065, depth 7 |
+| Neither a revocation nor taking the grant away retires the key's changes | holds, 12,854,244 states on `change_queue.cfg`, with a second grant, and 2,433,206 on `change_queue_refs.cfg`: the approval's check and the next grant's retirement cover it |
+| A filing reads only the enrollment, checked for CQ6 alone | holds, 27,123,440 states: the approval's check covers it |
 
 The reference kind's mutations were run on `change_queue_refs.cfg`, with
 `Restart`, every invariant listed apart: a violation on one worker, the
@@ -485,8 +490,8 @@ caught only by the code's tests:
 
 | Guard removed | Result |
 |---|---|
-| `AdmitsOnlyUnlocked` in `File` | holds, 2,977,936 states on `change_queue_refs.cfg`: a filing reserves nothing, and CQ11 is about reservations. `TestEveryKindOfFilingIsRefusedLockedOrInRecovery` covers the code's refusal |
-| `qSynced` in every step that updates the queue, all at once (the filings, endings, approvals, outcomes, resolutions, retirements and enrollment) | holds, 4,255,254 states on `change_queue_refs.cfg`, with its restarts, and 24,934,191 on `change_queue.cfg`: each publish writes the whole queue, so a durable one covers the writes before it. `qSynced` itself is needed in two other places: `Replay` (`ReplayAfterSync`, CQ8), and the name hold's reading of a queue that is not durable (`HeldExcept`, CQ9) |
+| `AdmitsOnlyUnlocked` in `File` | holds, 3,331,008 states on `change_queue_refs.cfg`: a filing reserves nothing, and CQ11 is about reservations. `TestEveryKindOfFilingIsRefusedLockedOrInRecovery` covers the code's refusal |
+| `qSynced` in every step that updates the queue, all at once (the filings, endings, approvals, outcomes, resolutions, and retirements) | holds, 4,812,314 states on `change_queue_refs.cfg`, with its restarts, and 27,749,012 on `change_queue.cfg`: each publish writes the whole queue, so a durable one covers the writes before it. `qSynced` itself is needed in two other places: `Replay` (`ReplayAfterSync`, CQ8), and the name hold's reading of a queue that is not durable (`HeldExcept`, CQ9) |
 
 ## OQ1, resolved
 
@@ -565,8 +570,8 @@ The negative configuration stays as a control on that guard, and CQ4 is
   its rename, leaves the queue as it is.
 - The queue file unreadable after a failed write, a damaged queue at startup
   (`ErrChangeQueueDamaged`, `apstore changes discard`) and receipt pruning
-  are not modeled; a damaged queue refuses every queue step, enrollment
-  included, and moves nothing. Restore and rollback are not
+  are not modeled; a damaged queue refuses every queue step, a
+  grant included, and moves nothing. Restore and rollback are not
   modeled either: they mint with the current generation as parent, so a
   change's generation stays in every later lineage, which is what resolution
   needs; their recovery binding is
@@ -638,17 +643,17 @@ The negative configuration stays as a control on that guard, and CQ4 is
   a filing sets the base and the epoch, and a reservation the generation.
   So two such states take the same steps, to states
   that agree on the view again, and the reduction loses no violation. The
-  normal run was checked once without it: 37,740,645 states, no
+  normal run was checked once without it: 40,155,959 states, no
   counterexample. On five small bounds, without symmetry, the views of the
   states reached without it were compared with the states reached with it,
-  and the two sets are equal (the largest, 1,684,302 states).
+  and the two sets are equal (the largest, 1,892,938 states).
   With symmetry as well, in the refs and deep configurations, the count
   depends a little on the order of exploration: TLC picks a state's
   representative among its permutations by every variable, those the view
   leaves out included, so two states with one view can count as two. That
-  costs states and loses none. The refs deep run has 11,510,882 on one worker
-  and 11,510,934 on several; without symmetry it has 44,796,404 on 5
-  workers and on 14, no counterexample.
+  costs states and loses none. The refs deep run has 13,029,761 on one worker
+  and 13,029,776 on six; without symmetry it has 50,709,660, no
+  counterexample.
   A run that leaves out `TypeOK`, as a mutation's does that checks one
   invariant, must leave out the view or name `TypeOK` too: `TypeOK` reads
   every variable, and TLC fails to store a state whose values nothing read.

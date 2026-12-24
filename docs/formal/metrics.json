@@ -137,7 +137,7 @@
   },
   {
     "spec": "change_queue",
-    "distinct_states": 12282388,
+    "distinct_states": 13561720,
     "depth": 24
   },
   {
@@ -151,14 +151,14 @@
     "spec": "change_queue",
     "cfg": "change_queue_negative_base",
     "expected_invariant_violation": "CQ3_CommitOnFiledBase",
-    "distinct_states": 24134,
+    "distinct_states": 23951,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_assetbase",
     "expected_invariant_violation": "CQ3_CommitOnFiledBase",
-    "distinct_states": 15637,
+    "distinct_states": 15517,
     "depth": 6
   },
   {
@@ -172,14 +172,14 @@
     "spec": "change_queue",
     "cfg": "change_queue_negative_approvalgrant",
     "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
-    "distinct_states": 486,
+    "distinct_states": 484,
     "depth": 4
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_grant",
     "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
-    "distinct_states": 3338,
+    "distinct_states": 3298,
     "depth": 5
   },
   {
@@ -191,30 +191,30 @@
   },
   {
     "spec": "change_queue",
-    "cfg": "change_queue_negative_reenroll",
-    "expected_invariant_violation": "CQ14_EnrollsOverNothingPending",
-    "distinct_states": 479,
-    "depth": 4
+    "cfg": "change_queue_negative_enrollgrant",
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
+    "distinct_states": 3339,
+    "depth": 5
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_resolve",
     "expected_invariant_violation": "CQ5_FailedOnlyIfCommitDidNotLand",
-    "distinct_states": 154334,
+    "distinct_states": 155413,
     "depth": 8
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_uncertain",
     "expected_invariant_violation": "CQ4_AppliedOnlyIfLineageHoldsOp",
-    "distinct_states": 50706,
+    "distinct_states": 50451,
     "depth": 7
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_release",
     "expected_invariant_violation": "CQ1_OneGenerationPerOperation",
-    "distinct_states": 422728,
+    "distinct_states": 427180,
     "depth": 9
   },
   {
@@ -228,55 +228,55 @@
     "spec": "change_queue",
     "cfg": "change_queue_negative_assetpolicy",
     "expected_invariant_violation": "CQ10_PolicyBaseFixesASASet",
-    "distinct_states": 2676,
+    "distinct_states": 2664,
     "depth": 5
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_refs",
-    "distinct_states": 2868670,
+    "distinct_states": 3204312,
     "depth": 24
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_refbase",
     "expected_invariant_violation": "CQ3_CommitOnFiledBase",
-    "distinct_states": 15511,
+    "distinct_states": 15344,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_hold",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 54127,
+    "distinct_states": 54075,
     "depth": 7
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_approvalhold",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 967198,
+    "distinct_states": 999429,
     "depth": 11
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_refreserve",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 55344,
+    "distinct_states": 55172,
     "depth": 7
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_refsync",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 13422,
+    "distinct_states": 13300,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_loadsync",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 785204,
+    "distinct_states": 806367,
     "depth": 10
   },
   {

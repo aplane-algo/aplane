@@ -115,8 +115,8 @@ the same reference there syncs the directory, so an import whose sync
 failed is durable once its retry succeeds. The daemon writes it as it
 writes the enrollment queue (atomically and durably, re-publishing one not
 yet durable before its next change, never writing over a file it could not
-read). A file it cannot read at startup refuses every change request, and
-the enrollment of any key and any grant to deploy, until `apstore changes discard` deletes it
+read). A file it cannot read at startup refuses every change request and any
+grant to deploy, but no enrollment, until `apstore changes discard` deletes it
 with the daemon stopped; an approval whose commit landed stands.
 
 `quarantine/` is non-authoritative. Normal resolution, signing, historical

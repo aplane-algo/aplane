@@ -9,13 +9,17 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
@@ -286,62 +290,95 @@ func TestRevokingAClientRetiresItsChanges(t *testing.T) {
 	}
 }
 
-// A key whose earlier changes outlived its revocation finds them ended
-// before it is enrolled again, by approval or import; until then no approval
-// applies them, and none does after.
-func TestEnrollingAKeyAgainRetiresItsEarlierChanges(t *testing.T) {
-	t.Run("approve", func(t *testing.T) {
-		testEnrollingAgainRetires(t, func(server *Signer, key ssh.PublicKey) error {
+// A change filed before its key was revoked, or before the grant was taken
+// away, is never approved, whatever is enrolled, imported or granted after,
+// and also when ending it then failed: enrolling the key leaves the change as
+// it is and gives no grant, so its approval is refused, and the next grant ends
+// it first, or is refused.
+func TestAChangeFiledBeforeARevocationIsNeverApproved(t *testing.T) {
+	enrolls := map[string]func(server *Signer, key ssh.PublicKey) error{
+		"approval": func(server *Signer, key ssh.PublicKey) error {
 			if _, _, err := server.productRuntime().QueueEnrollment(key, auth.RoleClient, "again", ""); err != nil {
 				return err
 			}
 			_, err := server.enrollmentService().Approve(adminserver.SessionContext{},
 				adminproto.ApproveEnrollmentRequest{Fingerprint: ssh.FingerprintSHA256(key), Role: auth.RoleClient, ShownLabel: "again"})
 			return err
-		})
-	})
-	t.Run("import", func(t *testing.T) {
-		testEnrollingAgainRetires(t, func(server *Signer, key ssh.PublicKey) error {
+		},
+		"import": func(server *Signer, key ssh.PublicKey) error {
 			_, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(key)), "again")
 			return err
-		})
-	})
+		},
+	}
+	for enrolled, enroll := range enrolls {
+		for _, offFirst := range []bool{false, true} {
+			for _, endingFails := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, off first %v, ending fails %v", enrolled, offFirst, endingFails), func(t *testing.T) {
+					testEarlierChangeNeverApproved(t, enroll, offFirst, endingFails)
+				})
+			}
+		}
+	}
 }
 
-func testEnrollingAgainRetires(t *testing.T, enroll func(server *Signer, key ssh.PublicKey) error) {
+func testEarlierChangeNeverApproved(t *testing.T, enroll func(server *Signer, key ssh.PublicKey) error, offFirst, endingFails bool) {
 	server, _, _ := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	ir := server.productRuntime()
 	key := enrollTestDeployerKey(t, server, "again")
 	deployer := ssh.FingerprintSHA256(key)
 	base := policyBase(t, server, deployer)
 	mine := generateAs(t, server, deployer, "mine")
 	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	state := changequeue.StateRevoked
+	refused := func(when, code string) {
+		t.Helper()
+		if !endingFails {
+			code = protocol.ResultCodeChangeNotPending
+		}
+		if result := approve(server, filed); result.Success || result.Code != code {
+			t.Fatalf("%s, the approval = %+v, want %s", when, result, code)
+		}
+		if rec := changeRecord(t, server, filed.ID); rec.State != state {
+			t.Fatalf("%s, the change is %s, want %s", when, rec.State, state)
+		}
+	}
+	if endingFails {
+		state = changequeue.StatePending
+		failRenameAfter(t, filepath.Base(server.adminServices().adminApp().Deps.KeyPaths().ChangeQueuePath()), 0)
+	}
 
-	// The registry drops the key, and its changes' retirement is lost.
-	if _, _, err := ir.RevokeAuthorizedKey(deployer); err != nil {
+	if offFirst {
+		if err := setDeploy(server, deployer, false); (err != nil) != endingFails {
+			t.Fatalf("taking the grant away = %v", err)
+		}
+		refused("without the grant", protocol.ResultCodeDeployNotAllowed)
+	}
+	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, deployer); err != nil {
 		t.Fatal(err)
 	}
-	approval := server.adminServices().adminApp().ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256}, nil)
-	if approval.Success || approval.Code != protocol.ResultCodeChangeFilerNotEnrolled {
-		t.Fatalf("approval of an unenrolled client's change = %+v", approval)
-	}
-
+	refused("revoked", protocol.ResultCodeChangeFilerNotEnrolled)
 	if err := enroll(server, key); err != nil {
 		t.Fatal(err)
 	}
-	q, _ := ir.Changes(time.Now())
-	if rec, _ := q.Lookup(filed.ID); rec.State != changequeue.StateRevoked {
-		t.Fatalf("the change after enrolling its key again = %+v", rec)
+	refused("enrolled again", protocol.ResultCodeDeployNotAllowed)
+	if endingFails {
+		if err := setDeploy(server, deployer, true); err == nil || !strings.Contains(err.Error(), "was not allowed to deploy") {
+			t.Fatalf("the grant while the change cannot be ended = %v", err)
+		}
+		refused("once the grant is refused", protocol.ResultCodeDeployNotAllowed)
 	}
-	if approval := approve(server, filed); approval.Success || approval.Code != protocol.ResultCodeChangeNotPending {
-		t.Fatalf("approval of the earlier change once its key is enrolled again = %+v", approval)
+
+	fsutil.TestHook = nil
+	if err := setDeploy(server, deployer, true); err != nil {
+		t.Fatal(err)
 	}
+	endingFails, state = false, changequeue.StateRevoked
+	refused("let deploy again", "")
 }
 
-// An enrollment approval retried after its first attempt enrolled the key,
-// but could not clear the request, retires nothing of a key that was let
-// deploy in between: the changes it filed since stay pending.
+// A key let deploy again before its revocation, or the grant's removal, gets to
+// ending its changes loses none: the grant ended those it filed before, and
+// the ones it filed since stay pending.
 func TestRetiringForAKeyThatMayDeployEndsNothing(t *testing.T) {
 	server, _, _ := routeTestSigner(t)
 	useTestAuditLog(t, server)

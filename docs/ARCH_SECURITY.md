@@ -578,9 +578,11 @@ connected or created.
   operator approving a returning key sees what it made before
 - A key is enrolled without the grant to deploy, whatever it had before, and
   a request cannot ask for it ([May Deploy](#may-deploy))
-- Before a key is enrolled, by approval or import, any change it filed under
-  an earlier enrollment is ended, durably and under the store mutation lock;
-  an enrollment that cannot is refused
+- Enrolling a key, by approval or import, reads and writes nothing of the
+  change queue, so a queue the daemon cannot read keeps no client out. A
+  change the key filed before a revocation is still never approved, also when
+  the revocation could not end it: its approval is refused while the key may
+  not deploy, and the grant that would let it ends the change first
 - The reply names the fingerprint of the key the server recorded; the client
   checks it against the key it authenticated with. `enrolled <fingerprint>`
   (exit 0) is answered instead when the key is already in the registry
