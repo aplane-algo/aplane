@@ -1,0 +1,59 @@
+mainnet vault [finance-cosigner Control.2]
+hot: ed25519, unrestricted
+  follows vault's default policy: each transaction is as its operator decides []
+  pool and reserve may be rekeyed to it, and then follow its rules, not their own []
+treasury: falcon, bounded
+  may pay only hot [program]
+  sends algo to hot, and nothing else [policy]
+  needs finance-cosigner to sign every payment too [program]
+  finance-cosigner signs no payment over 0.5 algo [cosigner]
+  may never be rekeyed [program]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+pool: falcon, bounded
+  may pay only a and hot [program]
+  sends algo and usdc (31566704) to a and hot, and nothing else [policy]
+  may opt in to usdc (31566704) only [policy]
+  needs Control.2 to sign every payment and opt-in too [program]
+  Control.2 signs no payment over 2.5 usdc (31566704) [cosigner]
+  Control.2 signs no payment over 1 algo [cosigner]
+  may be rekeyed only to reserve, which needs no signature of Control.2 [program]
+  pays at most 0.003 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+reserve: falcon, bounded
+  may pay anyone [program]
+  sends algo to anyone, and nothing else [policy]
+  needs Control.2 to sign every payment too [program]
+  may be rekeyed to any address, if Control.2 signs the rekey too [program]
+  Control.2 signs a rekey only to hot [cosigner]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+  pool may be rekeyed to it, and then follow its rules, not their own []
+a: ed25519 anchor, guarded by falcon
+  may pay only b [program]
+  sends algo to b, and nothing else [policy]
+  may opt in to usdc (31566704) only [policy]
+  may be rekeyed to any address, if finance-cosigner signs the rekey too [program]
+  finance-cosigner signs a rekey only to cold and @suppliers [cosigner]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+b: ed25519 anchor, guarded by falcon
+  may pay only a [program]
+  sends algo to a, and nothing else [policy]
+  may be rekeyed to any address, if finance-cosigner signs the rekey too [program]
+  finance-cosigner signs no rekey [cosigner]
+  pays at most 0.003 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+till: falcon, bounded
+  may pay only hot [program]
+  sends algo to hot, and nothing else [policy]
+  may never be rekeyed [program]
+  pays at most 0.003 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+The rules of a and b are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.
+The fee limit of pool may be too low: a transaction that a cosigner signs too can cost 0.004 ALGO.
+The fee limit of b may be too low for a rekey: one that a cosigner signs too can cost 0.0031 ALGO.
+Without finance-cosigner, nothing can leave treasury. If its keys are lost, so is what is there: have its operator back it up before you fund the account.
+Without finance-cosigner, nobody can rekey a and b. If its keys are lost, what is there can go only where these payments go: have its operator back it up before you fund the account.
+Without Control.2, nothing can leave reserve. If its keys are lost, so is what is there: have its operator back it up before you fund the account.
+Only a payment of treasury and pool has a limit on its amount, and only of the assets named with it. Several payments can add up to more. A payment these rules allow still meets the signer's approval, as its operator set it.

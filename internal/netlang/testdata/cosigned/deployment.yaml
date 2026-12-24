@@ -1,0 +1,81 @@
+schema: aplane.deployment.v1
+nodes:
+  "vault": {endpoint: "vault", role: signer}
+  "finance-cosigner": {endpoint: "finance-cosigner", role: cosigner}
+  "cosigner": {endpoint: "Control.2", role: cosigner}
+keys:
+  "vault.hot": {key_type: native.ed25519, policy: inherit}
+  "vault.a": {key_type: native.ed25519, policy: inherit}
+  "vault.b": {key_type: native.ed25519, policy: inherit}
+  "finance-cosigner.vault--treasury": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/treasury.json}
+  "cosigner.vault--pool": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/pool.json}
+  "cosigner.vault--reserve": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/reserve.json}
+  "finance-cosigner.vault--a": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/a.json}
+  "finance-cosigner.vault--b": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/b.json}
+  "vault.treasury":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay"
+      recipients: ["@vault.hot"]
+      rekey_authority: refused
+      cosigner: "@finance-cosigner.vault--treasury"
+      max_fee: "20000"
+    policy: policies/treasury.json
+  "vault.pool":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["@vault.a", "@vault.hot"]
+      rekey_authority: only_these
+      rekey_to: ["@vault.reserve"]
+      cosigner: "@cosigner.vault--pool"
+      max_fee: "3000"
+    policy: policies/pool.json
+  "vault.reserve":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay"
+      recipient_scope: any
+      rekey_authority: spending_key
+      cosigner: "@cosigner.vault--reserve"
+      max_fee: "20000"
+    policy: policies/reserve.json
+  "vault.a-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,asset_opt_in"
+      recipients: ["@vault.b"]
+      rekey_authority: spending_key
+      cosigner: "@finance-cosigner.vault--a"
+      cosigner_scope: rekey_only
+      max_fee: "20000"
+    policy: policies/a-guard.json
+  "vault.b-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay"
+      recipients: ["@vault.a"]
+      rekey_authority: spending_key
+      cosigner: "@finance-cosigner.vault--b"
+      cosigner_scope: rekey_only
+      max_fee: "3000"
+    policy: policies/b-guard.json
+  "vault.till":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay"
+      recipients: ["@vault.hot"]
+      rekey_authority: refused
+      max_fee: "3000"
+    policy: policies/till.json
+references:
+  - {node: "vault", name: "vault--treasury", witness: "@finance-cosigner.vault--treasury"}
+  - {node: "vault", name: "vault--pool", witness: "@cosigner.vault--pool"}
+  - {node: "vault", name: "vault--reserve", witness: "@cosigner.vault--reserve"}
+  - {node: "vault", name: "vault--a", witness: "@finance-cosigner.vault--a"}
+  - {node: "vault", name: "vault--b", witness: "@finance-cosigner.vault--b"}
+assets:
+  - {node: "vault", network: "mainnet", asset_id: 31566704}
+rekeys:
+  - {network: "mainnet", account: "@vault.a", to: "@vault.a-guard"}
+  - {network: "mainnet", account: "@vault.b", to: "@vault.b-guard"}

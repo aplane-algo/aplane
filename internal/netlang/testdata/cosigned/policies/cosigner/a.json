@@ -1,0 +1,45 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@finance-cosigner.vault--a",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": false,
+  "rekey_policy": {
+    "allowed": [
+      {
+        "sender": "@vault.a",
+        "targets": [
+          "AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE",
+          "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJVBPJXY",
+          "AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4"
+        ]
+      }
+    ]
+  },
+  "max_fee_microalgos": "20000",
+  "transaction_types": {
+    "*": "reject",
+    "pay": "allow"
+  },
+  "transfer_policy": {
+    "routes": [
+      {
+        "id": "rekey",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@vault.a"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "self"
+        ]
+      }
+    ]
+  }
+}

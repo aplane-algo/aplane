@@ -1,0 +1,61 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@cosigner.vault--pool",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": true,
+  "max_fee_microalgos": "3000",
+  "transaction_types": {
+    "*": "reject",
+    "axfer": "allow",
+    "pay": "allow"
+  },
+  "limits": {
+    "mainnet": {
+      "algo": {
+        "reject_above": "1000000"
+      },
+      "asa:31566704": {
+        "reject_above": "2500000"
+      }
+    }
+  },
+  "transfer_policy": {
+    "routes": [
+      {
+        "id": "send-1",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "algo",
+          "asa:31566704"
+        ],
+        "destinations": [
+          "@vault.a",
+          "@vault.hot"
+        ]
+      },
+      {
+        "id": "opt-in",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "asa:31566704"
+        ],
+        "destinations": [
+          "self"
+        ]
+      }
+    ]
+  }
+}

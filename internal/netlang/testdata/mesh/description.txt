@@ -1,4 +1,4 @@
-mainnet ap5
+mainnet ap5 []
 a: ed25519 anchor, guarded by falcon
   may pay only b and c [program]
   sends algo and usdc (31566704) to b and c, and nothing else [policy]

@@ -314,9 +314,10 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            apply are those below; nothing else there reaches a node.
   show     say what the network file NETWORK means, account by account, and
            what holds each rule: the account's program, for good, or the
-           signer's policy, which can change. It reads no node. NETWORK is
-           a description in the network language, its name ending in .net;
-           the aliases, sets and assets it names are apshell's.
+           signer's or cosigner's policy, which can change. It reads no
+           node. NETWORK is a description in the network language, its name
+           ending in .net; the aliases, sets and assets it names are
+           apshell's.
   export   write the deployment and policy files NETWORK stands for in
            DEPLOYMENT-DIR, to go on from by hand. It replaces no file.
            plan, apply and status take NETWORK itself, or a deployment

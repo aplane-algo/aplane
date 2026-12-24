@@ -45,9 +45,10 @@ before it was renamed `enroll`.
 - **Describe a network in a few lines.** `apdeploy` reads a file ending in
   `.net` that says in one-line statements which accounts to make on a signer
   and what each may send, to whom, whom it may be rekeyed to and what fee it may
-  pay. It writes the deployment and the policies itself, the same way each
+  pay. It also says what a cosigner must sign: every payment, with a limit on
+  each, or every rekey. `apdeploy` writes the deployment and the policies itself, the same way each
   time, with no model. `apdeploy show` says what the file means and whether an
-  account's program or the signer's policy holds each rule. `apdeploy edit`
+  account's program, the signer's policy or the cosigner's holds each rule. `apdeploy edit`
   writes the file with you at a prompt, where Tab shows what may come next and
   each line is checked and explained as you give it. `apdeploy
   export` writes the files, to go on from by hand. Recipients and assets may be

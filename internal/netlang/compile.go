@@ -4,6 +4,7 @@
 package netlang
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,6 +39,8 @@ type Names interface {
 	Set(name string) ([]string, error)
 	// Asset returns the ID of an ASA by its ID, name or unit name.
 	Asset(ref, network string) (uint64, error)
+	// Decimals returns how many decimals an amount of ASA id has.
+	Decimals(id uint64, network string) (int, error)
 }
 
 // Party is an account a rule names.
@@ -50,11 +53,24 @@ type Party struct {
 	Name string
 }
 
+// same reports whether p and other are one account, however named.
+func (p Party) same(other Party) bool {
+	return p.Account == other.Account && p.Address == other.Address
+}
+
 // Send is one thing an account may send.
 type Send struct {
 	Assets []Asset
 	// To is who receives it, in the file's order, or empty for anyone.
 	To []Party
+}
+
+// Cap is the most of an asset a cosigner signs for in one payment.
+type Cap struct {
+	Asset Asset
+	// Text is the amount as the file gives it, and Units in base units.
+	Text  string
+	Units uint64
 }
 
 // Account is a declared account and all that the file says of it.
@@ -65,7 +81,8 @@ type Account struct {
 	Sends []Send
 	// OptIn are the ASAs it sends or receives, which it may opt in to.
 	OptIn []Asset
-	// RekeyTo is who it may be rekeyed to, or empty for never.
+	// RekeyTo is who it may be rekeyed to by its own key alone. It is empty for
+	// never, and for an account with CosignedRekeys.
 	RekeyTo []Party
 	// MaxFee is 0 until the file gives one.
 	MaxFee uint64
@@ -73,8 +90,32 @@ type Account struct {
 	// several, in the file's order. Its policy then governs them.
 	Recovers []string
 
+	// Cosigner is the node whose signature its program also asks for, or empty.
+	Cosigner string
+	// CosignedPayments and CosignedRekeys are what it asks that for. An account
+	// with cosigned rekeys may be rekeyed anywhere.
+	CosignedPayments, CosignedRekeys bool
+	// Caps are what the cosigner refuses to sign more than.
+	Caps []Cap
+	// Exits are who the cosigner lets it be rekeyed to.
+	Exits []Party
+
 	// rekeyRule reports that the file says who it may be rekeyed to, or never.
 	rekeyRule bool
+}
+
+// witnessLabel is the label of the account's own key on its cosigner, and the
+// name the signer has it under. A cosigner may serve accounts of one name on
+// several signers, which would each replace the others' policy for a key they
+// shared: so it holds the signer's alias, or a digest of one no label can hold.
+func (n *Network) witnessLabel(a *Account) string {
+	signer := n.Signer
+	if !keylabel.Valid(signer) {
+		digest := sha256.Sum256([]byte(signer))
+		signer = fmt.Sprintf("signer-%x", digest[:4])
+	}
+	// Two dashes tell finance and eu-treasury from finance-eu and treasury.
+	return signer + "--" + a.Name
 }
 
 // Guard is the label of the key that signs for the account once it is rekeyed,
@@ -92,11 +133,16 @@ type Network struct {
 	// Signer is the signer's endpoint alias.
 	Signer   string
 	Accounts []*Account
+	// Cosigners are the cosigners' endpoint aliases, in the file's order.
+	Cosigners []string
 	// Names are the aliases and sets the file used, with the addresses they
 	// stood for, sorted.
 	Names []ResolvedName
 
-	node string
+	// node and cosignerNodes are what the deployment calls the signer, and each
+	// cosigner by its alias.
+	node          string
+	cosignerNodes map[string]string
 }
 
 // ResolvedName is an alias, or a set with its '@', and what it stood for.
@@ -124,7 +170,7 @@ func Check(data []byte, names Names) (*Network, Problems) {
 	}
 	c := &compiler{
 		file: f, names: names, resolved: map[string][]string{}, accounts: map[string]*Account{},
-		network: &Network{Name: f.network.name, Signer: f.signer.name},
+		network: &Network{Name: f.network.name, Signer: f.signer.name, cosignerNodes: map[string]string{}},
 	}
 	c.compile()
 	return c.network, c.problems
@@ -163,6 +209,20 @@ func (c *compiler) compile() {
 	for _, statement := range c.file.rekeys {
 		c.rekey(statement, rekeyLines)
 	}
+	needLines := map[string]int{}
+	for _, statement := range c.file.needs {
+		for _, a := range c.subjects(statement.line, statement.accounts) {
+			if c.once(statement.line, needLines, a, "a cosigner for payments") && c.cosign(statement.line, a, statement.cosigner) {
+				a.CosignedPayments = true
+			}
+		}
+	}
+	for _, statement := range c.file.caps {
+		c.capPayments(statement)
+	}
+	for _, statement := range c.file.exits {
+		c.exit(statement)
+	}
 	feeLines := map[string]int{}
 	for _, statement := range c.file.fees {
 		for _, a := range c.subjects(statement.line, statement.accounts) {
@@ -176,6 +236,12 @@ func (c *compiler) compile() {
 	if !c.wrong() {
 		for i, a := range c.network.Accounts {
 			c.complete(c.file.accounts[i].line, a)
+		}
+		for i, cosigner := range c.network.Cosigners {
+			if !slices.ContainsFunc(c.network.Accounts, func(a *Account) bool { return a.Cosigner == cosigner }) {
+				c.lacks(c.file.cosigners[i].line, "", "an account that "+cosigner+" signs for",
+					"nothing needs %s: add a line such as: NAME needs %s for payments", cosigner, cosigner)
+			}
 		}
 	}
 	c.refuseCycle()
@@ -195,11 +261,7 @@ func (c *compiler) declare() {
 	if c.file.signer.line == 0 {
 		c.lacks(0, "", "the signer", "the signer is missing: add a line such as: signer NODE")
 	}
-	// The deployment names the node as the client does where a key's name may
-	// hold that name, which the operator then reads in both.
-	if c.network.node = c.network.Signer; !keylabel.Valid(c.network.node) {
-		c.network.node = "signer"
-	}
+	c.nameNodes()
 	if len(c.file.accounts) == 0 {
 		c.lacks(0, "", "an account", "the file declares no account")
 	}
@@ -215,6 +277,127 @@ func (c *compiler) declare() {
 			}
 			if other := c.file.byName[guard]; other != nil {
 				c.fail(other.line, "%s is the name of %s's guard: give the account another name", guard, a.Name)
+			}
+		}
+	}
+}
+
+// nameNodes gives each node its name in the deployment: the client's own where
+// a key's name may hold it, which the operator then reads in both.
+func (c *compiler) nameNodes() {
+	taken := map[string]bool{}
+	name := func(alias, otherwise string) string {
+		name := alias
+		if !keylabel.Valid(name) {
+			name = otherwise
+		}
+		for i := 2; taken[name]; i++ {
+			name = fmt.Sprintf("%s-%d", otherwise, i)
+		}
+		taken[name] = true
+		return name
+	}
+	c.network.node = name(c.network.Signer, "signer")
+	for _, cosigner := range c.file.cosigners {
+		if cosigner.name == c.network.Signer {
+			c.fail(cosigner.line, "%s is the signer: a cosigner is another node", cosigner.name)
+		}
+		c.network.Cosigners = append(c.network.Cosigners, cosigner.name)
+		c.network.cosignerNodes[cosigner.name] = name(cosigner.name, "cosigner")
+	}
+}
+
+// declared reports whether the file declares cosigner, and fails line if not.
+func (c *compiler) declared(line int, cosigner string) bool {
+	if slices.Contains(c.network.Cosigners, cosigner) {
+		return true
+	}
+	c.fail(line, "%s is no cosigner this file declares: add a line such as: cosigner %s", cosigner, cosigner)
+	return false
+}
+
+// cosign has a's program ask for cosigner's signature. A program holds one.
+func (c *compiler) cosign(line int, a *Account, cosigner string) bool {
+	if !c.declared(line, cosigner) {
+		return false
+	}
+	if a.Cosigner != "" && a.Cosigner != cosigner {
+		c.fail(line, "%s has the cosigner %s already, and an account's program holds one", a.Name, a.Cosigner)
+		return false
+	}
+	if label := c.network.witnessLabel(a); a.Cosigner == "" && c.network.Signer != "" && !keylabel.Valid(label) {
+		c.fail(line, "%s's key for %s would be named %s, which is too long: %v", cosigner, a.Name, label, keylabel.ErrInvalid)
+	}
+	a.Cosigner = cosigner
+	return true
+}
+
+func (c *compiler) capPayments(statement capStatement) {
+	if !c.declared(statement.line, statement.cosigner) {
+		return
+	}
+	asset, ok := c.asset(statement.line, statement.asset)
+	if !ok {
+		return
+	}
+	decimals := algoDecimals
+	if asset.ID != 0 {
+		var err error
+		if decimals, err = c.names.Decimals(asset.ID, c.network.Name); err != nil {
+			c.fail(statement.line, "%v", err)
+			return
+		}
+	}
+	units, err := parseAmount(statement.amount, asset.Name, decimals)
+	if err == nil && units == 0 {
+		// A policy reads 0 as no limit.
+		err = fmt.Errorf("an amount to refuse over is more than 0: leave out what %s may send instead", strings.Join(statement.accounts, ", "))
+	}
+	if err != nil {
+		c.fail(statement.line, "%v", err)
+		return
+	}
+	for _, a := range c.subjects(statement.line, statement.accounts) {
+		switch {
+		case !a.CosignedPayments || a.Cosigner != statement.cosigner:
+			c.fail(statement.line, "%s signs no payment of %s, so it can refuse none: \"%s needs %s for payments\" has it sign them", statement.cosigner, a.Name, a.Name, statement.cosigner)
+		case !a.maySend(asset):
+			c.fail(statement.line, "%s may send no %s", a.Name, asset)
+		case a.capped(asset):
+			c.fail(statement.line, "%s has a limit on %s already", a.Name, asset)
+		default:
+			a.Caps = append(a.Caps, Cap{Asset: asset, Text: statement.amount, Units: units})
+		}
+	}
+}
+
+func (a *Account) maySend(asset Asset) bool {
+	return slices.ContainsFunc(a.Sends, func(s Send) bool { return containsAsset(s.Assets, asset) })
+}
+
+// capped reports whether its cosigner limits what it signs of asset.
+func (a *Account) capped(asset Asset) bool {
+	return slices.ContainsFunc(a.Caps, func(x Cap) bool { return x.Asset.ID == asset.ID })
+}
+
+func containsAsset(assets []Asset, asset Asset) bool {
+	return slices.ContainsFunc(assets, func(a Asset) bool { return a.ID == asset.ID })
+}
+
+func (c *compiler) exit(statement exitStatement) {
+	if !c.declared(statement.line, statement.cosigner) {
+		return
+	}
+	accounts := c.subjects(statement.line, statement.accounts)
+	to := c.targets(statement.line, statement.to, accounts)
+	for _, a := range accounts {
+		if !a.CosignedRekeys || a.Cosigner != statement.cosigner {
+			c.fail(statement.line, "%s signs no rekey of %s, so it can allow none: \"%s may be rekeyed anywhere with %s\" has it sign them", statement.cosigner, a.Name, a.Name, statement.cosigner)
+			continue
+		}
+		for _, party := range to {
+			if !slices.ContainsFunc(a.Exits, party.same) {
+				a.Exits = append(a.Exits, party)
 			}
 		}
 	}
@@ -281,24 +464,11 @@ func (c *compiler) send(statement sendStatement) {
 func (c *compiler) assets(statement sendStatement) []Asset {
 	var out []Asset
 	for _, ref := range statement.assets {
-		asset := Asset{Name: "algo"}
-		if !strings.EqualFold(ref, asset.Name) {
-			if c.network.Name == "" {
-				c.fail(statement.line, "asset %s can't be looked up without the network: add that line first", ref)
-				continue
-			}
-			id, err := c.names.Asset(ref, c.network.Name)
-			switch {
-			case err != nil:
-				c.fail(statement.line, "%v", err)
-				continue
-			case id == 0:
-				c.fail(statement.line, "an asset ID is not 0: ALGO is written algo")
-				continue
-			}
-			asset = Asset{ID: id, Name: ref}
+		asset, ok := c.asset(statement.line, ref)
+		if !ok {
+			continue
 		}
-		if slices.ContainsFunc(out, func(a Asset) bool { return a.ID == asset.ID }) {
+		if containsAsset(out, asset) {
 			c.fail(statement.line, "asset %s is named twice", asset)
 			continue
 		}
@@ -307,26 +477,54 @@ func (c *compiler) assets(statement sendStatement) []Asset {
 	return out
 }
 
-func (c *compiler) rekey(statement rekeyStatement, lines map[string]int) {
-	to := c.parties(statement.line, statement.to)
-	if len(to) > maxRekeyTargets {
-		c.fail(statement.line, "that is %d addresses, and an account's program holds at most %d to be rekeyed to", len(to), maxRekeyTargets)
+// asset looks up the asset a line calls ref.
+func (c *compiler) asset(line int, ref string) (Asset, bool) {
+	if strings.EqualFold(ref, "algo") {
+		return Asset{Name: "algo"}, true
 	}
+	if c.network.Name == "" {
+		c.fail(line, "asset %s can't be looked up without the network: add that line first", ref)
+		return Asset{}, false
+	}
+	id, err := c.names.Asset(ref, c.network.Name)
+	if err == nil && id == 0 {
+		err = fmt.Errorf("an asset ID is not 0: ALGO is written algo")
+	}
+	if err != nil {
+		c.fail(line, "%v", err)
+		return Asset{}, false
+	}
+	return Asset{ID: id, Name: ref}, true
+}
+
+// targets are the parties accounts may be rekeyed to.
+func (c *compiler) targets(line int, names []string, accounts []*Account) []Party {
+	to := c.parties(line, names)
 	for _, party := range to {
 		target := c.accounts[party.Account]
 		if target != nil && target.Kind == KindAnchor {
-			c.fail(statement.line, "%s is an anchor: an account rekeyed to it would answer to its plain key, which nothing limits, and not to its guard", target.Name)
+			c.fail(line, "%s is an anchor: an account rekeyed to it would answer to its plain key, which nothing limits, and not to its guard", target.Name)
+		}
+		if target != nil && slices.Contains(accounts, target) {
+			c.fail(line, "%s would be rekeyed to itself", target.Name)
 		}
 	}
-	for _, a := range c.subjects(statement.line, statement.accounts) {
+	return to
+}
+
+func (c *compiler) rekey(statement rekeyStatement, lines map[string]int) {
+	accounts := c.subjects(statement.line, statement.accounts)
+	to := c.targets(statement.line, statement.to, accounts)
+	if len(to) > maxRekeyTargets {
+		c.fail(statement.line, "that is %d addresses, and an account's program holds at most %d to be rekeyed to", len(to), maxRekeyTargets)
+	}
+	for _, a := range accounts {
 		if !c.once(statement.line, lines, a, "a rule on rekeying") {
 			continue
 		}
 		a.RekeyTo, a.rekeyRule = to, true
-		for _, party := range to {
-			if c.accounts[party.Account] == a {
-				c.fail(statement.line, "%s would be rekeyed to itself", a.Name)
-			}
+		if statement.cosigner != "" {
+			a.CosignedRekeys = c.cosign(statement.line, a, statement.cosigner)
 		}
 	}
 }
@@ -335,8 +533,7 @@ func (c *compiler) rekey(statement rekeyStatement, lines map[string]int) {
 func (c *compiler) parties(line int, names []string) []Party {
 	var out []Party
 	add := func(party Party) {
-		same := func(p Party) bool { return p.Account == party.Account && p.Address == party.Address }
-		if !slices.ContainsFunc(out, same) {
+		if !slices.ContainsFunc(out, party.same) {
 			out = append(out, party)
 		}
 	}
@@ -416,7 +613,7 @@ func (c *compiler) addRecovers() {
 	for _, a := range c.network.Accounts {
 		reach := []*Account{a}
 		for i := 0; i < len(reach); i++ {
-			for _, party := range reach[i].RekeyTo {
+			for _, party := range slices.Concat(reach[i].RekeyTo, reach[i].Exits) {
 				if to := c.accounts[party.Account]; to != nil && !slices.Contains(reach, to) {
 					reach = append(reach, to)
 				}
@@ -433,7 +630,7 @@ func (c *compiler) addRecovers() {
 func (c *compiler) addOptIns() {
 	add := func(a *Account, assets []Asset) {
 		for _, asset := range assets {
-			if a.Kind.ruled() && asset.ID != 0 && !slices.ContainsFunc(a.OptIn, func(x Asset) bool { return x.ID == asset.ID }) {
+			if a.Kind.ruled() && asset.ID != 0 && !containsAsset(a.OptIn, asset) {
 				a.OptIn = append(a.OptIn, asset)
 			}
 		}
@@ -492,7 +689,7 @@ func (a *Account) recipients() (to []Party, anyone bool) {
 			return nil, true
 		}
 		for _, party := range send.To {
-			if !slices.ContainsFunc(to, func(p Party) bool { return p.Account == party.Account && p.Address == party.Address }) {
+			if !slices.ContainsFunc(to, party.same) {
 				to = append(to, party)
 			}
 		}

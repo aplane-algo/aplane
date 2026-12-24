@@ -75,6 +75,16 @@ func (n *clientNames) Asset(ref, network string) (uint64, error) {
 	return assets.ResolveASAReference(ref, network)
 }
 
+func (n *clientNames) Decimals(id uint64, network string) (int, error) {
+	if asset, ok := registry.BuiltinMetadata(network, id); ok {
+		return int(asset.Decimals), nil
+	}
+	if asset, ok := n.networkAssets(network).Assets[id]; ok {
+		return int(asset.Decimals), nil
+	}
+	return 0, fmt.Errorf("apshell does not know how many decimals asset %d has on %s: in apshell, \"info %d\" looks it up", id, network, id)
+}
+
 func (n *clientNames) networkAssets(network string) cache.ASACache {
 	assets, loaded := n.assets[network]
 	if !loaded {
@@ -101,6 +111,16 @@ func (v vocabulary) Signers() []string {
 	var out []string
 	for _, node := range v.nodes {
 		if node.role != config.ClientEndpointRoleCosigner {
+			out = append(out, node.Name)
+		}
+	}
+	return out
+}
+
+func (v vocabulary) Cosigners() []string {
+	var out []string
+	for _, node := range v.nodes {
+		if node.role == config.ClientEndpointRoleCosigner {
 			out = append(out, node.Name)
 		}
 	}

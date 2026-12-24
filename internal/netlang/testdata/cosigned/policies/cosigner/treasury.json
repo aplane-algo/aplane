@@ -1,0 +1,40 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@finance-cosigner.vault--treasury",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": true,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {
+    "*": "reject",
+    "pay": "allow"
+  },
+  "limits": {
+    "mainnet": {
+      "algo": {
+        "reject_above": "500000"
+      }
+    }
+  },
+  "transfer_policy": {
+    "routes": [
+      {
+        "id": "send-1",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@vault.treasury"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "@vault.hot"
+        ]
+      }
+    ]
+  }
+}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
@@ -64,6 +65,14 @@ func (testNames) Asset(ref, _ string) (uint64, error) {
 	return id, nil
 }
 
+func (testNames) Decimals(id uint64, _ string) (int, error) {
+	decimals, ok := map[uint64]int{31566704: 6, 246516580: 0}[id]
+	if !ok {
+		return 0, fmt.Errorf("asset %d is not known", id)
+	}
+	return decimals, nil
+}
+
 const mesh = `# Three accounts that pay each other, and one they recover to.
 aplane network v1
 
@@ -94,6 +103,44 @@ network mainnet
 signer Main.1
 `
 
+// Every way a cosigner signs: for payments, for rekeys, and for both. The first
+// two are the walkthroughs of docs/USER_APDEPLOY.md.
+const cosigned = `aplane network v1
+network mainnet
+signer vault
+cosigner finance-cosigner
+cosigner Control.2
+account hot : ed25519, unrestricted
+account treasury, pool, reserve : falcon, bounded
+account a, b : ed25519 anchor, guarded by falcon
+account till : falcon, bounded
+
+till may send algo to hot
+till may never be rekeyed
+till fee at most 0.003 algo
+treasury may send algo to hot
+treasury needs finance-cosigner for payments
+finance-cosigner refuses over 0.5 algo from treasury
+treasury may never be rekeyed
+
+a, b may send algo to each other
+a, b may be rekeyed anywhere with finance-cosigner
+finance-cosigner allows a to be rekeyed to cold, @suppliers
+
+pool may send algo, usdc to a, hot
+pool needs Control.2 for payments
+Control.2 refuses over 2.5 usdc from pool
+Control.2 refuses over 1 algo from pool
+pool may be rekeyed only to reserve
+reserve may send algo to anyone
+reserve needs Control.2 for payments
+reserve may be rekeyed anywhere with Control.2
+Control.2 allows reserve to be rekeyed to hot
+treasury, a, reserve fee at most 0.02 algo
+b fee at most 0.003 algo
+pool fee at most 0.003 algo
+`
+
 func shopFile() string { return strings.Replace(shop, "cold, Z", "cold, "+addressOf(9), 1) }
 
 func compile(t *testing.T, text string) *Network {
@@ -108,7 +155,7 @@ func compile(t *testing.T, text string) *Network {
 // The same file gives the same deployment and policies, byte for byte, and they
 // pass the checks a hand-written deployment gets.
 func TestFilesAreGolden(t *testing.T) {
-	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile()} {
+	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile(), "cosigned": cosigned} {
 		t.Run(name, func(t *testing.T) {
 			files := compile(t, text).Files()
 			if again := compile(t, text).Files(); !maps.EqualFunc(files, again, bytes.Equal) {
@@ -229,7 +276,7 @@ func TestRefusals(t *testing.T) {
 		"fee of 01":            {bounded + rest + "x fee at most 01 algo\n", "is not an amount"},
 		"fee with a sign":      {bounded + rest + "x fee at most -1 algo\n", "is not an amount"},
 		"fee without a digit":  {bounded + rest + "x fee at most .5 algo\n", "is not an amount"},
-		"fee over the supply":  {bounded + rest + "x fee at most 10000000001 algo\n", "more ALGO than there is"},
+		"fee over the supply":  {bounded + rest + "x fee at most 10000000001 algo\n", "more algo than there is"},
 		"fee in another asset": {bounded + rest + "x fee at most 1 usdc\n", "line 13: not a statement"},
 		"unknown asset":        {bounded + rest + "x may send silver to p\n", "line 13: no asset silver"},
 		"asset 0":              {bounded + rest + "x may send 0 to p\n", "line 13: an asset ID is not 0"},
@@ -317,20 +364,40 @@ a, x, r, s fee at most 0.0019 algo
 	}
 }
 
-// The least a transaction costs is what the program's own maker says it is.
-func TestMinFalconFeeIsTheHosts(t *testing.T) {
+// What a transaction costs is what the program's own maker says it is.
+func TestFeesAreTheHosts(t *testing.T) {
 	host, err := plainhost.Wrap(falcon1024v1.NewProvider(), plainhost.Base{OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fee := range []uint64{minFalconFee - 1, minFalconFee} {
-		warnings, err := host.CreationWarnings(map[string]string{
-			boundary.ParameterSpendEffects: "pay", boundary.ParameterRecipients: addressOf(1),
+	keySize, _, _ := hostmeta.CosignerSizes(hostmeta.DefaultCosignerComponentKeyType)
+	var many []string
+	for i := range 300 {
+		many = append(many, types.Address{byte(i), byte(i>>8) + 1}.String())
+	}
+	short := func(fee uint64, recipients int, scope string) bool {
+		params := map[string]string{
+			boundary.ParameterSpendEffects: "pay", boundary.ParameterRecipients: strings.Join(many[:recipients], ","),
 			boundary.ParameterRekeyAuthority: boundary.RekeyRefused, boundary.ParameterMaxFee: strconv.FormatUint(fee, 10),
-		})
-		if err != nil || (len(warnings) > 0) != (fee < minFalconFee) {
-			t.Errorf("the host warns of a fee limit of %d: %q, %v", fee, warnings, err)
 		}
+		if scope != "" {
+			params[boundary.ParameterRekeyAuthority], params[boundary.ParameterCosignerScope] = boundary.RekeySpendingKey, scope
+			params[hostmeta.CosignerPublicKeyParameter] = strings.Repeat("ab", keySize)
+		}
+		warnings, err := host.CreationWarnings(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(warnings) > 0
+	}
+	if !short(minFalconFee-1, 1, "") || short(minFalconFee, 1, "") {
+		t.Errorf("a transaction does not cost %d", minFalconFee)
+	}
+	if !short(cosignedFee-1, len(many), boundary.CosignerScopeAll) || short(cosignedFee, len(many), boundary.CosignerScopeAll) || short(cosignedFee, 1, boundary.CosignerScopeAll) {
+		t.Errorf("a cosigned transaction does not cost up to %d", cosignedFee)
+	}
+	if !short(cosignedRekeyFee-100, 1, boundary.CosignerScopeRekeyOnly) || short(cosignedRekeyFee, 1, boundary.CosignerScopeRekeyOnly) || short(cosignedRekeyFee, 17, boundary.CosignerScopeRekeyOnly) || short(cosignedRekeyFee, len(many), boundary.CosignerScopeRekeyOnly) {
+		t.Errorf("a cosigned rekey does not cost up to %d", cosignedRekeyFee)
 	}
 }
 
@@ -348,11 +415,101 @@ func TestEveryProblemIsReported(t *testing.T) {
 	}
 }
 
+// A line about a cosigner is refused by its number, and says why.
+func TestCosignerRefusals(t *testing.T) {
+	const base = "aplane network v1\nnetwork mainnet\nsigner ap5\ncosigner c1\ncosigner c2\naccount x, y : falcon, bounded\naccount p : falcon, unrestricted\nx may send algo to p\ny may send gold to p\nx, y fee at most 1 algo\n"
+	const rest = "x needs c1 for payments\nx may never be rekeyed\ny may be rekeyed anywhere with c2\n"
+	if _, err := Compile([]byte(base+rest), testNames{}); err != nil {
+		t.Fatalf("the file the cases change: %v", err)
+	}
+	for name, tt := range map[string]struct{ text, want string }{
+		"declared twice":        {base + rest + "cosigner c1\n", "line 14: line 4 already says cosigner c1"},
+		"the signer":            {base + rest + "cosigner ap5\n", "line 14: ap5 is the signer"},
+		"a word":                {base + rest + "cosigner network\n", `line 14: a cosigner can't be called "network"`},
+		"no endpoint name":      {base + rest + "cosigner a/b\n", "line 14: alias"},
+		"not needed":            {base + strings.Replace(rest, "anywhere with c2", "only to p", 1), "line 5: nothing needs c2"},
+		"not declared":          {base + rest + "y needs c3 for payments\n", "line 14: c3 is no cosigner this file declares"},
+		"no exit's cosigner":    {base + strings.Replace(rest, "with c2", "with c3", 1), "line 13: c3 is no cosigner"},
+		"two for one account":   {base + rest + "y needs c1 for payments\n", "line 14: y has the cosigner c2 already"},
+		"needed twice":          {base + rest + "x needs c1 for payments\n", "line 14: line 11 already gives x a cosigner for payments"},
+		"an unrestricted one":   {base + rest + "p needs c1 for payments\n", "line 14: p is unrestricted"},
+		"needed for everything": {base + rest + "y needs c2 for everything\n", "line 14: not a statement"},
+		"two rekey rules":       {base + rest + "x may be rekeyed anywhere with c1\n", "line 14: line 12 already gives x a rule on rekeying"},
+		"anywhere, alone":       {base + rest + "x may be rekeyed anywhere\n", "line 14: not a statement"},
+		"a limit it can't hold": {base + rest + "c2 refuses over 1 gold from y\n", "line 14: c2 signs no payment of y"},
+		"another's limit":       {base + rest + "c2 refuses over 1 algo from x\n", "line 14: c2 signs no payment of x"},
+		"a limit on nothing":    {base + rest + "c1 refuses over 1 gold from x\n", "line 14: x may send no gold (246516580)"},
+		"two limits":            {base + rest + "c1 refuses over 1 algo from x\nc1 refuses over 2 algo from x\n", "line 15: x has a limit on algo already"},
+		"a limit of 0":          {base + rest + "c1 refuses over 0.0 algo from x\n", "line 14: an amount to refuse over is more than 0"},
+		"too many decimals":     {base + rest + "c1 refuses over 1.0000001 algo from x\n", `line 14: "1.0000001" is not an amount of algo`},
+		"decimals it has not":   {base + rest + "c1 refuses over 1.5 gold from x\n", `line 14: "1.5" is not an amount of gold`},
+		"more than a policy's":  {base + rest + "c1 refuses over 18446744073709551616 gold from x\n", "line 14: 18446744073709551616 is more gold than there is"},
+		"an unknown asset":      {base + rest + "c1 refuses over 1 silver from x\n", "line 14: no asset silver"},
+		"an exit it can't open": {base + rest + "c1 allows x to be rekeyed to p\n", "line 14: c1 signs no rekey of x"},
+		"another's exit":        {base + rest + "c1 allows y to be rekeyed to p\n", "line 14: c1 signs no rekey of y"},
+		"an exit to nobody":     {base + rest + "c2 allows y to be rekeyed to who\n", "line 14: who is no account"},
+		"an exit to itself":     {base + rest + "c2 allows y to be rekeyed to y\n", "line 14: y would be rekeyed to itself"},
+		"an exit to an anchor":  {base + rest + "account h : ed25519 anchor, guarded by falcon\nh may send algo to p\nh may never be rekeyed\nh fee at most 1 algo\nc2 allows y to be rekeyed to h\n", "line 18: h is an anchor"},
+		"a long key name":       {base + rest + "account " + strings.Repeat("a", 60) + " : falcon, bounded\n" + strings.Repeat("a", 60) + " needs c1 for payments\n", "line 15: c1's key for"},
+		"a limit with no node":  {base + rest + "c9 refuses over 1 algo from x\n", "line 14: c9 is no cosigner this file declares"},
+		"an exit with no node":  {base + rest + "c9 allows y to be rekeyed to p\n", "line 14: c9 is no cosigner this file declares"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Compile([]byte(tt.text), testNames{})
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Compile() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// Accounts of one name on several signers have cosigner keys of their own,
+// whatever the signers are called.
+func TestCosignerKeysAreApart(t *testing.T) {
+	seen := map[string]string{}
+	for _, names := range [][2]string{{"eu", "treasury"}, {"us", "treasury"}, {"signer", "treasury"}, {"signer.eu", "treasury"}, {"signer.us", "treasury"}, {"finance", "eu-treasury"}, {"finance-eu", "treasury"}} {
+		network := compile(t, fmt.Sprintf("aplane network v1\nnetwork mainnet\nsigner %s\ncosigner c1\naccount %[2]s : falcon, bounded\n%[2]s may send algo to cold\n%[2]s needs c1 for payments\n%[2]s may never be rekeyed\n%[2]s fee at most 1 algo\n", names[0], names[1]))
+		label := network.witnessLabel(network.Accounts[0])
+		if other, taken := seen[label]; taken {
+			t.Errorf("%s's %s and %s share the key %s", names[0], names[1], other, label)
+		}
+		seen[label] = names[0] + "'s " + names[1]
+		if _, err := deployment.Parse(network.Files()[DeploymentFile]); err != nil {
+			t.Errorf("signer %s: %v", names[0], err)
+		}
+	}
+}
+
+// Only a cosigner's own key for an account can have too long a name, and not
+// before the signer in it is known.
+func TestLongNamesWithoutACosigner(t *testing.T) {
+	long := strings.Repeat("a", 58)
+	compile(t, strings.Replace(cosigned, "network mainnet", "network mainnet\naccount "+long+" : falcon, bounded\n"+long+" may send algo to hot\n"+long+" may never be rekeyed\n"+long+" fee at most 1 algo", 1))
+	_, problems := Check([]byte("aplane network v1\ncosigner c1\naccount "+long+" : falcon, bounded\n"+long+" needs c1 for payments\n"), testNames{})
+	if slices.ContainsFunc(problems, func(p Problem) bool { return p.Lacks == "" }) {
+		t.Errorf("problems = %+v", problems)
+	}
+}
+
+// The deployment's names for the nodes are apart, whatever the endpoints are
+// called.
+func TestNodesHaveNamesOfTheirOwn(t *testing.T) {
+	network := compile(t, strings.NewReplacer("vault", "Main.1", "finance-cosigner", "cosigner-2", "Control.2", "signer.b").Replace(cosigned)+
+		"cosigner Other\naccount z : falcon, bounded\nz may send algo to hot\nz may never be rekeyed\nz fee at most 1 algo\nz needs Other for payments\n")
+	want := map[string]string{"cosigner-2": "cosigner-2", "signer.b": "cosigner", "Other": "cosigner-3"}
+	if network.node != "signer" || !maps.Equal(network.cosignerNodes, want) {
+		t.Fatalf("nodes %s and %v, want signer and %v", network.node, network.cosignerNodes, want)
+	}
+	if _, err := deployment.Parse(network.Files()[DeploymentFile]); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDescribe(t *testing.T) {
-	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile()} {
+	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile(), "cosigned": cosigned} {
 		var got strings.Builder
 		d := compile(t, text).Describe()
-		fmt.Fprintf(&got, "%s %s\n", d.Network, d.Signer)
+		fmt.Fprintf(&got, "%s %s %v\n", d.Network, d.Signer, d.Cosigners)
 		for _, account := range d.Accounts {
 			fmt.Fprintf(&got, "%s: %s\n", account.Name, account.Kind)
 			for _, rule := range account.Rules {
