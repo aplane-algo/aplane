@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/manifest"
 )
@@ -80,7 +81,7 @@ func TestPluginStateLockRejectsConcurrentManagerStart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lockPluginStateDir(first): %v", err)
 	}
-	defer lock.Release()
+	defer lock()
 
 	m2 := &Manager{dataDir: tmp}
 	plugin := &discovery.Plugin{
@@ -94,7 +95,7 @@ func TestPluginStateLockRejectsConcurrentManagerStart(t *testing.T) {
 	if !errors.Is(err, ErrPluginStateInUse) {
 		t.Fatalf("startPluginInstance(second) error = %v, want ErrPluginStateInUse", err)
 	}
-	if !strings.Contains(err.Error(), "by another apshell or apdeploy") {
+	if !strings.Contains(err.Error(), "by another apshell") {
 		t.Fatalf("startPluginInstance(second) error = %q, want clear contention message", err.Error())
 	}
 }
@@ -108,12 +109,7 @@ func TestPluginStateLockRefusesAStateAnotherHostHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pluginStateDir: %v", err)
 	}
-	file, err := os.OpenFile(filepath.Join(stateDir, pluginStateLockFileName), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = file.Close() }()
-	unlock, err := tryLockPluginStateFile(file)
+	unlock, err := fsutil.TryLock(filepath.Join(stateDir, pluginStateLockFileName))
 	if err != nil {
 		t.Fatalf("lock as the other host: %v", err)
 	}
@@ -121,7 +117,7 @@ func TestPluginStateLockRefusesAStateAnotherHostHolds(t *testing.T) {
 
 	plugin := &discovery.Plugin{Dir: tmp, Manifest: &manifest.Manifest{Name: "zerosignal", Executable: "missing-plugin-binary", ModelProvider: true}}
 	_, err = m.startPluginInstance(plugin)
-	if !errors.Is(err, ErrPluginStateInUse) || !strings.Contains(err.Error(), "in use by another apshell or apdeploy: "+stateDir) {
+	if !errors.Is(err, ErrPluginStateInUse) || !strings.Contains(err.Error(), "in use by another apshell: "+stateDir) {
 		t.Fatalf("startPluginInstance() error = %v, want the state in use by another host, named", err)
 	}
 	unlock()
@@ -146,12 +142,12 @@ func TestPluginStateLockReleasedByInstanceStop(t *testing.T) {
 		t.Fatalf("lockPluginStateDir(first): %v", err)
 	}
 
-	instance := &Instance{stateLock: lock}
+	instance := &Instance{releaseState: lock}
 	instance.Stop()
 
 	lock2, err := lockPluginStateDir(stateDir)
 	if err != nil {
 		t.Fatalf("lockPluginStateDir(after stop): %v", err)
 	}
-	lock2.Release()
+	lock2()
 }

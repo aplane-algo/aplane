@@ -51,10 +51,11 @@ type Instance struct {
 	Client  *jsonrpc.Client
 	Started time.Time
 
-	stdin     io.WriteCloser
-	stdout    io.ReadCloser
-	stderr    io.ReadCloser
-	stateLock *pluginStateLock
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	stderr io.ReadCloser
+	// releaseState releases the plugin's state directory.
+	releaseState func()
 
 	// stdoutDone closes when the client stops reading stdout, and stderrDone
 	// when monitorStderr returns. Each is nil for an instance whose pipe
@@ -349,14 +350,9 @@ func (m *Manager) startPluginInstance(plugin *discovery.Plugin) (*Instance, erro
 	if err != nil {
 		return nil, err
 	}
-	stateLock, err := lockPluginStateDir(stateDir)
+	releaseState, err := lockPluginStateDir(stateDir)
 	if err != nil {
 		return nil, err
-	}
-	cleanupStateLock := func() {
-		if stateLock != nil {
-			stateLock.Release()
-		}
 	}
 
 	// Build sandboxed command
@@ -372,7 +368,7 @@ func (m *Manager) startPluginInstance(plugin *discovery.Plugin) (*Instance, erro
 
 	cmd, sandboxName, err := sandbox.BuildCommand(sandboxCfg)
 	if err != nil {
-		cleanupStateLock()
+		releaseState()
 		return nil, fmt.Errorf("failed to start plugin: %w", err)
 	}
 
@@ -381,14 +377,14 @@ func (m *Manager) startPluginInstance(plugin *discovery.Plugin) (*Instance, erro
 	// Create pipes
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		cleanupStateLock()
+		releaseState()
 		return nil, fmt.Errorf("failed to create stdin pipe: %w", err)
 	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
-		cleanupStateLock()
+		releaseState()
 		return nil, fmt.Errorf("failed to create stdout pipe: %w", err)
 	}
 
@@ -396,7 +392,7 @@ func (m *Manager) startPluginInstance(plugin *discovery.Plugin) (*Instance, erro
 	if err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
-		cleanupStateLock()
+		releaseState()
 		return nil, fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
 
@@ -405,28 +401,28 @@ func (m *Manager) startPluginInstance(plugin *discovery.Plugin) (*Instance, erro
 		_ = stdin.Close()
 		_ = stdout.Close()
 		_ = stderr.Close()
-		cleanupStateLock()
+		releaseState()
 		return nil, fmt.Errorf("failed to start plugin: %w", err)
 	}
 
-	return newInstance(plugin, cmd, stdin, stdout, stderr, stateLock), nil
+	return newInstance(plugin, cmd, stdin, stdout, stderr, releaseState), nil
 }
 
 // newInstance is the instance of a started plugin process, with both its
 // output pipes being read.
-func newInstance(plugin *discovery.Plugin, cmd *exec.Cmd, stdin io.WriteCloser, stdout, stderr io.ReadCloser, stateLock *pluginStateLock) *Instance {
+func newInstance(plugin *discovery.Plugin, cmd *exec.Cmd, stdin io.WriteCloser, stdout, stderr io.ReadCloser, releaseState func()) *Instance {
 	client := jsonrpc.NewClient(stdout, stdin)
 	client.Start()
 
 	instance := &Instance{
-		Plugin:    plugin,
-		Process:   cmd,
-		Client:    client,
-		Started:   time.Now(),
-		stdin:     stdin,
-		stdout:    stdout,
-		stderr:    stderr,
-		stateLock: stateLock,
+		Plugin:       plugin,
+		Process:      cmd,
+		Client:       client,
+		Started:      time.Now(),
+		stdin:        stdin,
+		stdout:       stdout,
+		stderr:       stderr,
+		releaseState: releaseState,
 
 		stdoutDone: client.ReadDone(),
 		stderrDone: make(chan struct{}),
@@ -821,8 +817,8 @@ func (i *Instance) Stop() {
 // good. A call in flight ends at once.
 func (i *Instance) stop(grace time.Duration) {
 	defer func() {
-		if i.stateLock != nil {
-			i.stateLock.Release()
+		if i.releaseState != nil {
+			i.releaseState()
 		}
 	}()
 	if i.Process == nil {
