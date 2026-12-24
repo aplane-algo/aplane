@@ -18,6 +18,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -47,7 +48,7 @@ const (
 // from. ASCII alone, so no file system reads two names as one but for case.
 var (
 	draftComponent  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
-	draftExtensions = []string{".yaml", ".yml", ".json"}
+	draftExtensions = []string{netlang.Extension, ".yaml", ".yml", ".json"}
 )
 
 // draftPath checks a path as the file tools take it and returns it in the
@@ -73,7 +74,7 @@ func draftPath(rel string) (string, error) {
 
 // DraftFile is a file to write to the workspace.
 type DraftFile struct {
-	Path    string  `json:"path" doc:"the file's path in the workspace, such as deployment.yaml or policies/treasury.json"`
+	Path    string  `json:"path" doc:"the file's path in the workspace, such as network.net or policies/treasury.json"`
 	Content *string `json:"content" doc:"the file's whole content, exactly as it is to be"`
 }
 
@@ -97,8 +98,8 @@ type draft struct {
 	replaced         bool
 }
 
-// writeFiles writes a bundle of files. Each is a deployment, a boundary or a
-// policy file, if not a right one (checkDraftKind), and replaces only a file that is
+// writeFiles writes a bundle of files. Each is a network, a deployment, a
+// boundary or a policy file, if not a right one (checkDraftKind), and replaces only a file that is
 // one too, and never a resolved manifest. The bundle is checked whole before
 // anything is written, and each file is then written beside its place and
 // renamed to it, so a file is never half one thing: a run that fails before
@@ -170,12 +171,12 @@ func (w *workspace) checkDrafts(files []DraftFile) ([]draft, error) {
 		case taken[folded]:
 			return nil, fmt.Errorf("%w: %s is in the bundle twice", ErrWorkspace, file.Path)
 		case len(data) > maxDraftBytes:
-			return nil, fmt.Errorf("%w: %s has %d bytes: a boundary or policy file has at most %d, and a deployment file %d", ErrWorkspace, file.Path, len(data), maxDraftBytes, deployment.MaxFileBytes)
+			return nil, fmt.Errorf("%w: %s has %d bytes: a boundary or policy file has at most %d, a deployment file %d, and a network file %d", ErrWorkspace, file.Path, len(data), maxDraftBytes, deployment.MaxFileBytes, netlang.MaxFileBytes)
 		case total > maxWorkspaceBytes:
 			return nil, fmt.Errorf("%w: a bundle has at most %d bytes", ErrWorkspace, maxWorkspaceBytes)
 		}
 		taken[folded] = true
-		if err := checkDraftKind(data); err != nil {
+		if err := checkDraftKind(file.Path, data); err != nil {
 			// What a parser says may quote the file, on lines of its own.
 			reason := termsafe.Field("", strings.Join(strings.Fields(err.Error()), " "), maxDraftReason)
 			return nil, fmt.Errorf("%w: %s: %s", ErrWorkspace, file.Path, reason)
@@ -206,17 +207,27 @@ func (w *workspace) replaces(rel string) (bool, error) {
 		return false, nil
 	case err != nil:
 		return false, err
-	case checkDraftKind(data) != nil:
-		return false, fmt.Errorf("%w: the file at %s is no deployment, boundary or policy file, so it is not replaced", ErrWorkspace, rel)
+	case checkDraftKind(rel, data) != nil:
+		return false, fmt.Errorf("%w: the file at %s is no network, deployment, boundary or policy file, so it is not replaced", ErrWorkspace, rel)
 	}
 	return true, nil
 }
 
-// checkDraftKind refuses data that is no deployment, boundary or policy file as
-// far as its fields go: each is one its kind has. What they say may still be
-// wrong, as in a draft that check_policy or deployment_plan will refuse. The
-// reason is that of the kind whose schema or format is in the data.
-func checkDraftKind(data []byte) error {
+// checkDraftKind refuses data that is not of a kind its name may have. A network
+// file is one by its name and first statement, and a deployment, a boundary or a
+// policy file as far as its fields go: each is one its kind has. What they say
+// may still be wrong, as in a draft that check_policy or deployment_plan will
+// refuse. The reason is that of the kind whose schema or format is in the data.
+func checkDraftKind(name string, data []byte) error {
+	if IsNetworkFile(name) {
+		switch {
+		case len(data) > netlang.MaxFileBytes:
+			return fmt.Errorf("a network file has at most %d bytes, not %d", netlang.MaxFileBytes, len(data))
+		case !netlang.IsNetwork(data):
+			return fmt.Errorf("the content is no network file: its first statement is %q", netlang.Header)
+		}
+		return nil
+	}
 	notDeployment := checkDeploymentDraft(data)
 	_, notBoundary := boundary.DecodeFile(data)
 	notPolicy := checkPolicyDraft(data)

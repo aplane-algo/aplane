@@ -41,14 +41,14 @@ var ErrInvalid = errors.New("invalid network file")
 // Problem is one thing a network file's compilation refuses. Line is the
 // statement's, or 0 for what the file lacks.
 type Problem struct {
-	Line   int
-	Detail string
+	Line   int    `json:"line,omitempty"`
+	Detail string `json:"detail"`
 	// Lacks names what the file has yet to say, of Account if it is of one. It
 	// is empty for a problem with what the file does say.
-	Lacks   string
-	Account string
+	Lacks   string `json:"-"`
+	Account string `json:"-"`
 	// Unread marks a line that is no statement: StatementForms has them all.
-	Unread bool
+	Unread bool `json:"-"`
 }
 
 // Error is every problem found in a network file, by line.
@@ -196,6 +196,18 @@ const StatementForms = `  network NAME
   NAMES needs COSIGNER for payments
   COSIGNER refuses over N ASSET from NAMES
   COSIGNER allows NAMES to be rekeyed to NAMES`
+
+// IsNetwork reports that data's first statement is Header, as a network file's
+// is whatever is wrong with the rest.
+func IsNetwork(data []byte) bool {
+	for text := range strings.Lines(string(data)) {
+		words, err := split(strings.TrimSuffix(text, "\n"))
+		if err != nil || len(words) > 0 {
+			return err == nil && strings.Join(words, " ") == Header
+		}
+	}
+	return false
+}
 
 // parse reads a network file's statements.
 func parse(data []byte) (*file, Problems) {

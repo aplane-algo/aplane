@@ -37,7 +37,7 @@ type NetworkChange struct {
 // EditNetwork edits the network file at path, which the first line added makes
 // if there is none.
 func (a *Agent) EditNetwork(path string) (*NetworkEdit, error) {
-	if !isNetworkFile(path) {
+	if !IsNetworkFile(path) {
 		return nil, notNetworkFile(path)
 	}
 	e := &NetworkEdit{agent: a, path: path}

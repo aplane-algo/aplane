@@ -6,6 +6,7 @@ package apdeployapp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -407,8 +408,8 @@ type Plan struct {
 	Unresolved []Unresolved           `json:"unresolved,omitempty"`
 	Warnings   []Warning              `json:"warnings,omitempty"`
 
-	// compiled are the files a network file stood for when it was planned.
-	compiled map[string][]byte
+	// content is the deploymentJob's it was made from.
+	content map[string][]byte
 }
 
 // Settled reports that nothing in the plan is blocked or in conflict, and
@@ -446,13 +447,14 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 	if err != nil {
 		return Plan{}, err
 	}
-	targets, closeConnections := job.connect(ctx, nil)
+	return job.plan(ctx)
+}
+
+func (j *deploymentJob) plan(ctx context.Context) (Plan, error) {
+	targets, closeConnections := j.connect(ctx, nil)
 	defer closeConnections()
-	plan := planDeployment(ctx, job.bundle, job.principal, targets, nil, true).plan
-	plan.Names = job.names()
-	if job.network != nil {
-		plan.compiled = job.network.Files()
-	}
+	plan := planDeployment(ctx, j.bundle, j.principal, targets, nil, true).plan
+	plan.Names, plan.content = j.names(), j.content
 	return plan, ctx.Err()
 }
 
@@ -460,9 +462,12 @@ func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, err
 // read from, the node each of its endpoints names, and the agent that works
 // on it.
 type deploymentJob struct {
-	files  []FileDigest
-	agent  *Agent
-	bundle *deployment.Bundle
+	files []FileDigest
+	// content is all that decides what the deployment is: the files read, or
+	// those a network file stood for.
+	content map[string][]byte
+	agent   *Agent
+	bundle  *deployment.Bundle
 	// network is what bundle was made from, if it was a network file.
 	network   *netlang.Network
 	nodes     map[string]Node
@@ -475,7 +480,7 @@ func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, erro
 	var bundle *deployment.Bundle
 	var network *netlang.Network
 	var err error
-	if isNetworkFile(name) {
+	if IsNetworkFile(name) {
 		if network, err = a.compileNetwork(ws, name); err == nil {
 			bundle, err = bindNetwork(network)
 		}
@@ -493,7 +498,11 @@ func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, erro
 	if err != nil {
 		return nil, err
 	}
-	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, network: network, nodes: nodes, principal: principal}, nil
+	content := maps.Clone(ws.read)
+	if network != nil {
+		content = network.Files()
+	}
+	return &deploymentJob{files: ws.digests(), content: content, agent: a, bundle: bundle, network: network, nodes: nodes, principal: principal}, nil
 }
 
 // principal is the agent as a node records it on the keys it generated.

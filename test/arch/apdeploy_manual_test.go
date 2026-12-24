@@ -19,6 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/pkg/policyschema"
@@ -280,6 +281,7 @@ func TestApdeployMCPManualNamesEveryFieldAndNoOther(t *testing.T) {
 	for _, result := range []reflect.Type{
 		reflect.TypeFor[apdeployapp.ToolError](), reflect.TypeFor[apdeployapp.StatusResult](), reflect.TypeFor[apdeployapp.DeploymentStatus](),
 		reflect.TypeFor[apdeployapp.ApplyResult](), reflect.TypeFor[policyauthor.CheckReport](),
+		reflect.TypeFor[apdeployapp.NamesResult](), reflect.TypeFor[netlang.Description](),
 	} {
 		jsonFields(result, known)
 	}
@@ -294,7 +296,7 @@ func TestApdeployMCPManualNamesEveryFieldAndNoOther(t *testing.T) {
 		boundary.RekeyRefused, boundary.RekeySpendingKey, boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned,
 		boundary.CosignerScopeAll, boundary.CosignerScopeRekeyOnly, boundary.ParameterRecipientScope, "asset_opt_in",
 		// Programs, and words of a file's own.
-		"apdeploy", "apadmin", "apshell", "inherit", "vault", "control", "algo", "true",
+		"apdeploy", "apadmin", "apshell", "inherit", "anyone", "vault", "control", "algo", "true",
 	} {
 		known[word] = true
 	}

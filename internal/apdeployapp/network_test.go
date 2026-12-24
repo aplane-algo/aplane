@@ -326,7 +326,7 @@ func TestPlanReadsANetworkFile(t *testing.T) {
 	if err != nil || len(status.Plan.Names) != 2 {
 		t.Fatalf("status = %+v, %v", status.Plan.Names, err)
 	}
-	if _, err := agent.DeploymentStatus(t.Context(), DeploymentStatusRequest{File: file, WriteResolved: "mesh.resolved.yaml"}); err == nil || !strings.Contains(err.Error(), "apdeploy export") {
+	if _, err := agent.DeploymentStatus(t.Context(), DeploymentStatusRequest{File: file, WriteResolved: filepath.Join(filepath.Dir(file), "mesh.resolved.yaml")}); err == nil || !strings.Contains(err.Error(), "apdeploy export") {
 		t.Fatalf("a network's resolved manifest: %v", err)
 	}
 	if _, err := TryPolicy(filepath.Dir(file), TryPolicyParams{Path: "x.json", Deployment: "mesh.net", Network: "mainnet"}); err == nil || !strings.Contains(err.Error(), "apdeploy export") {

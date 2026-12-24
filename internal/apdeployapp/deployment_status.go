@@ -103,11 +103,6 @@ func (a *Agent) DeploymentStatus(ctx context.Context, req DeploymentStatusReques
 	defer ws.close()
 	resolved := ""
 	if req.WriteResolved != "" {
-		if isNetworkFile(req.File) {
-			// A resolved manifest names the policy files beside it, and a
-			// network file has none.
-			return DeploymentStatus{}, invalidArgument("a network file has no resolved manifest: write its deployment with apdeploy export, and resolve that")
-		}
 		if resolved, err = besideFile(req.WriteResolved, req.File); err != nil {
 			return DeploymentStatus{}, err
 		}
@@ -119,6 +114,11 @@ func (a *Agent) DeploymentStatus(ctx context.Context, req DeploymentStatusReques
 // whose resolved manifest is written to the file resolved there.
 func (a *Agent) deploymentStatus(ctx context.Context, ws *workspace, name, resolved string) (DeploymentStatus, error) {
 	if resolved != "" {
+		if IsNetworkFile(name) {
+			// A resolved manifest names the policy files beside it, and a
+			// network file has none.
+			return DeploymentStatus{}, invalidArgument("a network file has no resolved manifest: write its deployment with apdeploy export, and resolve that")
+		}
 		if err := ws.checkResolvedName(resolved); err != nil {
 			return DeploymentStatus{}, err
 		}

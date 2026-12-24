@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -37,6 +38,11 @@ const (
 	// ToolDeploymentInvalid: the deployment file is refused; Problems lists
 	// why.
 	ToolDeploymentInvalid ToolErrorCode = "deployment_invalid"
+	// ToolNetworkInvalid: the network file is refused; NetworkProblems lists
+	// why.
+	ToolNetworkInvalid ToolErrorCode = "network_invalid"
+	// ToolDeclined: the person was asked to agree to the call and said no.
+	ToolDeclined ToolErrorCode = "declined"
 	// ToolPolicyInvalid: a policy document is refused; PolicyProblems lists
 	// why.
 	ToolPolicyInvalid ToolErrorCode = "policy_invalid"
@@ -75,9 +81,10 @@ type ToolError struct {
 	Code   ToolErrorCode `json:"code"`
 	Detail string        `json:"detail"`
 	// NodeCode is the node's own error code, when it answered with one.
-	NodeCode       string                 `json:"node_code,omitempty"`
-	Problems       []deployment.Problem   `json:"problems,omitempty"`
-	PolicyProblems []policyauthor.Problem `json:"policy_problems,omitempty"`
+	NodeCode        string                 `json:"node_code,omitempty"`
+	Problems        []deployment.Problem   `json:"problems,omitempty"`
+	NetworkProblems netlang.Problems       `json:"network_problems,omitempty"`
+	PolicyProblems  []policyauthor.Problem `json:"policy_problems,omitempty"`
 	// Result is what the call did all the same: the files written, the
 	// writes sent, or the status that was read.
 	Result any `json:"result,omitempty"`
@@ -161,6 +168,7 @@ var toolErrors = []struct {
 	{context.Canceled, ToolInterrupted},
 	{ErrNotConverged, ToolNotConverged},
 	{ErrFilesChanged, ToolFilesChanged},
+	{ErrChangedSincePlan, ToolFilesChanged},
 	{ErrApplyRunning, ToolApplyRunning},
 	{ErrUnknownNode, ToolUnknownNode},
 	{ErrInvalidChangeID, ToolInvalidArgument},
@@ -173,6 +181,7 @@ func toolError(err error) ToolError {
 	answer := ToolError{Code: ToolLocal, Detail: err.Error()}
 	var failure *toolFailure
 	var invalid *deployment.Error
+	var network *netlang.Error
 	var node *nodeError
 	switch {
 	case errors.As(err, &failure):
@@ -181,6 +190,13 @@ func toolError(err error) ToolError {
 	case errors.As(err, &invalid):
 		answer.Code, answer.Problems = ToolDeploymentInvalid, invalid.Problems
 		answer.Detail = "the deployment is refused"
+		return answer
+	case errors.As(err, &network):
+		answer.Code, answer.NetworkProblems = ToolNetworkInvalid, network.Problems
+		answer.Detail = "the network file is refused"
+		if network.Unread() {
+			answer.Detail += "; a statement is one of:\n" + netlang.StatementForms
+		}
 		return answer
 	case errors.As(err, &node):
 		answer.Code, answer.NodeCode = node.toolCode()

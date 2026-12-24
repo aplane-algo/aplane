@@ -18,9 +18,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy"
 )
 
-// isNetworkFile reports that name is a file of the network language, by its
+// IsNetworkFile reports that name is a file of the network language, by its
 // extension: any other is a deployment file.
-func isNetworkFile(name string) bool {
+func IsNetworkFile(name string) bool {
 	return strings.EqualFold(filepath.Ext(name), netlang.Extension)
 }
 
@@ -72,7 +72,7 @@ func (a *Agent) Export(path, dir string) ([]string, error) {
 
 // openNetwork reads and compiles the network file at path.
 func (a *Agent) openNetwork(path string) (*netlang.Network, error) {
-	if !isNetworkFile(path) {
+	if !IsNetworkFile(path) {
 		return nil, notNetworkFile(path)
 	}
 	ws, err := openWorkspace(filepath.Dir(path), a.dir)
@@ -109,4 +109,26 @@ func bindNetwork(network *netlang.Network) (*deployment.Bundle, error) {
 		return nil, err
 	}
 	return deployment.Bind(d, files)
+}
+
+// onlyDeployment names the workspace's one network file, or deployment.yaml if
+// it has none.
+func (w *workspace) onlyDeployment() (string, error) {
+	files, err := w.list()
+	if err != nil {
+		return "", err
+	}
+	var networks []string
+	for _, file := range files.Files {
+		if IsNetworkFile(file.Path) && !strings.Contains(file.Path, "/") {
+			networks = append(networks, file.Path)
+		}
+	}
+	switch len(networks) {
+	case 0:
+		return "deployment.yaml", nil
+	case 1:
+		return networks[0], nil
+	}
+	return "", invalidArgument("name the network file: %s", strings.Join(networks, ", "))
 }

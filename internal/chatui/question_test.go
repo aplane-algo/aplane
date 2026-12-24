@@ -4,9 +4,11 @@
 package chatui
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -166,20 +168,56 @@ func TestWindowShowsTheHostsActivity(t *testing.T) {
 	}
 }
 
-// A chat without the window cannot ask: a question refused there ends the
-// call's wait at once.
-func TestPlainRefusesQuestions(t *testing.T) {
+// Plain mode asks below what the question is about, escaped, and takes the next
+// line as the answer: only y or yes agrees.
+func TestPlainAsksAQuestionDuringATurn(t *testing.T) {
+	for input, want := range map[string]reply{
+		"y": {yes: true}, " YES ": {yes: true}, "n": {}, "": {}, "yes please": {},
+	} {
+		got := make(chan reply, 1)
+		session := &fakeSession{t: t}
+		session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
+			asking(session, Question{Text: "Send 1 ALGO to X\n" + hostile + "\n", Prompt: "Proceed? [y/N] "}, got), answers("NEXT"),
+		}
+		out, err := runPlain(t, session, "y\nGo.\n"+input+"\nAnd then?\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer := <-got; answer != want {
+			t.Errorf("%q answered %+v, want %+v", input, answer, want)
+		}
+		if !strings.Contains(out, "Send 1 ALGO to X\n") || strings.Contains(out, hostile) || !strings.Contains(out, "\n\nProceed? [y/N] ") {
+			t.Errorf("the question is shown as:\n%s", out)
+		}
+		if len(session.sent) != 2 || session.sent[1] != "And then?" {
+			t.Errorf("sent %q", session.sent)
+		}
+	}
+}
+
+// The end of the input is no answer, and nor is a cancelled turn: the line typed
+// after that is the next message, not an answer.
+func TestPlainQuestionWithoutAnAnswer(t *testing.T) {
 	got := make(chan reply, 1)
 	session := &fakeSession{t: t}
-	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
-		asking(session, Question{Prompt: "Proceed? [y/N]: "}, got),
-	}
-	var out strings.Builder
-	if err := RunPlain(t.Context(), session, strings.NewReader("y\nGo.\n"), &out); err != nil {
+	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){asking(session, Question{Prompt: "Proceed? [y/N] "}, got)}
+	if _, err := runPlain(t, session, "y\nGo.\n"); err != nil {
 		t.Fatal(err)
 	}
-	if answer := <-got; !errors.Is(answer.err, ErrNoQuestions) {
-		t.Fatalf("the call got %+v, want ErrNoQuestions", answer)
+	if answer := <-got; !errors.Is(answer.err, ErrQuestionClosed) {
+		t.Errorf("at the end of the input the call got %+v", answer)
+	}
+
+	in, person := io.Pipe()
+	p := &plain{in: bufio.NewReader(in), out: io.Discard}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if yes, err := p.ask(ctx, Question{Prompt: "Proceed? [y/N] "}); yes || !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled question = %v, %v", yes, err)
+	}
+	go func() { _, _ = io.WriteString(person, "The next message.\n") }()
+	if line, ok := p.read(); !ok || line != "The next message." {
+		t.Errorf("the next line = %q, %v", line, ok)
 	}
 }
 
