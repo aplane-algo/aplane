@@ -359,10 +359,10 @@ func (c *compiler) parties(line int, names []string) []Party {
 	return out
 }
 
-// address checks what name stands for: a whole address that is not zero.
+// address checks what name stands for: an address that is not zero.
 func (c *compiler) address(line int, name, text string) string {
 	address, err := types.DecodeAddress(text)
-	if err != nil || address.String() != text || address.IsZero() {
+	if err != nil || address.IsZero() {
 		c.fail(line, "%s stands for %q, which is no account's address", name, text)
 		return ""
 	}

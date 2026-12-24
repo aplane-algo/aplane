@@ -24,6 +24,10 @@ var updateGolden = flag.Bool("update-golden", false, "rewrite testdata")
 
 func addressOf(b byte) string { return types.Address{b}.String() }
 
+// crooked is a second spelling of an address: its last character has bits that
+// mean nothing.
+var crooked = strings.TrimSuffix(addressOf(1), "E") + "F"
+
 // testNames are apshell's names in these tests.
 type testNames struct{}
 
@@ -35,7 +39,7 @@ func (testNames) CheckNetwork(network string) error {
 }
 
 func (testNames) Alias(name string) (string, bool) {
-	address, ok := map[string]string{"cold": addressOf(1), "shop": addressOf(2), "taken": addressOf(3), "nobody": types.ZeroAddress.String()}[name]
+	address, ok := map[string]string{"cold": addressOf(1), "shop": addressOf(2), "taken": addressOf(3), "nobody": types.ZeroAddress.String(), "crooked": crooked}[name]
 	return address, ok
 }
 
@@ -217,6 +221,7 @@ func TestRefusals(t *testing.T) {
 		"two fee limits":       {bounded + rest + "x fee at most 1 algo\n", "line 13: line 12 already gives x a fee limit"},
 		"fee of 0":             {bounded + rest + "x fee at most 0 algo\n", "line 13: a fee limit is more than 0"},
 		"fee of 7 decimals":    {bounded + rest + "x fee at most 0.0000001 algo\n", "line 13: \"0.0000001\" is not an amount"},
+		"fee of 01":            {bounded + rest + "x fee at most 01 algo\n", "is not an amount"},
 		"fee with a sign":      {bounded + rest + "x fee at most -1 algo\n", "is not an amount"},
 		"fee without a digit":  {bounded + rest + "x fee at most .5 algo\n", "is not an amount"},
 		"fee over the supply":  {bounded + rest + "x fee at most 10000000001 algo\n", "more ALGO than there is"},
@@ -228,6 +233,8 @@ func TestRefusals(t *testing.T) {
 		"unknown set":          {bounded + rest + "x may send algo to @who\n", "line 13: set who does not exist"},
 		"empty set":            {bounded + rest + "x may send algo to @none\n", "line 13: the set @none is empty"},
 		"the zero address":     {bounded + rest + "x may send algo to nobody\n", "line 13: nobody stands for"},
+		"a second spelling":    {bounded + rest + "x may send algo to crooked\n", "line 13: crooked stands for"},
+		"an address misspelt":  {bounded + rest + "x may send algo to " + crooked + "\n", "no apshell alias and no address"},
 		"only itself":          {bounded + rest + "x may send algo to x\n", "line 13: x may send only to itself"},
 		"each other, alone":    {bounded + rest + "x may send algo to each other\n", "line 13: each other needs two accounts"},
 		"rekeyed to itself":    {bounded + strings.Replace(rest, "x, y, h may never be rekeyed", "x may be rekeyed only to x\ny, h may never be rekeyed", 1), "line 11: x would be rekeyed to itself"},
@@ -244,6 +251,35 @@ func TestRefusals(t *testing.T) {
 				t.Fatalf("Compile() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// An account opts in to what it is sent, though it never sends it, and each of
+// several declared recipients is one.
+func TestReceivedAssetsAreOptedInTo(t *testing.T) {
+	network := compile(t, `aplane network v1
+network mainnet
+signer ap5
+account x, y, z : falcon, bounded
+account p, q : falcon, unrestricted
+x may send usdc to y, z, p
+y, z may send algo to p, q
+x, y, z may never be rekeyed
+x, y, z fee at most 1 algo
+`)
+	usdc := []Asset{{ID: 31566704, Name: "usdc"}}
+	for i, want := range [][]string{{"y", "z", "p"}, {"p", "q"}, {"p", "q"}} {
+		a := network.Accounts[i]
+		var to []string
+		for _, party := range a.Sends[0].To {
+			to = append(to, party.Account)
+		}
+		if !slices.Equal(a.OptIn, usdc) || !slices.Equal(to, want) {
+			t.Errorf("%s opts in to %v and pays %v, want %v and %v", a.Name, a.OptIn, to, usdc, want)
+		}
+	}
+	if x, y := network.Accounts[0].spendEffects(), network.Accounts[1].spendEffects(); !slices.Equal(x, []string{"axfer", "asset_opt_in"}) || !slices.Equal(y, []string{"pay", "asset_opt_in"}) {
+		t.Errorf("spend effects %v and %v", x, y)
 	}
 }
 
