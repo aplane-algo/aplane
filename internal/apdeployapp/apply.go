@@ -143,7 +143,11 @@ func (a *Agent) apply(ctx context.Context, ws *workspace, name string) (ApplyRes
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	return applyDeployment(ctx, job.bundle, job.principal, job.connect)
+	result, err := applyDeployment(ctx, job.bundle, job.principal, job.connect)
+	if result.Plan != nil {
+		result.Plan.Names = job.names
+	}
+	return result, err
 }
 
 // applyDeployment runs an apply's rounds, each over connections of its own:

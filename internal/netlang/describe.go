@@ -49,6 +49,10 @@ type AccountDescription struct {
 	Rules []Rule `json:"rules"`
 }
 
+// minFalconFee is the least a transaction by an account's Falcon program costs,
+// in microAlgos.
+const minFalconFee = 2_000
+
 // Describe says what the network means, from what its programs and policies
 // will hold.
 func (n *Network) Describe() Description {
@@ -62,6 +66,15 @@ func (n *Network) Describe() Description {
 	}
 	if len(anchors) > 0 {
 		d.Notes = append(d.Notes, fmt.Sprintf("The rules of %s are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.", and(anchors)))
+	}
+	var short []string
+	for _, a := range n.Accounts {
+		if a.Kind.ruled() && a.MaxFee < minFalconFee {
+			short = append(short, a.Name)
+		}
+	}
+	if len(short) > 0 {
+		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s is too low to pay for a transaction, which costs %s ALGO or more with a Falcon key. An account under it can move only in a group that another account pays for.", and(short), asaset.FormatUnits(minFalconFee, 6)))
 	}
 	if slices.ContainsFunc(n.Accounts, func(a *Account) bool { return a.Kind.ruled() }) {
 		d.Notes = append(d.Notes, "No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.")

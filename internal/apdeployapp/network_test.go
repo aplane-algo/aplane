@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/aplane-algo/aplane/internal/cache"
 	"github.com/aplane-algo/aplane/internal/netlang"
 )
@@ -136,6 +138,66 @@ func TestNetworkPoliciesAllowWhatTheFileSays(t *testing.T) {
 	// A rekey elsewhere, to a key the signer does not hold.
 	require(false, try("a", "self", 0, func(p *TryPolicyParams) { p.Amount, p.RekeyTo = "0", addressOf(4) }), "a is rekeyed to a stranger")
 	require(false, try("till", "self", 0, func(p *TryPolicyParams) { p.Amount, p.RekeyTo = "0", addressOf(4) }), "till is rekeyed to a stranger")
+}
+
+// An account rekeyed to a bounded one may do what that one may, and no more.
+func TestRecoveredAccountsPayUnderTheirNewPolicy(t *testing.T) {
+	agent, file := networkAgent(t, `aplane network v1
+network mainnet
+signer vault
+account a : ed25519 anchor, guarded by falcon
+account r : falcon, bounded
+account p : falcon, unrestricted
+a may send usdc to r
+a may be rekeyed only to r
+r may send algo to cold
+r may be rekeyed only to p
+a, r fee at most 0.01 algo
+`)
+	dir := filepath.Join(filepath.Dir(file), "out")
+	if _, err := agent.Export(file, dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{"@vault.r", "@vault.a"} {
+		for _, tt := range []struct {
+			name     string
+			to       string
+			rekeyTo  string
+			rejected bool
+		}{
+			{"a payment r may make", addressOf(1), "", false},
+			{"one r may not", addressOf(2), "", true},
+			{"the rekey r may make", "self", "@vault.p", false},
+		} {
+			params := TryPolicyParams{Path: "policies/r.json", Deployment: "deployment.yaml", Network: "mainnet", From: from, To: tt.to, Amount: "0", RekeyTo: tt.rekeyTo, RekeyHeld: tt.rekeyTo != ""}
+			report, err := TryPolicy(dir, params)
+			if err != nil || (report.Outcome == "reject") != tt.rejected {
+				t.Errorf("%s from %s: %s, %v", tt.name, from, report.Outcome, err)
+			}
+		}
+	}
+}
+
+// A policy no node takes is refused before a key is made for it.
+func TestNetworkPolicyIsBounded(t *testing.T) {
+	agent, file := networkAgent(t, "aplane network v1\nnetwork mainnet\nsigner vault\naccount x : falcon, bounded\nx may send algo to anyone\nx may never be rekeyed\nx fee at most 1 algo\n"+
+		strings.Repeat("x may send usdc to @many\n", 5))
+	sets := cache.LoadSetCacheFromStore(cache.NewStore(agent.clientData))
+	for i := range 4000 {
+		sets.Sets["many"] = append(sets.Sets["many"], types.Address{byte(i), byte(i >> 8), 1}.String())
+	}
+	if err := sets.SaveCacheLocked(); err != nil {
+		t.Fatal(err)
+	}
+	addEndpoint(t, agent, "vault", closedPortURL(t))
+	for name, run := range map[string]func() error{
+		"plan":  func() error { _, err := agent.Plan(t.Context(), PlanRequest{File: file}); return err },
+		"apply": func() error { _, err := agent.Apply(t.Context(), ApplyRequest{File: file}); return err },
+	} {
+		if err := run(); err == nil || !strings.Contains(err.Error(), "policies/x.json, made from the network file, is ") {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
 }
 
 // A plan of a network file is that of the deployment it exports, with the names

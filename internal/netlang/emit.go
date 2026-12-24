@@ -190,6 +190,12 @@ func (n *Network) policy(a *Account) []byte {
 		TransactionTypes:     map[string]string{"*": "reject"},
 		TransferPolicy:       transferPolicy{OnNoRoute: "reject", CloseOnNoRoute: "reject", ClawbackOnNoRoute: "reject"},
 	}
+	// The policy also governs the accounts rekeyed to this one, which follow
+	// its rules then.
+	sources := []string{n.ref(a.Name)}
+	for _, name := range a.Recovers {
+		sources = append(sources, n.ref(name))
+	}
 	route := func(id string, assets []Asset, to []string) {
 		names := make([]string, len(assets))
 		for i, asset := range assets {
@@ -199,7 +205,7 @@ func (n *Network) policy(a *Account) []byte {
 			}
 		}
 		document.TransferPolicy.Routes = append(document.TransferPolicy.Routes, policyRoute{
-			ID: id, Networks: []string{n.Name}, Sources: []string{n.ref(a.Name)}, Assets: names, Destinations: to,
+			ID: id, Networks: []string{n.Name}, Sources: sources, Assets: names, Destinations: to,
 		})
 	}
 	for i, send := range a.Sends {

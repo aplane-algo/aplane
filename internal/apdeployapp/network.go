@@ -15,6 +15,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/netlang"
+	"github.com/aplane-algo/aplane/internal/policy"
 )
 
 // isNetworkFile reports that name is a file of the network language, by its
@@ -98,6 +99,11 @@ func (a *Agent) compileNetwork(ws *workspace, name string) (*netlang.Network, er
 // from files is.
 func bindNetwork(network *netlang.Network) (*deployment.Bundle, error) {
 	files := network.Files()
+	for name, data := range files {
+		if len(data) > policy.MaxDocumentBytes {
+			return nil, invalidArgument("%s, made from the network file, is %d bytes, more than the %d a node takes: use shorter lists or fewer statements", name, len(data), policy.MaxDocumentBytes)
+		}
+	}
 	d, err := deployment.Parse(files[netlang.DeploymentFile])
 	if err != nil {
 		return nil, err

@@ -64,6 +64,7 @@ func renderApply(w io.Writer, result apdeployapp.ApplyResult) {
 		writeln(w, "\nInterrupted. The nodes were not read after these writes: apdeploy plan shows where they stand, and apply goes on from there.")
 		return
 	}
+	renderNames(w, result.Plan.Names)
 	renderNodes(w, *result.Plan)
 	renderOps(w, result.Plan.Ops)
 	renderAdvice(w, *result.Plan)

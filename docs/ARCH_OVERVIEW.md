@@ -573,7 +573,7 @@ aplane/
 │   ├── appass-systemd-creds/      # systemd-creds passphrase helper
 │   ├── approbe/                   # Installer liveness probe for signer IPC
 │   ├── appolicy/                  # Offline policy file check, format, explain, try, test
-│   ├── apdeploy/                  # Deployment client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
+│   ├── apdeploy/                  # Deployment client: nodes, enrollment, plan, apply and status of a deployment or a network file over SSH; MCP tools
 │   └── applugin-checksum/         # Plugin checksum generator
 │
 ├── internal/                      # Shared packages
@@ -581,6 +581,7 @@ aplane/
 │   ├── apshellapp/                # Shell command workflows and shell-facing APIs
 │   ├── apdeployapp/               # apdeploy workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
 │   ├── deployment/                # Deployment file: validation, references, generation order
+│   ├── netlang/                   # Network language: .net files to a deployment and policies
 │   ├── appresult/                 # Shared shell/MCP structured results
 │   ├── shellrepl/                 # Human shell syntax, parsing, and completion
 │   ├── cmdspec/, command/         # Shared command specs and registry helpers

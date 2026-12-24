@@ -12,12 +12,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
 var updateGolden = flag.Bool("update-golden", false, "rewrite testdata")
@@ -39,7 +44,7 @@ func (testNames) CheckNetwork(network string) error {
 }
 
 func (testNames) Alias(name string) (string, bool) {
-	address, ok := map[string]string{"cold": addressOf(1), "shop": addressOf(2), "taken": addressOf(3), "nobody": types.ZeroAddress.String(), "crooked": crooked}[name]
+	address, ok := map[string]string{"cold": addressOf(1), "shop": addressOf(2), "taken": addressOf(3), "nobody": types.ZeroAddress.String(), "crooked": crooked, "anyone": addressOf(5)}[name]
 	return address, ok
 }
 
@@ -235,6 +240,10 @@ func TestRefusals(t *testing.T) {
 		"the zero address":     {bounded + rest + "x may send algo to nobody\n", "line 13: nobody stands for"},
 		"a second spelling":    {bounded + rest + "x may send algo to crooked\n", "line 13: crooked stands for"},
 		"an address misspelt":  {bounded + rest + "x may send algo to " + crooked + "\n", "no apshell alias and no address"},
+		"a word as a name":     {bounded + rest + "x may send algo to anyone, p\n", "line 13: anyone is a word of the language"},
+		"a word to rekey to":   {bounded + strings.Replace(rest, "x, y, h may never be rekeyed", "x may be rekeyed only to anyone\ny, h may never be rekeyed", 1), "line 11: anyone is a word"},
+		"a comment that hides": {bounded + rest + "x may send algo to anyone #\rx may send algo to p\n", `line 13: '\r' in the comment`},
+		"a comment reversed":   {start + "account x : falcon, bounded # \u202e\n", `line 4: '\u202e' in the comment`},
 		"only itself":          {bounded + rest + "x may send algo to x\n", "line 13: x may send only to itself"},
 		"each other, alone":    {bounded + rest + "x may send algo to each other\n", "line 13: each other needs two accounts"},
 		"rekeyed to itself":    {bounded + strings.Replace(rest, "x, y, h may never be rekeyed", "x may be rekeyed only to x\ny, h may never be rekeyed", 1), "line 11: x would be rekeyed to itself"},
@@ -280,6 +289,48 @@ x, y, z fee at most 1 algo
 	}
 	if x, y := network.Accounts[0].spendEffects(), network.Accounts[1].spendEffects(); !slices.Equal(x, []string{"axfer", "asset_opt_in"}) || !slices.Equal(y, []string{"pay", "asset_opt_in"}) {
 		t.Errorf("spend effects %v and %v", x, y)
+	}
+}
+
+// An account that others recover to governs them too, however many rekeys away
+// they are.
+func TestRecoveredAccountsFollowTheRulesOfTheOneTheyReach(t *testing.T) {
+	network := compile(t, `aplane network v1
+network mainnet
+signer ap5
+account a : ed25519 anchor, guarded by falcon
+account x, r, s : falcon, bounded
+a may send algo to x
+x, r, s may send algo to anyone
+a, x may be rekeyed only to r
+r may be rekeyed only to s
+s may never be rekeyed
+a, x, r, s fee at most 0.0019 algo
+`)
+	for i, want := range [][]string{nil, nil, {"a", "x"}, {"a", "x", "r"}} {
+		if a := network.Accounts[i]; !slices.Equal(a.Recovers, want) {
+			t.Errorf("%s recovers %v, want %v", a.Name, a.Recovers, want)
+		}
+	}
+	if notes := strings.Join(network.Describe().Notes, "\n"); !strings.Contains(notes, "The fee limit of a, x, r and s is too low") {
+		t.Errorf("notes = %s", notes)
+	}
+}
+
+// The least a transaction costs is what the program's own maker says it is.
+func TestMinFalconFeeIsTheHosts(t *testing.T) {
+	host, err := plainhost.Wrap(falcon1024v1.NewProvider(), plainhost.Base{OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fee := range []uint64{minFalconFee - 1, minFalconFee} {
+		warnings, err := host.CreationWarnings(map[string]string{
+			boundary.ParameterSpendEffects: "pay", boundary.ParameterRecipients: addressOf(1),
+			boundary.ParameterRekeyAuthority: boundary.RekeyRefused, boundary.ParameterMaxFee: strconv.FormatUint(fee, 10),
+		})
+		if err != nil || (len(warnings) > 0) != (fee < minFalconFee) {
+			t.Errorf("the host warns of a fee limit of %d: %q, %v", fee, warnings, err)
+		}
 	}
 }
 

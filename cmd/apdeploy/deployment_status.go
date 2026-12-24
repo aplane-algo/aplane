@@ -52,6 +52,7 @@ func renderDeploymentStatus(w io.Writer, status apdeployapp.DeploymentStatus) {
 		strings.ToUpper(string(status.State)), count(len(status.Plan.Nodes), "node"), count(counts[apdeployapp.OpGenerate], "key"),
 		count(counts[apdeployapp.OpReference], "reference"), count(counts[apdeployapp.OpAsset], "asset"),
 		count(status.OpenChanges, "change"), rekeyed, count(counts[apdeployapp.OpRekey], "rekey"))
+	renderNames(w, status.Plan.Names)
 	renderNodes(w, status.Plan)
 	renderOps(w, status.Plan.Ops)
 	renderAdvice(w, status.Plan)

@@ -196,7 +196,7 @@ list has commas between its names.
 | `NAMES may send ASSETS to WHO` | What they may send, to `each other`, `anyone`, or names. Several lines add up |
 | `NAMES may be rekeyed only to WHO` | The only addresses they can move to, at most 16 |
 | `NAMES may never be rekeyed` | No way to change their key |
-| `NAMES fee at most N algo` | The most each pays in fees on a transaction |
+| `NAMES fee at most N algo` | The most each pays in fees on a transaction. One by a Falcon key costs 0.002 ALGO or more |
 
 | Kind | Is |
 |---|---|
@@ -215,9 +215,10 @@ A recipient or recovery address is an account of the file, an `apshell` alias,
 an `apshell` set such as `@suppliers`, or an address. An asset is `algo`, or an
 ASA by its ID, name or unit name as `apshell` knows it. `show` and `plan` list
 each alias and set with its addresses in full. Compare them before you
-apply: a program holds them for good. If an alias or a set changes later,
-the file means something else, and `plan` reports a conflict with the
-keys already made.
+apply: a program holds its recipients and recovery addresses for good. If an
+alias or a set changes later, the file means something else: `plan` reports a
+conflict where a program would differ, and `apply` files a new policy where
+only the policy does.
 
 ### Going further by hand
 

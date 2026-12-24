@@ -14,7 +14,7 @@ This project builds several first-party commands and developer helpers:
 10. **appass-systemd-creds** - Linux/systemd production passphrase helper using systemd credentials
 11. **approbe** - installer-facing signer liveness probe
 12. **appolicy** - offline policy file check, format, explain, try, and test
-13. **apdeploy** - deployment client: its credential directory, nodes, enrollment, node status, its own changes, deployment plan, apply and status over SSH, and the same as MCP tools
+13. **apdeploy** - deployment client: its credential directory, nodes, enrollment, node status, its own changes, plan, apply and status of a deployment or a network file over SSH, and the same as MCP tools
 14. **applugin-checksum** - plugin checksum generator
 15. **configdoc** - configuration reference generator
 
@@ -35,13 +35,14 @@ aplane/
 │   ├── appass-systemd-creds/   # Linux systemd-creds passphrase helper
 │   ├── approbe/                # Installer liveness probe
 │   ├── appolicy/               # Offline policy file check, format, explain, try, test
-│   ├── apdeploy/               # Deployment client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
+│   ├── apdeploy/               # Deployment client: nodes, enrollment, plan, apply and status of a deployment or a network file over SSH; MCP tools
 │   ├── applugin-checksum/      # Plugin integrity helper
 │   └── configdoc/            # Config reference generator
 ├── internal/
 │   ├── apshellapp/           # Shell command workflows and result APIs
 │   ├── apdeployapp/          # apdeploy workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
 │   ├── deployment/           # Deployment file: validation, references, generation order
+│   ├── netlang/              # Network language: .net files to a deployment and policies
 │   ├── engine/               # Client-side business logic and signer connection state
 │   ├── clientstate/          # APCLIENT_DATA-scoped caches and local state
 │   ├── signerapp/            # Signer runtime, identity, approval, and key/template lifecycle

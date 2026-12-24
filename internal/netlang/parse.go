@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/keylabel"
@@ -133,8 +134,8 @@ type feeStatement struct {
 	max      uint64
 }
 
-// reserved are the words an account can't be named, so that no line reads two
-// ways.
+// reserved are the words that name no account and no alias here, so that no line
+// reads two ways.
 var reserved = []string{"account", "algo", "anyone", "aplane", "cosigner", "each", "network", "signer"}
 
 const statementForms = `a statement is one of:
@@ -190,11 +191,17 @@ func parse(data []byte) (*file, problems) {
 }
 
 // split returns a line's words, a comma and a colon each one of its own, and
-// drops its comment.
+// drops its comment. A comment may hold any text but what could make a terminal
+// show the line as another.
 func split(line string) ([]string, error) {
-	line, _, _ = strings.Cut(line, "#")
+	line, comment, _ := strings.Cut(strings.TrimSuffix(line, "\r"), "#")
+	for _, r := range comment {
+		if r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf) {
+			return nil, fmt.Errorf("%+q in the comment can change how the line is shown", r)
+		}
+	}
 	for _, r := range line {
-		if (r < ' ' || r > '~') && r != '\t' && r != '\r' {
+		if (r < ' ' || r > '~') && r != '\t' {
 			return nil, fmt.Errorf("%+q is not a plain ASCII character", r)
 		}
 	}

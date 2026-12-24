@@ -68,7 +68,8 @@ type Account struct {
 	// RekeyTo is who it may be rekeyed to, or empty for never.
 	RekeyTo []Party
 	MaxFee  uint64
-	// Recovers are the accounts that may be rekeyed to it.
+	// Recovers are the accounts that may be rekeyed to it, by one rekey or
+	// several, in the file's order. Its policy then governs them.
 	Recovers []string
 }
 
@@ -155,6 +156,7 @@ func (c *compiler) compile() {
 		}
 	}
 	if len(c.problems) == 0 {
+		c.addRecovers()
 		c.addOptIns()
 		c.refuseCycle()
 	}
@@ -186,7 +188,7 @@ func (c *compiler) declare() {
 		a := &Account{Name: declared.name, Kind: declared.kind}
 		c.accounts[a.Name], c.network.Accounts = a, append(c.network.Accounts, a)
 		if _, ok := c.names.Alias(a.Name); ok {
-			c.fail(declared.line, "%s is an apshell alias too, so a line that names it would read two ways: give the account another name", a.Name)
+			c.fail(declared.line, "%s is an apshell alias too, so a line that names it would read two ways: remove or rename the alias or, if the account is not made yet, give it another name", a.Name)
 		}
 		if guard := a.Guard(); guard != "" {
 			if !keylabel.Valid(guard) {
@@ -299,11 +301,8 @@ func (c *compiler) rekey(statement rekeyStatement, lines map[string]int) {
 		}
 		a.RekeyTo = to
 		for _, party := range to {
-			switch target := c.accounts[party.Account]; {
-			case target == a:
+			if c.accounts[party.Account] == a {
 				c.fail(statement.line, "%s would be rekeyed to itself", a.Name)
-			case target != nil:
-				target.Recovers = append(target.Recovers, a.Name)
 			}
 		}
 	}
@@ -334,6 +333,10 @@ func (c *compiler) parties(line int, names []string) []Party {
 				}
 			}
 			c.resolved[name] = addresses
+			continue
+		}
+		if slices.Contains(reserved, name) {
+			c.fail(line, "%s is a word of the language, so it can't be one of a list: write an alias of that name as its address", name)
 			continue
 		}
 		if c.accounts[name] != nil {
@@ -382,6 +385,23 @@ func (c *compiler) complete(line int, a *Account, rekey, fee bool) {
 	}
 	if !fee {
 		c.fail(line, "%s has no fee limit: add a line such as: %s fee at most 0.01 algo", a.Name, a.Name)
+	}
+}
+
+// addRecovers follows each account to all it may come to answer to.
+func (c *compiler) addRecovers() {
+	for _, a := range c.network.Accounts {
+		reach := []*Account{a}
+		for i := 0; i < len(reach); i++ {
+			for _, party := range reach[i].RekeyTo {
+				if to := c.accounts[party.Account]; to != nil && !slices.Contains(reach, to) {
+					reach = append(reach, to)
+				}
+			}
+		}
+		for _, to := range reach[1:] {
+			to.Recovers = append(to.Recovers, a.Name)
+		}
 	}
 }
 

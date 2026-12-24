@@ -80,8 +80,8 @@ func TestNetworkFile(t *testing.T) {
 	}
 }
 
-// A plan shows every name of apshell's a network uses, its addresses in full.
-func TestPlanShowsANetworksNames(t *testing.T) {
+// Each command that reads the nodes shows every name of apshell's a network uses, its addresses in full.
+func TestANetworksNamesAreShown(t *testing.T) {
 	dir, _ := initDir(t)
 	fakeNodes(t, dir)
 	sets := cache.LoadSetCacheFromStore(cache.NewStore(dir))
@@ -95,8 +95,10 @@ func TestPlanShowsANetworksNames(t *testing.T) {
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := runApdeploy(t, "", "-d", dir, "plan", file)
-	if want := "\nNames from apshell\n  @suppliers            " + addresses[0] + "\n                        " + addresses[1] + "\n"; !strings.Contains(got.stdout, want) || !strings.Contains(got.stdout, "gen:vault.till") {
-		t.Fatalf("plan = %+v", got)
+	want := "\nNames from apshell\n  @suppliers            " + addresses[0] + "\n                        " + addresses[1] + "\n"
+	for _, command := range []string{"plan", "apply", "status"} {
+		if got := runApdeploy(t, "", "-d", dir, command, file); !strings.Contains(got.stdout, want) || !strings.Contains(got.stdout, "gen:vault.till") {
+			t.Errorf("%s = %+v", command, got)
+		}
 	}
 }
