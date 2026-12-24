@@ -970,12 +970,31 @@ undone.
 
 ## 8. Talking to a model
 
-`apdeploy chat` lets you build a deployment by talking with a model. The
-model has the tools `apdeploy --mcp` serves, over a workspace, and acts with
-the agent's authority: it reads the nodes, writes the workspace's files,
-plans and applies. It never signs, and it cannot run any plugin's commands.
-The operators still approve what it files, in `apadmin`, as in the
+`apdeploy chat` lets you say in your own words what the accounts should do. A
+model writes the [network file](#2-describe-a-network) for you, in a workspace,
+and applies it once you agree. It has the tools `apdeploy --mcp` serves and acts
+with the agent's authority. It never signs, and it cannot run any plugin's
+commands. The operators still approve what it files, in `apadmin`, as in the
 walkthroughs.
+
+**You see the file before it is applied.** A network file the model writes is
+printed whole, beside the call that wrote it. When the model asks to apply one,
+`apdeploy` stops it and shows you:
+
+1. the file as it is on disk, every line of it;
+2. what it means, account by account, as `apdeploy show` says;
+3. the plan, as `apdeploy plan` prints it.
+
+None of that is the model's account of the file: `apdeploy` reads it and works it
+out itself. It goes on only at your `y`. With a no, nothing is written and the
+model is told so, and you can say what to change. If the file, or an alias it
+uses, changes while you read, nothing is applied either. A deployment written by
+hand is shown the same way, with every policy file it names.
+
+It asks again at each apply, so twice or more where operators review changes, and
+before anything else the model would write on a node: a key or a change outside
+any file, or withdrawing a change. Once accounts exist, it asks whether to save
+their names in `apshell`, as `apdeploy apply` does.
 
 The model runs in a model provider plugin from the data directory you share
 with apshell, such as [ZeroSignal](USER_ZEROSIGNAL.md). Enable it there, and
@@ -994,8 +1013,8 @@ payer and its limits, what the payer holds as the provider last read it
 (or unknown, which stops nothing), the workspace, and each node with its
 role.
 Everything the model reads goes to the provider. That is what you type, the
-deployment files, the policies, and each node's inventory and status. The
-chat asks again when the provider's settings or the nodes change. In the
+workspace's files, `apshell`'s aliases and sets with their addresses, and each
+node's inventory, policies and status. The chat asks again when the provider's settings or the nodes change. In the
 window, wait a moment, press `y` or `n`, then Enter once the status line
 shows your answer; Esc leaves. The window takes a key as an answer only
 after a quiet moment: a key before then, or between your answer and Enter,
@@ -1021,7 +1040,7 @@ ask no model and cost nothing:
 
 | Command | Does |
 |---|---|
-| `/status [FILE]` | Shows where the deployment of `FILE` (`deployment.yaml`) stands, as `apdeploy status` prints it |
+| `/status [FILE]` | Shows where the deployment of `FILE` stands, as `apdeploy status` prints it. Without `FILE`, that of the workspace's network file, or `deployment.yaml` if it has none |
 | `/balance` | Asks the provider for the payer's balance, and shows it as the provider last read it, with the payer's limits; a balance it could not read is unknown |
 | `/save` | Writes the conversation to a new `chat-TIME.md` in the workspace, mode 0600: every turn, one the model was never given again included. Your messages, the model's and each call are in fenced blocks or code spans, and the chat's own notes under `## Host` |
 | `/clear` | Empties the chat and starts a new conversation; `/save` first to keep the old one |
@@ -1051,11 +1070,12 @@ conversation, but what was done is in the workspace and on the nodes, and
 it reads it again from there.
 
 `--plain`, or a stdin or stdout that is not a terminal, talks line by line
-instead of in the window. This is for scripts.
+instead of in the window. This is for scripts. A question then takes the next
+line as its answer, and only `y` or `yes` agrees.
 
 A provider runs for one program at a time. Close the apshell or the other
 chat that uses it before you start a chat. Before anyone funds or rekeys,
-run the status in your own terminal, as section 6 says: the model's account
+run the status in your own terminal, as section 7 says: the model's account
 of it is a copy.
 
 ## 9. Where to look next

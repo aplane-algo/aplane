@@ -85,10 +85,13 @@ before it was renamed `enroll`.
   a label separated it from APlane's own review, so a plugin could print a review of
   its own followed by a copy of that label.
 
-- **`apdeploy chat` builds deployments by talking with a model.** It gives
+- **`apdeploy chat` builds networks by talking with a model.** It gives
   the model of a model provider plugin, such as ZeroSignal, the tools
   `apdeploy --mcp` serves, over a workspace, in a chat window or with
-  `--plain` line by line. The model acts as the agent and never signs; it
+  `--plain` line by line. The model writes a network file. Before it is applied,
+  `apdeploy` itself shows the file whole, what it means and the plan, and goes on
+  only at the person's `y`; it asks the same before anything else the model
+  would write on a node. The model acts as the agent and never signs; it
   is offered no plugin's commands, and apdeploy runs no plugin but the
   provider. The person agrees first to what leaves the machine, and again
   when the provider's settings or the nodes change. What its turns spend
