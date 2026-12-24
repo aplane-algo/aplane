@@ -68,6 +68,7 @@ const (
 	ViewDeleting            // Loading state while deleting
 	ViewEnrolledClients     // Enrolled client keys with per-key revocation
 	ViewRevokeClientConfirm // Client key revocation confirmation dialog
+	ViewDeployConfirm       // Confirms letting a client key deploy
 	ViewImportClientKey     // Pre-enroll a client public key from a file
 	ViewLockConfirm         // Manual signer lock confirmation dialog
 	ViewDisplaceConfirm     // Confirmation modal for displacing existing client
@@ -456,9 +457,9 @@ type clientsState struct {
 	selected     int // row over pending then keys
 	loading      bool
 	status       string
-	confirmFocus int    // 0 = cancel, 1 = revoke
+	confirmFocus int    // 0 = cancel, 1 = the dialog's action
 	confirmAll   bool   // the dialog revokes every key
-	confirmKey   string // fingerprint the dialog revokes when confirmAll is false
+	confirmKey   string // fingerprint the dialog is about when confirmAll is false
 	confirmLabel string
 	importPath   string // key import form
 	importLabel  string
@@ -867,6 +868,15 @@ type RevokeEnrolledKeyResultMsg struct {
 	Success           bool
 	Error             string
 	ClosedConnections int
+}
+
+// SetClientDeployResultMsg is sent when letting a client key deploy, or
+// stopping it, completes.
+type SetClientDeployResultMsg struct {
+	Success     bool
+	Error       string
+	Fingerprint string
+	MayDeploy   bool
 }
 
 // RevokeAllEnrolledKeysResultMsg is sent when revoking every client key

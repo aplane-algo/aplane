@@ -44,7 +44,8 @@ type routeAccess struct {
 
 // httpActionMatrix is every route of the REST API, with each method it
 // answers; a route answers no method it isn't listed with. A client may take
-// every action a route needs.
+// every action a route needs but the deployment actions
+// (authz.DeploymentActions), which one the operator lets deploy may take too.
 // A request without an identity is refused everywhere but on the public route.
 // What a handler answers a request it was allowed is for the route's own tests.
 var httpActionMatrix = []routeAccess{
@@ -174,9 +175,9 @@ func newSSHKey(t *testing.T) (ssh.PublicKey, string) {
 	return key, path
 }
 
-// Every route, asked with every method by a client and by a caller
-// without an identity, answers as httpActionMatrix says. The enrolled key asks
-// with a plain HTTP client through a real SSH tunnel. The status alone does not
+// Every route, asked with every method by a client, by one that may deploy and
+// by a caller without an identity, answers as httpActionMatrix says. The enrolled
+// keys ask with a plain HTTP client through a real SSH tunnel. The status alone does not
 // decide: an allowed request is one the authorizer allowed, for that principal
 // and the route's action, and that the handler answered. requireAuth keeps the
 // connection open only for those (closeUnlessAuthenticated), and only the
@@ -223,6 +224,13 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 	if _, _, err := ir.ImportClientKey(clientKey, "laptop"); err != nil {
 		t.Fatal(err)
 	}
+	deployerKey, deployerFile := newSSHKey(t)
+	if _, _, err := ir.ImportClientKey(deployerKey, "builder"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ir.SetClientDeploy(ssh.FingerprintSHA256(deployerKey), true); err != nil {
+		t.Fatal(err)
+	}
 	// Only an enrolled key gets a tunnel, so a request without an identity can
 	// come only over the loopback port.
 	_, strangerFile := newSSHKey(t)
@@ -234,9 +242,11 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 		name      string
 		transport http.RoundTripper
 		principal string
+		mayDeploy bool
 	}{
-		{"client", overTunnel(clientFile), auth.RoleClient.PrincipalID(ssh.FingerprintSHA256(clientKey))},
-		{"no identity", &http.Transport{}, ""},
+		{"client", overTunnel(clientFile), auth.RoleClient.PrincipalID(ssh.FingerprintSHA256(clientKey)), false},
+		{"deployer", overTunnel(deployerFile), auth.RoleClient.PrincipalID(ssh.FingerprintSHA256(deployerKey)), true},
+		{"no identity", &http.Transport{}, "", false},
 	} {
 		for _, route := range matrixRequests() {
 			t.Run(caller.name+" "+route.method+" "+route.pattern, func(t *testing.T) {
@@ -260,15 +270,22 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 
 				var want []decision
 				refused, authorized := 0, false
+				refusalCode := ""
 				switch {
 				case route.action == "":
 				case caller.principal == "":
 					refused = http.StatusUnauthorized
+				case !caller.mayDeploy && slices.Contains(authz.DeploymentActions(), route.action):
+					want = []decision{{caller.principal, route.action, auth.ErrDeployNotAllowed}}
+					refused, refusalCode = http.StatusForbidden, signerapi.ErrCodeDeployNotAllowed
 				default:
 					want, authorized = []decision{{caller.principal, route.action, nil}}, true
 				}
 				if refused == 0 && !route.listed {
 					refused = http.StatusMethodNotAllowed
+				}
+				if refused != 0 && refusalCode == "" {
+					refusalCode = refusalCodes[refused]
 				}
 				if got := authorizer.take(); !slices.Equal(got, want) {
 					t.Errorf("the authorizer decided %+v, want %+v", got, want)
@@ -290,8 +307,8 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 				if err := json.Unmarshal(body, &answer); err != nil {
 					t.Fatalf("decode %q: %v", body, err)
 				}
-				if refused != 0 && answer.Code != refusalCodes[refused] {
-					t.Errorf("refusal code = %q, want %q", answer.Code, refusalCodes[refused])
+				if answer.Code != refusalCode && refused != 0 {
+					t.Errorf("refusal code = %q, want %q", answer.Code, refusalCode)
 				}
 			})
 		}

@@ -86,6 +86,8 @@ const (
 	MsgTypeEnrolledKeysList            = "enrolled_keys_list"
 	MsgTypeRevokeEnrolledKey           = "revoke_enrolled_key"
 	MsgTypeRevokeEnrolledKeyResult     = "revoke_enrolled_key_result"
+	MsgTypeSetClientDeploy             = "set_client_deploy"
+	MsgTypeSetClientDeployResult       = "set_client_deploy_result"
 	MsgTypeRevokeAllEnrolledKeys       = "revoke_all_enrolled_keys"
 	MsgTypeRevokeAllEnrolledKeysResult = "revoke_all_enrolled_keys_result"
 
@@ -768,7 +770,8 @@ type EnrolledKeyInfo struct {
 	Role        string `json:"role"` // The role whose registry holds the key
 	Label       string `json:"label,omitempty"`
 	KeyType     string `json:"key_type"`
-	Connected   bool   `json:"connected"` // The key has at least one live SSH connection
+	Connected   bool   `json:"connected"`  // The key has at least one live SSH connection
+	MayDeploy   bool   `json:"may_deploy"` // The operator lets the key deploy
 }
 
 // EnrolledKeysListMessage lists the enrolled client keys.
@@ -791,6 +794,25 @@ type RevokeEnrolledKeyResultMessage struct {
 	Code              string `json:"code,omitempty"`
 	Error             string `json:"error,omitempty"`
 	ClosedConnections int    `json:"closed_connections"`
+}
+
+// SetClientDeployMessage lets an enrolled client key deploy, or stops it:
+// read the node's policies, assets and cosigner references, compare its keys,
+// and file changes for the operator's review.
+type SetClientDeployMessage struct {
+	BaseMessage
+	Fingerprint string `json:"fingerprint"`
+	MayDeploy   bool   `json:"may_deploy"`
+}
+
+// SetClientDeployResultMessage is the response to a set_client_deploy.
+type SetClientDeployResultMessage struct {
+	BaseMessage
+	Success     bool   `json:"success"`
+	Code        string `json:"code,omitempty"`
+	Error       string `json:"error,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	MayDeploy   bool   `json:"may_deploy"` // Whether the key may deploy now, a failure included
 }
 
 // RevokeAllEnrolledKeysMessage removes every enrolled client key and closes
@@ -1299,6 +1321,7 @@ const (
 	EnrollmentChangeImported     = "imported"     // a key was enrolled directly by import
 	EnrollmentChangeRevoked      = "revoked"      // one enrolled key was removed
 	EnrollmentChangeRevokedAll   = "revoked_all"  // every enrolled key was removed
+	EnrollmentChangeDeploy       = "deploy"       // an enrolled key may deploy now, or no longer
 	EnrollmentChangeConnected    = "connected"    // an enrolled key opened a client connection
 	EnrollmentChangeDisconnected = "disconnected" // an enrolled key's client connection closed
 )

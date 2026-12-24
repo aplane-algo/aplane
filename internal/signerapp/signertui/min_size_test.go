@@ -168,7 +168,7 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 			RemoteAddr: "192.168.100.250:51234", RequestedAt: requestedAt,
 		}},
 		keys: []protocol.EnrolledKeyInfo{
-			{Fingerprint: fingerprint, Label: "a-very-long-label-on-ops", KeyType: "ssh-rsa", Connected: true},
+			{Fingerprint: fingerprint, Label: "a-very-long-label-on-ops", KeyType: "ssh-rsa", MayDeploy: true, Connected: true},
 			{Fingerprint: fingerprint, KeyType: "ssh-ed25519"},
 		},
 	}
@@ -186,11 +186,11 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 		want  []string
 	}{
 		{"pending client selected", Model{viewState: ViewEnrolledClients, clients: clients}, []string{
-			"> " + fingerprint, "  connected", "a-very-long-label-from-a-laptop", "192.168.100.250:51234",
+			"> " + fingerprint, "  may deploy", "a-very-long-label-from-a-laptop", "192.168.100.250:51234",
 			time.Unix(requestedAt, 0).Local().Format("2006-01-02 15:04"),
 		}},
 		{"enrolled client selected", Model{viewState: ViewEnrolledClients, clients: enrolledSelected}, []string{
-			"> " + fingerprint, "  connected", "a-very-long-label-on-ops", "ssh-rsa",
+			"> " + fingerprint, "  may deploy", "a-very-long-label-on-ops", "ssh-rsa", "Deploy:    allowed", "Connected: yes",
 		}},
 		{"restore flags", Model{viewState: ViewRestorePreview, restore: restoreState{previewKeys: []RestoreKeyInfo{
 			{Address: address, KeyType: "native.ed25519"},

@@ -59,6 +59,8 @@ var refusals = map[string]refusal{
 	signerapi.ErrCodeInternal:     {status: StatusBlocked, code: CodeNodeUnhealthy, stop: true},
 	signerapi.ErrCodeLocked:       {status: StatusBlocked, code: CodeNodeLocked, stop: true},
 	signerapi.ErrCodeUnauthorized: {status: StatusBlocked, code: CodeAgentRevoked, stop: true},
+	// The operator took the grant to deploy away while the run wrote.
+	signerapi.ErrCodeDeployNotAllowed: {status: StatusBlocked, code: CodeDeployNotAllowed, stop: true},
 
 	signerapi.ErrCodeCosignerRequired:         unexpectedRefusal,
 	signerapi.ErrCodeRekeyTargetNotListed:     unexpectedRefusal,

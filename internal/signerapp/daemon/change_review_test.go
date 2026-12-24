@@ -241,7 +241,7 @@ func TestAnInterruptedApprovalIsResolvedFromTheLineage(t *testing.T) {
 	}
 }
 
-// enrollTestDeployerKey enrolls a fresh key as a client and returns the key,
+// enrollTestDeployerKey enrolls a fresh key as a client that may deploy and returns the key,
 // so a test can ask to enroll it again.
 func enrollTestDeployerKey(t *testing.T, server *Signer, label string) ssh.PublicKey {
 	t.Helper()
@@ -258,6 +258,9 @@ func enrollTestDeployerKey(t *testing.T, server *Signer, label string) ssh.Publi
 		t.Fatal(err)
 	}
 	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleClient, label, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ir.SetClientDeploy(ssh.FingerprintSHA256(key), true); err != nil {
 		t.Fatal(err)
 	}
 	return key
@@ -337,9 +340,9 @@ func testEnrollingAgainRetires(t *testing.T, enroll func(server *Signer, key ssh
 }
 
 // An enrollment approval retried after its first attempt enrolled the key,
-// but could not clear the request, retires nothing: the changes the client
-// filed once enrolled stay pending.
-func TestRetiringForAnEnrolledKeyEndsNothing(t *testing.T) {
+// but could not clear the request, retires nothing of a key that was let
+// deploy in between: the changes it filed since stay pending.
+func TestRetiringForAKeyThatMayDeployEndsNothing(t *testing.T) {
 	server, _, _ := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	ir := server.productRuntime()
@@ -350,7 +353,7 @@ func TestRetiringForAnEnrolledKeyEndsNothing(t *testing.T) {
 	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 
 	server.storeMutationLock.Lock()
-	err := server.adminServices().adminApp().RetireUnenrolledChangesLocked(context.Background(), auth.RoleClient.PrincipalID(deployer))
+	err := server.adminServices().adminApp().RetireChangesLocked(context.Background(), auth.RoleClient.PrincipalID(deployer))
 	server.storeMutationLock.Unlock()
 	if err != nil {
 		t.Fatal(err)

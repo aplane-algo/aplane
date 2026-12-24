@@ -84,6 +84,14 @@ func (s *Session) HandleRevokeEnrolledKey(msg *protocol.RevokeEnrolledKeyMessage
 	_ = s.WriteJSON(ProtocolRevokeEnrolledKeyResultMessage(msg.ID, closed, err))
 }
 
+func (s *Session) HandleSetClientDeploy(msg *protocol.SetClientDeployMessage) {
+	if !s.authorize(msg.ID, auth.ActionClientsDeploy, auth.Resource{Type: "client", ID: msg.Fingerprint}) {
+		return
+	}
+	mayDeploy, err := s.productServices.SetClientDeploy(s.SessionContext(), msg.Fingerprint, msg.MayDeploy)
+	_ = s.WriteJSON(ProtocolSetClientDeployResultMessage(msg.ID, msg.Fingerprint, mayDeploy, err))
+}
+
 func (s *Session) HandleRevokeAllEnrolledKeys(msg *protocol.RevokeAllEnrolledKeysMessage) {
 	if !s.authorize(msg.ID, auth.ActionClientsRevoke, auth.Resource{Type: "clients"}) {
 		return

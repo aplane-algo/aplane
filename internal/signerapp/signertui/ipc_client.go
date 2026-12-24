@@ -552,6 +552,9 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 			ClosedConnections: result.ClosedConnections,
 		}
 	}),
+	MsgTypeSetClientDeployResult: decodeAs(func(result SetClientDeployResultMessage) tea.Msg {
+		return SetClientDeployResultMsg{Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint, MayDeploy: result.MayDeploy}
+	}),
 	MsgTypeRevokeAllEnrolledKeysResult: decodeAs(func(result RevokeAllEnrolledKeysResultMessage) tea.Msg {
 		return RevokeAllEnrolledKeysResultMsg{
 			Success:           result.Success,
@@ -1198,6 +1201,17 @@ func (m Model) sendRevokeEnrolledKeyCmd(fingerprint string) tea.Cmd {
 		return c.sendMessage(RevokeEnrolledKeyMessage{
 			BaseMessage: BaseMessage{Type: MsgTypeRevokeEnrolledKey, ID: clockRequestID("revoke")},
 			Fingerprint: fingerprint,
+		})
+	})
+}
+
+// sendSetClientDeployCmd lets one enrolled client key deploy, or stops it.
+func (m Model) sendSetClientDeployCmd(fingerprint string, mayDeploy bool) tea.Cmd {
+	return ipcCmd(m.adminClient, func(c *IPCClient) error {
+		return c.sendMessage(SetClientDeployMessage{
+			BaseMessage: BaseMessage{Type: MsgTypeSetClientDeploy, ID: clockRequestID("deploy")},
+			Fingerprint: fingerprint,
+			MayDeploy:   mayDeploy,
 		})
 	})
 }

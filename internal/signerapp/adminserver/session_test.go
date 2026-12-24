@@ -196,6 +196,9 @@ func (s *stubServices) NewSessionIdentity(method string) *auth.Identity {
 	return auth.NewProductIdentity(method)
 }
 func (s *stubServices) EnrolledKeys() []protocol.EnrolledKeyInfo { return nil }
+func (s *stubServices) SetClientDeploy(_ SessionContext, _ string, mayDeploy bool) (bool, error) {
+	return mayDeploy, nil
+}
 func (s *stubServices) RevokeEnrolledKey(SessionContext, string) (int, error) {
 	return 0, nil
 }

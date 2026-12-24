@@ -116,6 +116,7 @@ var auditedByService = map[string]string{
 	protocol.MsgTypeUpdateAdminSetting:    "signerapp/admin",
 	protocol.MsgTypeChangeStorePass:       "signerapp/storeadmin",
 	protocol.MsgTypeRevokeEnrolledKey:     "signerapp/enrollment",
+	protocol.MsgTypeSetClientDeploy:       "signerapp/enrollment",
 	protocol.MsgTypeRevokeAllEnrolledKeys: "signerapp/enrollment",
 	protocol.MsgTypeApproveEnrollment:     "signerapp/enrollment",
 	protocol.MsgTypeRejectEnrollment:      "signerapp/enrollment",

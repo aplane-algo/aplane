@@ -158,10 +158,10 @@ func TestEnrollmentRejectAndImport(t *testing.T) {
 	}
 }
 
-// An imported line follows the registry's option rule: this version
-// implements no authorized_keys options, so a line carrying one is refused
-// instead of being enrolled without the restriction it asks for. A second
-// line after the key is refused too; the import takes one line.
+// An imported line carries no authorized_keys option: one is refused instead
+// of being enrolled without the restriction it asks for, and the registry's own,
+// which lets a key deploy, is only the operator's to give an enrolled key. A
+// second line after the key is refused too; the import takes one line.
 func TestImportClientKeyRefusesOptionsAndExtraLines(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
@@ -175,6 +175,7 @@ func TestImportClientKeyRefusesOptionsAndExtraLines(t *testing.T) {
 		"restrict " + line,
 		"no-pty " + line,
 		"aplane-future " + line,
+		clientregistry.DeployOption + " " + line,
 		line + "\n" + other,
 	} {
 		result, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, input, "")

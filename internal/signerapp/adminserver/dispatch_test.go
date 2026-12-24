@@ -34,6 +34,7 @@ func allDispatchRequestSamples() map[string]any {
 		protocol.MsgTypeReconcileStore:              protocol.ReconcileStoreMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeReconcileStore, ID: "r"}},
 		protocol.MsgTypeListEnrolledKeys:            protocol.ListEnrolledKeysMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListEnrolledKeys, ID: "r"}},
 		protocol.MsgTypeRevokeEnrolledKey:           protocol.RevokeEnrolledKeyMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRevokeEnrolledKey, ID: "r"}},
+		protocol.MsgTypeSetClientDeploy:             protocol.SetClientDeployMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSetClientDeploy, ID: "r"}},
 		protocol.MsgTypeRevokeAllEnrolledKeys:       protocol.RevokeAllEnrolledKeysMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRevokeAllEnrolledKeys, ID: "r"}},
 		protocol.MsgTypeListPendingEnrollments:      protocol.ListPendingEnrollmentsMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListPendingEnrollments, ID: "r"}},
 		protocol.MsgTypeApproveEnrollment:           protocol.ApproveEnrollmentMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: "r"}},

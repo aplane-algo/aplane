@@ -93,7 +93,7 @@ func (m Model) showsEnrolledClients() bool {
 		view = m.screenUnderApproval()
 	}
 	switch view {
-	case ViewEnrolledClients, ViewRevokeClientConfirm, ViewImportClientKey:
+	case ViewEnrolledClients, ViewRevokeClientConfirm, ViewDeployConfirm, ViewImportClientKey:
 		return true
 	}
 	return false
@@ -229,8 +229,8 @@ func (m Model) handleRevokeAllEnrolledKeysResult(msg RevokeAllEnrolledKeysResult
 
 // handleEnrolledClientsKeys handles keyboard input on the enrolled-clients
 // screen. The cursor moves over waiting requests first, then enrolled keys;
-// a opens a request's approval, x rejects it, r revokes an enrolled key, A
-// revokes every key, i imports a public key file. There is no manual
+// a opens a request's approval, x rejects it, r revokes an enrolled key, d
+// lets it deploy or stops it, A revokes every key, i imports a public key file. There is no manual
 // refresh: the signer's enrollment_changed notification keeps the lists
 // current.
 func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -270,6 +270,17 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.clients.confirmLabel = key.Label
 			m.clients.confirmFocus = 0
 			m.viewState = ViewRevokeClientConfirm
+		}
+	case "d":
+		if key, ok := m.selectedEnrolledKey(); ok {
+			m.clients.status = ""
+			if key.MayDeploy {
+				return m, m.sendSetClientDeployCmd(key.Fingerprint, false)
+			}
+			m.clients.confirmKey = key.Fingerprint
+			m.clients.confirmLabel = key.Label
+			m.clients.confirmFocus = 0
+			m.viewState = ViewDeployConfirm
 		}
 	case "A":
 		if len(m.clients.keys) > 0 {
@@ -338,6 +349,44 @@ func (m Model) sendClientRevocation() (tea.Model, tea.Cmd) {
 		return m, m.sendRevokeAllEnrolledKeysCmd()
 	}
 	return m, m.sendRevokeEnrolledKeyCmd(m.clients.confirmKey)
+}
+
+// handleDeployConfirmKeys handles keyboard input on the confirmation that
+// letting a client key deploy goes through. Cancel is the default.
+func (m Model) handleDeployConfirmKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	allow := func() (tea.Model, tea.Cmd) {
+		m.viewState = ViewEnrolledClients
+		return m, m.sendSetClientDeployCmd(m.clients.confirmKey, true)
+	}
+	switch msg.String() {
+	case "esc", "n":
+		m.viewState = ViewEnrolledClients
+	case "tab", "left", "right", "h", "l":
+		m.clients.confirmFocus = (m.clients.confirmFocus + 1) % 2
+	case "enter", " ":
+		if m.clients.confirmFocus == 1 {
+			return allow()
+		}
+		m.viewState = ViewEnrolledClients
+	case "y":
+		return allow()
+	}
+	return m, nil
+}
+
+func (m Model) handleSetClientDeployResult(msg SetClientDeployResultMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case !msg.Success:
+		m.clients.status = fmt.Sprintf("Changing whether %s may deploy failed: %s", msg.Fingerprint, msg.Error)
+	case msg.MayDeploy:
+		m.clients.status = fmt.Sprintf("Client key %s may deploy.", msg.Fingerprint)
+	default:
+		m.clients.status = fmt.Sprintf("Client key %s may not deploy.", msg.Fingerprint)
+	}
+	if msg.Success {
+		m.lastError = ""
+	}
+	return m.refreshClients()
 }
 
 // Focus positions on the import form.

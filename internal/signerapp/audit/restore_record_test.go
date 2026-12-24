@@ -333,6 +333,16 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 			},
 		},
 		{
+			name: "client allowed to deploy",
+			log: func(a *AuditLogger) {
+				a.LogClientDeployChangedContext(adminserver.SessionContext{}, "SHA256:abc", "laptop", true)
+			},
+			want: map[string]any{
+				"event": string(AuditClientDeployChanged), "outcome": "allowed", "ssh_fingerprint": "SHA256:abc",
+				"client_label": "laptop", "role": "client",
+			},
+		},
+		{
 			name: "authorization denied without a resource ID or cause",
 			log: func(a *AuditLogger) {
 				a.LogAuthorizationDenied(adminserver.SessionContext{}, "keys.list", auth.Resource{Type: "key"}, "")

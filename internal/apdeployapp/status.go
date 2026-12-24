@@ -10,6 +10,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // NodeStatusCode is how a node's status read ended.
@@ -96,7 +97,10 @@ func (a *Agent) nodeStatus(ctx context.Context, node Node) NodeStatus {
 }
 
 func nodeErrorCode(err error) NodeStatusCode {
+	var status *signerclient.HTTPStatusError
 	switch {
+	case errors.As(err, &status) && status.Code == signerapi.ErrCodeDeployNotAllowed:
+		return NodeDeployNotAllowed
 	case errors.Is(err, sshtunnel.ErrKeyNotEnrolled):
 		return NodeNotEnrolled
 	case errors.Is(err, sshtunnel.ErrHostKeyMismatch):

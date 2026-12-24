@@ -198,9 +198,8 @@ func TestPlanRefusesAKeyListedByAnythingButASelector(t *testing.T) {
 	}
 }
 
-// A node that is locked or in recovery, or holds the agent's key as a
-// client's, is asked nothing more than its status, and one that locks while it
-// is read says so.
+// A node that is locked or in recovery is asked nothing more than its status,
+// and one that locks while it is read says so.
 func TestPlanNodesItCannotRead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*fakenode.Node)

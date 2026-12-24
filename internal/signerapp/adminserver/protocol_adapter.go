@@ -145,6 +145,23 @@ func ProtocolRevokeEnrolledKeyResultMessage(id string, closedConnections int, er
 	return result
 }
 
+func ProtocolSetClientDeployResultMessage(id, fingerprint string, mayDeploy bool, err error) protocol.SetClientDeployResultMessage {
+	result := protocol.SetClientDeployResultMessage{
+		BaseMessage: protocol.BaseMessage{
+			Type: protocol.MsgTypeSetClientDeployResult,
+			ID:   id,
+		},
+		Success:     err == nil,
+		Fingerprint: fingerprint,
+		MayDeploy:   mayDeploy,
+	}
+	if err != nil {
+		result.Code = protocol.CodeForError(err)
+		result.Error = err.Error()
+	}
+	return result
+}
+
 func ProtocolRevokeAllEnrolledKeysResultMessage(id string, revoked, closedConnections int, err error) protocol.RevokeAllEnrolledKeysResultMessage {
 	result := protocol.RevokeAllEnrolledKeysResultMessage{
 		BaseMessage: protocol.BaseMessage{

@@ -520,8 +520,9 @@ func TestRequestEnrollmentQueueIsCapped(t *testing.T) {
 }
 
 // A key asks to be enrolled, and the approval lands it in authorized_keys.
-// Over its tunnel the client lists keys, generates one, recorded as its own,
-// and reads the policy that governs it. Revoking it ends its tunnel and its
+// Over its tunnel the client lists keys and generates one, recorded as its own.
+// While the operator lets it deploy it reads the policy that governs its key,
+// over the same tunnel, and otherwise no deployment route answers it. Revoking it ends its tunnel and its
 // access, and when the same key asks again the request counts the key it
 // generated.
 func TestClientEnrollmentEndToEnd(t *testing.T) {
@@ -547,6 +548,20 @@ func TestClientEnrollmentEndToEnd(t *testing.T) {
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &signerStatus) != nil || signerStatus.Role != "client" {
 		t.Fatalf("GET /status = %d %s, want role client", status, body)
 	}
+	requireNoDeployment := func() {
+		t.Helper()
+		status, body := api.call(http.MethodGet, "/policy/context", "")
+		var refusal signerapi.ErrorResponse
+		if status != http.StatusForbidden || json.Unmarshal([]byte(body), &refusal) != nil ||
+			refusal.Code != signerapi.ErrCodeDeployNotAllowed || !strings.Contains(refusal.Error, node.fingerprint) {
+			t.Fatalf("GET /policy/context = %d %s, want deploy_not_allowed", status, body)
+		}
+	}
+	requireNoDeployment()
+	mustSetClientDeployViaIPC(t, node.ipc, node.fingerprint, true)
+	if data := readFileIfExists(t, node.env.AuthorizedKeysPath); !strings.Contains(data, "aplane-deploy ssh-ed25519 "+blob) {
+		t.Fatalf("authorized_keys does not hold the grant:\n%s", data)
+	}
 	if status, body := api.call(http.MethodGet, "/cosigners", ""); status != http.StatusOK {
 		t.Fatalf("GET /cosigners = %d %s", status, body)
 	}
@@ -568,6 +583,9 @@ func TestClientEnrollmentEndToEnd(t *testing.T) {
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &governing) != nil || governing.Source != signerapi.PolicySourceDefault || governing.Document == "" {
 		t.Fatalf("GET /policy/keys/<its key> = %d %s, want the default", status, body)
 	}
+	mustSetClientDeployViaIPC(t, node.ipc, node.fingerprint, false)
+	requireNoDeployment()
+	mustSetClientDeployViaIPC(t, node.ipc, node.fingerprint, true)
 	if closed := mustRevokeKeyViaIPC(t, node.ipc, node.fingerprint); closed != 1 {
 		t.Fatalf("revocation closed %d connections, want 1", closed)
 	}
@@ -592,6 +610,9 @@ func TestClientEnrollmentEndToEnd(t *testing.T) {
 	if approved := approveShownViaIPC(t, node.ipc, node.fingerprint, refused.Waiting.Label, ""); !approved.Success || approved.Label != "renamed" {
 		t.Fatalf("approval of the label now = %+v", approved)
 	}
+	// The key could deploy when it was revoked.
+	api = node.connect()
+	requireNoDeployment()
 }
 
 // An operator can enroll a key without a request from the client.
@@ -1316,6 +1337,20 @@ func mustImportClientKeyViaIPC(t *testing.T, ipcClient *transport.IPCClient, pub
 		t.Fatalf("import-client-key failed: %s", result.Error)
 	}
 	return result.Fingerprint, result.Label, result.Added
+}
+
+// mustSetClientDeployViaIPC lets an enrolled key deploy, or stops it.
+func mustSetClientDeployViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint string, mayDeploy bool) {
+	t.Helper()
+	id := fmt.Sprintf("deploy-%d", time.Now().UnixNano())
+	var result protocol.SetClientDeployResultMessage
+	ipcRequest(t, ipcClient, protocol.SetClientDeployMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSetClientDeploy, ID: id},
+		Fingerprint: fingerprint, MayDeploy: mayDeploy,
+	}, id, protocol.MsgTypeSetClientDeployResult, &result)
+	if !result.Success || result.MayDeploy != mayDeploy {
+		t.Fatalf("set-client-deploy %v = %+v", mayDeploy, result)
+	}
 }
 
 // mustRevokeKeyViaIPC revokes one enrolled key and returns how many live

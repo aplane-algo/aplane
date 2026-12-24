@@ -110,6 +110,74 @@ func TestEnrollAuthorizedKeyFailedStagingKeepsRegistry(t *testing.T) {
 	}
 }
 
+// The grant to deploy follows the registry's one rule in both directions: a
+// write that fails before the rename changes nothing, and one that fails after
+// it applies, reported as not durable, and is written again by the next call.
+func TestSetClientDeployFollowsTheRegistrysWrites(t *testing.T) {
+	defer func() { fsutil.TestHook = nil }()
+	fail := func(at fsutil.HookOp) {
+		fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
+			if op == at {
+				return errors.New("injected failure")
+			}
+			return nil
+		}
+	}
+	for _, want := range []bool{true, false} {
+		fsutil.TestHook = nil
+		ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+		key := testSSHKey(t)
+		fingerprint := ssh.FingerprintSHA256(key)
+		if _, err := enrollClient(ir, key, "laptop"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ir.SetClientDeploy(fingerprint, !want); err != nil {
+			t.Fatal(err)
+		}
+		inView := func() bool {
+			entry, ok := ir.EnrolledKey(auth.RoleClient, fingerprint)
+			return ok && entry.MayDeploy
+		}
+		onDisk := func() bool {
+			reg, err := clientregistry.Load(ir.RegistryPath(auth.RoleClient))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry, _ := reg.LookupFingerprint(fingerprint)
+			return entry.MayDeploy
+		}
+
+		fail(fsutil.OpRename)
+		if applied, err := ir.SetClientDeploy(fingerprint, want); applied || err == nil || errors.Is(err, ErrAppliedNotDurable) || inView() == want || onDisk() == want {
+			t.Fatalf("to %v, failed before the rename = (%v, %v), may deploy %v, on disk %v", want, applied, err, inView(), onDisk())
+		}
+		fsutil.TestHook = nil
+		if entry, err := ir.DurableClient(fingerprint); err != nil || entry.MayDeploy == want {
+			t.Fatalf("to %v, once writes recover = %+v, %v", want, entry, err)
+		}
+		fail(fsutil.OpDirSync)
+		if applied, err := ir.SetClientDeploy(fingerprint, want); !applied || !errors.Is(err, ErrAppliedNotDurable) || inView() != want || onDisk() != want {
+			t.Fatalf("to %v, failed after the rename = (%v, %v), may deploy %v, on disk %v", want, applied, err, inView(), onDisk())
+		}
+		if applied, err := ir.SetClientDeploy(fingerprint, want); applied || err == nil || inView() != want {
+			t.Fatalf("to %v, retried unsynced = (%v, %v), may deploy %v", want, applied, err, inView())
+		}
+		if _, err := ir.DurableClient(fingerprint); err == nil {
+			t.Fatal("DurableClient answered from an unsynced registry")
+		}
+		fsutil.TestHook = nil
+		if applied, err := ir.SetClientDeploy(fingerprint, want); applied || err != nil || inView() != want {
+			t.Fatalf("to %v, retried once syncs recover = (%v, %v), may deploy %v", want, applied, err, inView())
+		}
+		if entry, err := ir.DurableClient(fingerprint); err != nil || entry.MayDeploy != want || entry.Label != "laptop" {
+			t.Fatalf("DurableClient() = %+v, %v", entry, err)
+		}
+		if _, err := ir.SetClientDeploy("SHA256:nope", want); !errors.Is(err, clientregistry.ErrNotEnrolled) {
+			t.Fatalf("a key not enrolled = %v", err)
+		}
+	}
+}
+
 // While directory syncs keep failing, retrying an enrollment keeps failing
 // too, even though the file already holds the key: success is acknowledged
 // only once a sync has made the registry durable. A revocation retried in

@@ -63,7 +63,7 @@ var answeredInRecovery = []string{
 	"preview_restore", "prune_deleted_archive", "prune_generation_quarantine", "read_backup_chunk",
 	"reconcile_store", "reject_change", "reject_enrollment", "remove_asa", "restore_backup",
 	"revoke_all_enrolled_keys", "revoke_enrolled_key", "rollback_restore", "rotating_recover",
-	"save_policy_preset", "sign_response", "source_token_list", "source_token_remove", "source_token_set",
+	"save_policy_preset", "set_client_deploy", "sign_response", "source_token_list", "source_token_remove", "source_token_set",
 	"unlock", "update_admin_setting",
 }
 

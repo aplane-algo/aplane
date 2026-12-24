@@ -132,6 +132,7 @@ var codeWireValues = map[string]string{
 	"ResultCodeChangeKeyNotHeld":                "change_key_not_held",
 	"ResultCodeChangeContentMismatch":           "change_content_mismatch",
 	"ResultCodeChangeFilerNotEnrolled":          "change_filer_not_enrolled",
+	"ResultCodeDeployNotAllowed":                "deploy_not_allowed",
 	"ResultCodeChangeApplyFailed":               "change_apply_failed",
 	"ResultCodeReferenceInUse":                  "reference_in_use",
 	"ResultCodeReferenceNameHeld":               "reference_name_held",

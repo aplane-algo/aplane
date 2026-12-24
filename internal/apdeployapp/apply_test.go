@@ -296,6 +296,7 @@ func TestApplyRefusedFilings(t *testing.T) {
 		signerapi.ErrCodeInternal:              {http.StatusInternalServerError, StatusBlocked, CodeNodeUnhealthy, 1, true, NextNodeOperator},
 		signerapi.ErrCodeLocked:                {http.StatusForbidden, StatusBlocked, CodeNodeLocked, 1, true, NextNodeOperator},
 		signerapi.ErrCodeUnauthorized:          {http.StatusUnauthorized, StatusBlocked, CodeAgentRevoked, 1, true, NextNodeOperator},
+		signerapi.ErrCodeDeployNotAllowed:      {http.StatusForbidden, StatusBlocked, CodeDeployNotAllowed, 1, true, NextNodeOperator},
 		"a_newer_nodes_code":                   {http.StatusConflict, StatusBlocked, CodeNodeRefused, 1, true, NextFixDeployment},
 	} {
 		t.Run(code, func(t *testing.T) {

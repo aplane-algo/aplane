@@ -38,8 +38,8 @@ its own, which replaces the default for that key as a whole. A new key follows
 the default until a document of its own is in place.
 
 **You are an agent, not an admin.** You reach a node with an SSH key its
-operator enrolled as a client's. You can read, generate keys, and file
-**changes**: proposals to put policy documents in place, to add an asset to the
+operator enrolled as a client's and let deploy. You can read, generate keys, and
+file **changes**: proposals to put policy documents in place, to add an asset to the
 node's ASA set, or to import a cosigner reference. The node's operator approves
 or rejects each change in `apadmin`, and none takes effect before that.
 
@@ -49,7 +49,7 @@ Keys you generate exist at once.
 
 | Who | Does |
 |---|---|
-| A node's operator | Unlocks the node, enrolls clients, reviews changes, enables key types, adds networks, compares and backs up the node |
+| A node's operator | Unlocks the node, enrolls clients and says which may deploy, reviews changes, enables key types, adds networks, compares and backs up the node |
 | The person who runs apdeploy | Makes its SSH key, adds nodes and trusts their host keys, asks for enrollment, gives you the workspace |
 | An account's holder | Funds it, rekeys it, spends from it |
 | Whoever owns the deployment | Decides what it should be, and settles a conflict |
@@ -167,6 +167,7 @@ with its `line`), `problems` (of a deployment file),
 | `unavailable` | The node did not answer, or cannot now | Try later |
 | `unsettled` | The node kept changing while it was read | Try later |
 | `locked` | The node is locked or in recovery | Its operator unlocks or restores it |
+| `deploy_not_allowed` | The node's operator has not let your key deploy there. The detail names the key | The operator turns on "may deploy" for it in apadmin |
 | `node_refused` | The node refused the request: see `node_code` | As the detail says |
 | `outcome_unknown` | A write was not answered: the node may have done it | `list_keys` or `list_changes` shows whether it did |
 | `answer_too_large` | The result was too large to give. What the tool did stands | Ask for less |
@@ -384,6 +385,7 @@ An operation has an `id`, a `kind`, a `status`, and mostly a `code` and a
 | `node_unavailable` | The node did not answer, twice, or could not do it, as for an asset it cannot read |
 | `node_unhealthy` | The node failed: its operator looks at it |
 | `agent_revoked` | The node no longer enrolls your key |
+| `deploy_not_allowed` | The node's operator has not let your key deploy there: they turn on "may deploy" for it in apadmin |
 | `network_unknown` | The node maps no such network |
 | `network_genesis_differs` | Two nodes take the network's name for different chains |
 | `label_ambiguous` | Several keys have the label |
@@ -444,7 +446,7 @@ A change, as `list_changes` gives it, has a `state`:
 | `withdrawn` | You withdrew it |
 | `expired` | Nobody decided it in time |
 | `stale` | What it was written against has changed. A `pending` one may be marked `stale` too: it cannot be approved |
-| `revoked` | Your enrollment was revoked while it waited |
+| `revoked` | Your key was revoked, or may no longer deploy |
 
 `unresolved` lists checks not made in full:
 
@@ -473,7 +475,8 @@ A change, as `list_changes` gives it, has a `state`:
 ## 7. What only people do
 
 No tool does these, and none can be made to: making the agent's key, adding or
-removing a node and trusting its host key, enrolling, approving a change,
+removing a node and trusting its host key, enrolling, letting a key deploy,
+approving a change,
 unlocking a node, funding, signing and rekeying. Tell the person the command or
 the step, and who does it. A node is an endpoint in the person's `apshell`:
 

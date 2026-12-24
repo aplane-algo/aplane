@@ -73,6 +73,8 @@ const (
 	AuditClientEnrolled                   AuditEventType = "CLIENT_ENROLLED"
 	AuditClientEnrollmentRejected         AuditEventType = "CLIENT_ENROLLMENT_REJECTED"
 	AuditClientKeyRevoked                 AuditEventType = "CLIENT_KEY_REVOKED"
+	AuditClientDeployIntent               AuditEventType = "CLIENT_DEPLOY_INTENT"
+	AuditClientDeployChanged              AuditEventType = "CLIENT_DEPLOY_CHANGED"
 	AuditKeyGenerated                     AuditEventType = "KEY_GENERATED"
 	AuditKeyDeleted                       AuditEventType = "KEY_DELETED"
 	AuditKeyImported                      AuditEventType = "KEY_IMPORTED"
@@ -179,7 +181,7 @@ type AuditEntry struct {
 	SkippedKeysOmitted    int    `json:"skipped_keys_omitted,omitempty"`
 	GroupTxIDsOmitted     int    `json:"group_txids_omitted,omitempty"`
 	SuppressedCount       int    `json:"suppressed_count,omitempty"` // *_SUPPRESSED: what was not logged individually
-	ClientLabel           string `json:"client_label,omitempty"`     // CLIENT_ENROLLED / CLIENT_KEY_REVOKED: display label of the key
+	ClientLabel           string `json:"client_label,omitempty"`     // CLIENT_ENROLLED / CLIENT_KEY_REVOKED / CLIENT_DEPLOY_*: display label of the key
 	ClosedConnections     int    `json:"closed_connections,omitempty"`
 	// SESSION_CONNECTED / SESSION_DISCONNECTED for an SSH client connection:
 	// the SHA256 fingerprint of the client key that opened it (an enrolled
@@ -1307,6 +1309,30 @@ func (a *AuditLogger) LogClientKeyRevokedContext(ctx adminserver.SessionContext,
 	entry.ClientLabel = label
 	entry.ClosedConnections = closedConnections
 	a.Log(entry)
+}
+
+// LogClientDeployIntentDurable records, durably and before it is granted, that
+// an admin session lets an enrolled client key deploy.
+func (a *AuditLogger) LogClientDeployIntentDurable(ctx adminserver.SessionContext, sshFingerprint, label string) error {
+	return a.logDurable(clientDeployEntry(ctx, AuditClientDeployIntent, "requested", sshFingerprint, label))
+}
+
+// LogClientDeployChangedContext logs that an admin session let an enrolled
+// client key deploy, or stopped it.
+func (a *AuditLogger) LogClientDeployChangedContext(ctx adminserver.SessionContext, sshFingerprint, label string, mayDeploy bool) {
+	outcome := "removed"
+	if mayDeploy {
+		outcome = "allowed"
+	}
+	a.Log(clientDeployEntry(ctx, AuditClientDeployChanged, outcome, sshFingerprint, label))
+}
+
+func clientDeployEntry(ctx adminserver.SessionContext, event AuditEventType, outcome, sshFingerprint, label string) AuditEntry {
+	entry := sessionAuditFields(ctx)
+	entry.Role = string(auth.RoleClient)
+	entry.Event, entry.Outcome = event, outcome
+	entry.SSHFingerprint, entry.ClientLabel = sshFingerprint, label
+	return entry
 }
 
 // LogKeyGenerated logs a key generation event.

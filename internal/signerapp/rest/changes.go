@@ -228,6 +228,8 @@ func changeError(code, message string, problems []adminproto.PolicyProblem) *svc
 		return lockedError()
 	case protocol.ErrCodeAuthorizationDenied:
 		return &svcerr.Error{Kind: svcerr.KindUnauthorized, Message: "the connection's key was revoked"}
+	case protocol.ResultCodeDeployNotAllowed:
+		return &svcerr.Error{Kind: svcerr.KindDeployNotAllowed, Message: message}
 	case protocol.ResultCodeChangeNotDurable:
 		return &svcerr.Error{Kind: svcerr.KindUnavailable, Message: message}
 	case protocol.ResultCodeChangeQueueUnavailable, protocol.ResultCodeRecoveryBlocked,

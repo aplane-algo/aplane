@@ -265,6 +265,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case EnrolledKeysListMsg:
 		return m.handleEnrolledKeysList(msg)
 
+	case SetClientDeployResultMsg:
+		return m.handleSetClientDeployResult(msg)
+
 	case RevokeEnrolledKeyResultMsg:
 		return m.handleRevokeEnrolledKeyResult(msg)
 
@@ -640,6 +643,8 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleEnrolledClientsKeys(msg)
 	case ViewRevokeClientConfirm:
 		return m.handleRevokeClientConfirmKeys(msg)
+	case ViewDeployConfirm:
+		return m.handleDeployConfirmKeys(msg)
 	case ViewImportClientKey:
 		return m.handleImportClientKeyKeys(msg)
 	case ViewLockConfirm:
@@ -755,6 +760,7 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewDeleteConfirm,
 		ViewDeleting,
 		ViewRevokeClientConfirm,
+		ViewDeployConfirm,
 		ViewImportClientKey,
 		ViewLockConfirm,
 		ViewDisplaceConfirm,

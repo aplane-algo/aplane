@@ -198,6 +198,9 @@ func (p *planner) nodeBlocked(op *Op, node string) bool {
 	case summary.Read == NodeLocked:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeLocked, summary.Detail
 		return true
+	case summary.Read == NodeDeployNotAllowed:
+		op.Status, op.Code, op.Detail = StatusBlocked, CodeDeployNotAllowed, node+": "+summary.Detail
+		return true
 	case p.patience[node] <= 0:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeSlow, node+": "+summary.Detail
 		return true

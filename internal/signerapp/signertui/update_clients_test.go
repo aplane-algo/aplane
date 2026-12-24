@@ -4,11 +4,13 @@
 package tui
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -24,6 +26,7 @@ func TestEnrollmentChangedRefreshesClientsScreenOnly(t *testing.T) {
 	}{
 		{"enrolled clients", func(m Model) Model { m.viewState = ViewEnrolledClients; return m }, true},
 		{"revoke confirm", func(m Model) Model { m.viewState = ViewRevokeClientConfirm; return m }, true},
+		{"deploy confirm", func(m Model) Model { m.viewState = ViewDeployConfirm; return m }, true},
 		{"import key", func(m Model) Model { m.viewState = ViewImportClientKey; return m }, true},
 		{"request popup over enrolled clients", func(m Model) Model {
 			m.viewState = ViewEnrolledClients
@@ -97,6 +100,78 @@ func TestKeyListCShortcutOpensEnrolledClients(t *testing.T) {
 	next, _ = admin.handleAdminPanelKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
 	if next.(Model).viewState != ViewAdminPanel {
 		t.Fatalf("settings still binds c: view = %v", next.(Model).viewState)
+	}
+}
+
+// d on an enrolled key lets it deploy only once a dialog that says what that
+// allows is answered yes, and opens on CANCEL; on a key that may deploy it stops
+// it at once. The screen says how each went.
+func TestDeployKeyConfirmsOnlyTurningOn(t *testing.T) {
+	const fingerprint = "SHA256:RealRealRealRealRealRealRealRealRealReal123"
+	clients := func(mayDeploy bool) (Model, func(tea.Cmd) string) {
+		ipc, written := wireClient(t)
+		m := sizedForTest(t, Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, adminClient: ipc, clients: clientsState{
+			keys: []protocol.EnrolledKeyInfo{{Fingerprint: fingerprint, Label: "ops\u202elaptop", KeyType: "ssh-ed25519", MayDeploy: mayDeploy}},
+		}}, MinWidth, MinHeight)
+		return m, written
+	}
+	requireSent := func(written func(tea.Cmd) string, cmd tea.Cmd, mayDeploy bool) {
+		t.Helper()
+		var sent protocol.SetClientDeployMessage
+		if err := json.Unmarshal([]byte(written(cmd)), &sent); err != nil || sent.Fingerprint != fingerprint || sent.MayDeploy != mayDeploy {
+			t.Fatalf("sent %+v, %v; want %v", sent, err, mayDeploy)
+		}
+	}
+	yes := []func(m Model) (tea.Model, tea.Cmd){
+		func(m Model) (tea.Model, tea.Cmd) { return m.handleDeployConfirmKeys(runes("y")) },
+		func(m Model) (tea.Model, tea.Cmd) {
+			next, _ := m.handleDeployConfirmKeys(tea.KeyMsg{Type: tea.KeyTab})
+			return next.(Model).handleDeployConfirmKeys(tea.KeyMsg{Type: tea.KeyEnter})
+		},
+	}
+	for _, confirm := range yes {
+		m, written := clients(false)
+		next, cmd := m.handleEnrolledClientsKeys(runes("d"))
+		m = next.(Model)
+		if m.viewState != ViewDeployConfirm || cmd != nil {
+			t.Fatalf("d opened %v, sent %v", m.viewState, cmd != nil)
+		}
+		view := requireFits(t, m, MinWidth, MinHeight)
+		flat := strings.Join(strings.Fields(strings.ReplaceAll(view, "║", " ")), " ")
+		for _, want := range []string{"Key: " + fingerprint, `Label: "ops\u202elaptop"`, apadminapp.MayDeployEffect, "> CANCEL"} {
+			if !strings.Contains(flat, want) {
+				t.Fatalf("the dialog lacks %q:\n%s", want, view)
+			}
+		}
+		for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyEsc}, runes("n")} {
+			if next, cmd := m.handleDeployConfirmKeys(key); cmd != nil || next.(Model).viewState != ViewEnrolledClients {
+				t.Fatalf("%s on CANCEL: view %v, sent %v", key, next.(Model).viewState, cmd != nil)
+			}
+		}
+		next, cmd = confirm(m)
+		if next.(Model).viewState != ViewEnrolledClients || cmd == nil {
+			t.Fatal("a yes did not send it")
+		}
+		requireSent(written, cmd, true)
+	}
+
+	m, written := clients(true)
+	next, cmd := m.handleEnrolledClientsKeys(runes("d"))
+	if next.(Model).viewState != ViewEnrolledClients || cmd == nil {
+		t.Fatalf("d on a key that may deploy opened %v", next.(Model).viewState)
+	}
+	requireSent(written, cmd, false)
+
+	for want, msg := range map[string]SetClientDeployResultMsg{
+		"Client key " + fingerprint + " may deploy.":                        {Success: true, Fingerprint: fingerprint, MayDeploy: true},
+		"Client key " + fingerprint + " may not deploy.":                    {Success: true, Fingerprint: fingerprint},
+		"Changing whether " + fingerprint + " may deploy failed: disk full": {Error: "disk full", Fingerprint: fingerprint, MayDeploy: true},
+	} {
+		next, cmd := m.Update(msg)
+		if got := next.(Model); got.clients.status != want || cmd == nil {
+			t.Errorf("status = %q, want %q", got.clients.status, want)
+		}
+		requireFits(t, next.(Model), MinWidth, MinHeight)
 	}
 }
 

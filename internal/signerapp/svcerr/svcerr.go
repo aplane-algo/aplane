@@ -38,6 +38,7 @@ const (
 	KindLabelInUse               Kind = signerapi.ErrCodeLabelInUse
 	KindPolicySnapshotChanged    Kind = signerapi.ErrCodePolicySnapshotChanged
 	KindAssetInSet               Kind = signerapi.ErrCodeAssetInSet
+	KindDeployNotAllowed         Kind = signerapi.ErrCodeDeployNotAllowed
 	KindRateLimited              Kind = signerapi.ErrCodeRateLimited
 	KindPolicyInvalid            Kind = signerapi.ErrCodePolicyInvalid
 	KindNoChange                 Kind = signerapi.ErrCodeNoChange
@@ -83,7 +84,7 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusTooManyRequests
 	case KindUnauthorized:
 		return http.StatusUnauthorized
-	case KindForbidden, KindLocked, KindRekeyTargetNotValid, KindKeyDeleteRefused:
+	case KindForbidden, KindLocked, KindRekeyTargetNotValid, KindKeyDeleteRefused, KindDeployNotAllowed:
 		return http.StatusForbidden
 	case KindNotFound:
 		return http.StatusNotFound

@@ -77,6 +77,7 @@ var dispatchTable = map[string]dispatchFunc{
 
 	protocol.MsgTypeListEnrolledKeys:       typed("list enrolled keys", (*Session).HandleListEnrolledKeys),
 	protocol.MsgTypeRevokeEnrolledKey:      typed("revoke enrolled key", (*Session).HandleRevokeEnrolledKey),
+	protocol.MsgTypeSetClientDeploy:        typed("set client deploy", (*Session).HandleSetClientDeploy),
 	protocol.MsgTypeRevokeAllEnrolledKeys:  typed("revoke all enrolled keys", (*Session).HandleRevokeAllEnrolledKeys),
 	protocol.MsgTypeListPendingEnrollments: typed("list pending enrollments", (*Session).HandleListPendingEnrollments),
 	protocol.MsgTypeApproveEnrollment:      typed("approve enrollment", (*Session).HandleApproveEnrollment),

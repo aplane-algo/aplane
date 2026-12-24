@@ -5,6 +5,7 @@ package apadminapp
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,7 +109,10 @@ func TestClientsListShowsRolesAndGeneratedKeys(t *testing.T) {
 				{Fingerprint: "SHA256:lockedclient", Role: "client", KeyType: "ssh-ed25519"},
 			}
 		case *protocol.EnrolledKeysListMessage:
-			result.Keys = []protocol.EnrolledKeyInfo{{Fingerprint: "SHA256:enrolled", Role: "client", KeyType: "ssh-ed25519", Label: hostileLabel}}
+			result.Keys = []protocol.EnrolledKeyInfo{
+				{Fingerprint: "SHA256:enrolled", Role: "client", KeyType: "ssh-ed25519", Label: hostileLabel},
+				{Fingerprint: "SHA256:deployer", Role: "client", KeyType: "ssh-ed25519", MayDeploy: true, Connected: true},
+			}
 		}
 		return nil
 	}}
@@ -121,7 +125,8 @@ func TestClientsListShowsRolesAndGeneratedKeys(t *testing.T) {
 		"            generated 3 aplane key(s) here",
 		"  pending   client  SHA256:lockedclient",
 		"            generated keys unknown while the signer is locked",
-		"  enrolled  client  SHA256:enrolled",
+		"  enrolled  client  SHA256:enrolled  ssh-ed25519\n",
+		"  enrolled  client  SHA256:deployer  ssh-ed25519  (may deploy)  (connected)\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("clients list lacks %q:\n%s", want, stdout.String())
@@ -133,6 +138,71 @@ func TestClientsListShowsRolesAndGeneratedKeys(t *testing.T) {
 		}
 		if strings.HasPrefix(strings.TrimLeft(line, " "), "FAKEADDRESS") {
 			t.Errorf("a client's label reads as a row: %q", line)
+		}
+	}
+}
+
+// clients deploy on says what it allows and sends it once confirmed; off, and
+// on for a key that may deploy already, ask nothing. A refusal is an error.
+func TestClientsDeploy(t *testing.T) {
+	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for _, tc := range []struct {
+		name        string
+		ask         string
+		fingerprint string
+		before      bool
+		confirm     func(string) (bool, error)
+		answer      protocol.SetClientDeployResultMessage
+		asked, sent bool
+		said, err   string
+	}{
+		{name: "on", ask: "on", asked: true, sent: true, answer: protocol.SetClientDeployResultMessage{Success: true, MayDeploy: true}, said: "key " + fp + " may deploy\n"},
+		{name: "on already", ask: "on", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{Success: true, MayDeploy: true}, said: "key " + fp + " may deploy\n"},
+		{name: "off", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{Success: true}, said: "key " + fp + " may not deploy\n"},
+		{name: "not confirmed", ask: "on", confirm: func(string) (bool, error) { return false, nil }, asked: true, err: "not changed"},
+		{name: "no terminal", ask: "on", confirm: func(string) (bool, error) { return false, errors.New("no terminal") }, asked: true, err: "no terminal"},
+		{name: "not enrolled", ask: "on", fingerprint: "SHA256:other", err: "is not enrolled"},
+		{name: "refused", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{MayDeploy: true, Error: "the key may still deploy"}, err: "the key may still deploy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sent []protocol.SetClientDeployMessage
+			requester := &fakeRequester{handle: func(message, result any) error {
+				switch result := result.(type) {
+				case *protocol.EnrolledKeysListMessage:
+					result.Keys = []protocol.EnrolledKeyInfo{{Fingerprint: fp, Label: hostileLabel, MayDeploy: tc.before}}
+				case *protocol.SetClientDeployResultMessage:
+					sent = append(sent, message.(protocol.SetClientDeployMessage))
+					*result = tc.answer
+				}
+				return nil
+			}}
+			fingerprint := fp
+			if tc.fingerprint != "" {
+				fingerprint = tc.fingerprint
+			}
+			var shown []string
+			var stderr bytes.Buffer
+			err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}, ConfirmOnTerminal: func(message string) (bool, error) {
+				shown = append(shown, message)
+				if tc.confirm != nil {
+					return tc.confirm(message)
+				}
+				return true, nil
+			}}).Run("clients", []string{"deploy", tc.ask, fingerprint})
+			if (err != nil) != (tc.err != "") || (err != nil && !strings.Contains(err.Error(), tc.err)) || stderr.String() != tc.said {
+				t.Fatalf("clients deploy = %v, said %q", err, stderr.String())
+			}
+			if (len(shown) == 1) != tc.asked || (tc.asked && (!strings.Contains(shown[0], MayDeployEffect) || !strings.Contains(shown[0], fp) || !termsafe.PrintableASCII(strings.ReplaceAll(shown[0], "\n", "")))) {
+				t.Errorf("asked %q", shown)
+			}
+			if (len(sent) == 1) != tc.sent || (tc.sent && (sent[0].Fingerprint != fp || sent[0].MayDeploy != (tc.ask == "on"))) {
+				t.Errorf("sent %+v", sent)
+			}
+		})
+	}
+	for _, args := range [][]string{{"deploy"}, {"deploy", "on"}, {"deploy", fp}, {"deploy", "yes", fp}, {"deploy", "on", fp, fp}, {"deploy", "on", "laptop"}} {
+		if _, err := parseClients(args); err == nil || !strings.HasPrefix(err.Error(), "usage: apadmin clients deploy <on|off>") {
+			t.Errorf("clients %q = %v, want usage", args, err)
 		}
 	}
 }

@@ -96,6 +96,9 @@ func startApplyNode(t *testing.T) *applyNode {
 	if _, _, _, err := server.productRuntime().ApproveEnrollment(key.Fingerprint, auth.RoleClient, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := server.productRuntime().SetClientDeploy(key.Fingerprint, true); err != nil {
+		t.Fatal(err)
+	}
 	return n
 }
 

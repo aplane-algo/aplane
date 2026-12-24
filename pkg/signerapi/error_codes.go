@@ -75,6 +75,11 @@ const (
 	// Nothing was deleted; it can succeed once an operator prunes the archive.
 	ErrCodeDeletedArchiveFull = "deleted_archive_full"
 
+	// ErrCodeDeployNotAllowed refuses a request to a deployment route from a
+	// client key the operator has not allowed to deploy on this node. The
+	// message names the key; the operator allows it in apadmin.
+	ErrCodeDeployNotAllowed = "deploy_not_allowed"
+
 	// ErrCodePolicySnapshotChanged refuses a policy read that named a
 	// snapshot the node has moved on from: its policy, ASA set or network
 	// mapping changed. Read the context again.

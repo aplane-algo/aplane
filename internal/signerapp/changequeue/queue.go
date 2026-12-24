@@ -771,7 +771,7 @@ func (q *Queue) Finish(id string, outcome State, generationID, reason string, no
 }
 
 // Retire ends every pending proposal of filer at now, as its client was
-// revoked, and returns the records it ended.
+// revoked or may no longer deploy, and returns the records it ended.
 func (q *Queue) Retire(filer string, now time.Time) (*Queue, []Record) {
 	next := q.clone()
 	var retired []Record

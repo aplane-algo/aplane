@@ -1045,8 +1045,11 @@ func TestPlanNodeStates(t *testing.T) {
 		status OpStatus
 		code   OpCode
 	}{
-		"locked":      {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, StatusBlocked, CodeNodeLocked},
-		"unreadable":  {func(n *fakenode.Node) { n.Fail("/keys", http.StatusInternalServerError, "internal") }, NodeUnavailable, StatusBlocked, CodeNodeUnreadable},
+		"locked":     {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, StatusBlocked, CodeNodeLocked},
+		"unreadable": {func(n *fakenode.Node) { n.Fail("/keys", http.StatusInternalServerError, "internal") }, NodeUnavailable, StatusBlocked, CodeNodeUnreadable},
+		"not let deploy": {func(n *fakenode.Node) {
+			n.Fail("/cosigners", http.StatusForbidden, signerapi.ErrCodeDeployNotAllowed)
+		}, NodeDeployNotAllowed, StatusBlocked, CodeDeployNotAllowed},
 		"wrong role":  {func(n *fakenode.Node) { n.SetRole(noderole.RoleCosigner) }, NodeOK, StatusConflict, CodeNodeRoleMismatch},
 		"not settled": {func(n *fakenode.Node) { n.OnRead(func(path string) { n.BumpRevision() }) }, NodeUnsettled, StatusBlocked, CodeNodeUnsettled},
 		"policy moving": {func(n *fakenode.Node) {

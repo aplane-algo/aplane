@@ -164,9 +164,11 @@ func (m Model) viewFooterText() string {
 	case ViewDeleteConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Delete | n/esc: Cancel"
 	case ViewEnrolledClients:
-		return "up/down: Select | r: Revoke selected | A: Revoke all | esc: Back"
+		return "up/down: Select | d: May deploy | r: Revoke | A: Revoke all | esc: Back"
 	case ViewRevokeClientConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Revoke | n/esc: Cancel"
+	case ViewDeployConfirm:
+		return "left/right/tab: Focus | enter/space: Select | y: Allow | n/esc: Cancel"
 	case ViewImportClientKey:
 		return "Tab: Next | ctrl+o: Browse | Enter: Continue | Esc: Cancel"
 	case ViewLockConfirm:

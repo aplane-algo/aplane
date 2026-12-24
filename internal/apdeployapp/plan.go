@@ -85,6 +85,9 @@ const (
 	// keys either; Detail says which when the node does. Its operator unlocks
 	// or restores it.
 	CodeNodeLocked OpCode = "node_locked"
+	// CodeDeployNotAllowed: the node's operator has not let the agent's key
+	// deploy there. Detail names the key.
+	CodeDeployNotAllowed OpCode = "deploy_not_allowed"
 	// CodeNodeRoleMismatch: the node's role is not the one the file
 	// declares.
 	CodeNodeRoleMismatch OpCode = "node_role_mismatch"
@@ -310,6 +313,9 @@ const (
 	NodeUnsettled NodeStatusCode = "unsettled"
 	// NodeLocked: the node is locked, or in recovery.
 	NodeLocked NodeStatusCode = "locked"
+	// NodeDeployNotAllowed: the node's operator has not let the agent's key
+	// deploy there, so it shows none of its policy.
+	NodeDeployNotAllowed NodeStatusCode = "deploy_not_allowed"
 )
 
 // NetworkSummary is a network the deployment names: its chain, which every

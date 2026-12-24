@@ -452,6 +452,8 @@ func (m Model) renderViewContent() string {
 		content = m.renderEnrolledClients()
 	case ViewRevokeClientConfirm:
 		content = m.renderRevokeClientConfirm()
+	case ViewDeployConfirm:
+		content = m.renderDeployConfirm()
 	case ViewImportClientKey:
 		content = m.renderImportClientKey()
 	case ViewLockConfirm:

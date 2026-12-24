@@ -252,6 +252,7 @@ func (s signerAdminServices) EnrolledKeys() []protocol.EnrolledKeyInfo {
 			Label:       entry.Label,
 			KeyType:     entry.Key.Type(),
 			Connected:   connected[entry.Fingerprint] > 0,
+			MayDeploy:   entry.MayDeploy,
 		})
 	}
 	return out
@@ -259,6 +260,10 @@ func (s signerAdminServices) EnrolledKeys() []protocol.EnrolledKeyInfo {
 
 func (s signerAdminServices) RevokeEnrolledKey(ctx adminserver.SessionContext, fingerprint string) (int, error) {
 	return s.signer.enrollmentService().Revoke(ctx, fingerprint)
+}
+
+func (s signerAdminServices) SetClientDeploy(ctx adminserver.SessionContext, fingerprint string, mayDeploy bool) (bool, error) {
+	return s.signer.enrollmentService().SetDeploy(ctx, fingerprint, mayDeploy)
 }
 
 func (s signerAdminServices) RevokeAllEnrolledKeys(ctx adminserver.SessionContext) (int, int, error) {

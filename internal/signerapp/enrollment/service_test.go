@@ -31,6 +31,7 @@ type auditRecorder struct {
 	events     []string
 	label      string
 	remoteAddr string
+	intentErr  error
 }
 
 func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, label, remoteAddr string) {
@@ -53,7 +54,19 @@ func (a *auditRecorder) LogClientKeyRevokedContext(_ adminserver.SessionContext,
 	a.label = label
 }
 
-// fakeRegistry answers each Registry method from its fields.
+func (a *auditRecorder) LogClientDeployIntentDurable(_ adminserver.SessionContext, fp, label string) error {
+	a.events = append(a.events, "deploy intent "+fp)
+	a.label = label
+	return a.intentErr
+}
+
+func (a *auditRecorder) LogClientDeployChangedContext(_ adminserver.SessionContext, fp, label string, mayDeploy bool) {
+	a.events = append(a.events, fmt.Sprintf("deploy %s %v", fp, mayDeploy))
+	a.label = label
+}
+
+// fakeRegistry answers each Registry method from its fields. deploy holds
+// the client keys and whether each may deploy.
 type fakeRegistry struct {
 	queue    func(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (bool, bool, error)
 	approve  func(fingerprint string, role auth.Role, shownLabel, label string) (enrollqueue.Entry, bool, bool, error)
@@ -63,6 +76,32 @@ type fakeRegistry struct {
 	imported func(key ssh.PublicKey, label string) (bool, bool, error)
 	pending  []enrollqueue.Entry
 	approved int
+	deploy   map[string]bool
+	set      func(mayDeploy bool) (applied bool, err error)
+}
+
+func (r *fakeRegistry) EnrolledKey(_ auth.Role, fingerprint string) (clientregistry.Entry, bool) {
+	mayDeploy, ok := r.deploy[fingerprint]
+	return clientregistry.Entry{Fingerprint: fingerprint, Label: "builder", MayDeploy: mayDeploy}, ok
+}
+
+func (r *fakeRegistry) DurableClient(fingerprint string) (clientregistry.Entry, error) {
+	entry, ok := r.EnrolledKey(auth.RoleClient, fingerprint)
+	if !ok {
+		return clientregistry.Entry{}, clientregistry.ErrNotEnrolled
+	}
+	return entry, nil
+}
+
+func (r *fakeRegistry) SetClientDeploy(fingerprint string, mayDeploy bool) (bool, error) {
+	if _, ok := r.deploy[fingerprint]; !ok {
+		return false, clientregistry.ErrNotEnrolled
+	}
+	applied, err := r.set(mayDeploy)
+	if applied {
+		r.deploy[fingerprint] = mayDeploy
+	}
+	return applied, err
 }
 
 func (r *fakeRegistry) PendingEnrollments() []enrollqueue.Entry { return r.pending }
@@ -293,7 +332,7 @@ type fakeRetirer struct {
 	err    error
 }
 
-func (r fakeRetirer) RetireUnenrolledChangesLocked(_ context.Context, principal string) error {
+func (r fakeRetirer) RetireChangesLocked(_ context.Context, principal string) error {
 	*r.events = append(*r.events, fmt.Sprintf("retire %s locked=%v", principal, r.lock.held))
 	return r.err
 }
@@ -363,6 +402,106 @@ func TestEnrollingEndsTheKeysEarlierChangesFirst(t *testing.T) {
 		w.svc.Changes = fakeRetirer{lock: w.lock, events: &w.events, err: failed}
 		if err := enroll(w); !errors.Is(err, failed) || len(w.events) != 1 || len(w.audit.events) != 0 || w.lock.held {
 			t.Fatalf("%s: %v, did %v, audited %v; want the retirement's failure and nothing enrolled", name, err, w.events, w.audit.events)
+		}
+	}
+}
+
+// deployCase is one SetDeploy call: whether the key may deploy before it,
+// what fails, and what must be done, in order, answered and audited.
+type deployCase struct {
+	name             string
+	before, ask      bool
+	intent, retire   error
+	set              error // with applied, what the registry's write answers
+	applied          bool
+	did, audited     []string
+	now              bool
+	wantErr          error
+	wantCode, notice string
+}
+
+// Letting a key deploy records the intent, ends the key's earlier changes and
+// publishes, in that order and under the store mutation lock, and any failure
+// before the last grants nothing. Stopping it publishes first, outside the
+// lock, and then ends its pending changes under it, unless the publish did not
+// apply.
+func TestSetDeployOrder(t *testing.T) {
+	const fp = "SHA256:abc"
+	const retired = "retire client:" + fp + " locked=true"
+	failed := errors.New("failed")
+	notDurable := fmt.Errorf("%w: failed", productruntime.ErrAppliedNotDurable)
+	for _, tc := range []deployCase{
+		{name: "on", ask: true, applied: true, now: true,
+			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp, "deploy " + fp + " true"}},
+		{name: "on, not durable", ask: true, applied: true, set: notDurable, now: true, wantErr: productruntime.ErrAppliedNotDurable,
+			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp, "deploy " + fp + " true"}},
+		{name: "on, not written", ask: true, set: failed, wantErr: failed, notice: "was not allowed to deploy",
+			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp}},
+		{name: "on, no intent", ask: true, intent: failed, wantErr: failed, wantCode: protocol.ResultCodeAuditWriteFailed, notice: "was not allowed to deploy",
+			audited: []string{"deploy intent " + fp}},
+		{name: "on, earlier changes not ended", ask: true, retire: failed, wantErr: failed, notice: "was not allowed to deploy",
+			did: []string{retired}, audited: []string{"deploy intent " + fp}},
+		{name: "on already", before: true, ask: true, now: true},
+		{name: "off", before: true, applied: true,
+			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
+		{name: "off, not durable", before: true, applied: true, set: notDurable, wantErr: productruntime.ErrAppliedNotDurable,
+			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
+		{name: "off, not written", before: true, set: failed, now: true, wantErr: failed, notice: "the key may still deploy",
+			did: []string{"publish false locked=false"}},
+		{name: "off, changes not ended", before: true, applied: true, retire: failed, wantErr: failed, notice: "may no longer deploy, but its pending changes were not ended",
+			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
+		{name: "off already", did: []string{"publish false locked=false", retired}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lock := &recordingLock{}
+			var did, changed []string
+			audit := &auditRecorder{intentErr: tc.intent}
+			registry := &fakeRegistry{deploy: map[string]bool{fp: tc.before}, set: func(mayDeploy bool) (bool, error) {
+				did = append(did, fmt.Sprintf("publish %v locked=%v", mayDeploy, lock.held))
+				return tc.applied, tc.set
+			}}
+			svc := Service{Registry: registry, MutationLock: lock, AuditLog: audit,
+				Changes: fakeRetirer{lock: lock, events: &did, err: tc.retire},
+				Changed: func(reason, fingerprint string) { changed = append(changed, reason+" "+fingerprint) }}
+			now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, tc.ask)
+			if now != tc.now || !errors.Is(err, tc.wantErr) || lock.held {
+				t.Fatalf("SetDeploy() = %v, %v, lock held %v", now, err, lock.held)
+			}
+			if tc.wantErr != nil && !strings.Contains(err.Error(), tc.notice) {
+				t.Errorf("error = %q, want it to say %q", err, tc.notice)
+			}
+			if tc.wantCode != "" && protocol.CodeForError(err) != tc.wantCode {
+				t.Errorf("code = %q, want %q", protocol.CodeForError(err), tc.wantCode)
+			}
+			if !slices.Equal(did, tc.did) {
+				t.Errorf("did %q, want %q", did, tc.did)
+			}
+			if !slices.Equal(audit.events, tc.audited) || (len(audit.events) != 0 && audit.label != "builder") {
+				t.Errorf("audited %q for %q, want %q", audit.events, audit.label, tc.audited)
+			}
+			if want := tc.applied; (len(changed) == 1) != want || (want && changed[0] != protocol.EnrollmentChangeDeploy+" "+fp) {
+				t.Errorf("announced %q, applied %v", changed, want)
+			}
+		})
+	}
+}
+
+// Without an audit log no key is let deploy, and one is stopped all the same;
+// a key not enrolled is refused either way.
+func TestSetDeployWithoutAnAuditLogOrAKey(t *testing.T) {
+	const fp = "SHA256:abc"
+	registry := &fakeRegistry{deploy: map[string]bool{fp: false}, set: func(bool) (bool, error) { return true, nil }}
+	svc := Service{Registry: registry, MutationLock: &recordingLock{}}
+	if now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, true); now || protocol.CodeForError(err) != protocol.ResultCodeAuditUnavailable {
+		t.Fatalf("on without an audit log = %v, %v", now, err)
+	}
+	registry.deploy[fp] = true
+	if now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, false); now || err != nil {
+		t.Fatalf("off without an audit log = %v, %v", now, err)
+	}
+	for _, mayDeploy := range []bool{true, false} {
+		if now, err := svc.SetDeploy(adminserver.SessionContext{}, "SHA256:other", mayDeploy); now || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+			t.Fatalf("a key not enrolled = %v, %v", now, err)
 		}
 	}
 }

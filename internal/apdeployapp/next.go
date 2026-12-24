@@ -125,7 +125,7 @@ func nextFor(op Op) NextCode {
 			return NextStatus
 		}
 		return NextApplyAgain
-	case CodeNodeLocked, CodeNodeUnreadable, CodeNodeUnavailable, CodeNodeUnhealthy, CodeAgentRevoked,
+	case CodeNodeLocked, CodeNodeUnreadable, CodeNodeUnavailable, CodeNodeUnhealthy, CodeAgentRevoked, CodeDeployNotAllowed,
 		CodeKeyTypeUnavailable, CodeNetworkUnknown, CodeChangeFailed, CodeContractMismatch, CodeRekeyUnverifiable:
 		return NextNodeOperator
 	case CodeRekeyPending:

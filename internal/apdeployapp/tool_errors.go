@@ -19,6 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/termsafe"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // ToolErrorCode says why a tool did not do what it was called for. The codes
@@ -228,6 +229,8 @@ func (e *nodeError) toolCode() (ToolErrorCode, string) {
 		return ToolErrorCode(nodeErrorCode(e.err)), ""
 	case status.IsLocked():
 		return ToolErrorCode(NodeLocked), status.Code
+	case status.Code == signerapi.ErrCodeDeployNotAllowed:
+		return ToolErrorCode(NodeDeployNotAllowed), status.Code
 	case status.StatusCode >= http.StatusInternalServerError:
 		return ToolErrorCode(NodeUnavailable), status.Code
 	}

@@ -55,6 +55,8 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 		MsgTypeEnrolledKeysList,
 		MsgTypeRevokeEnrolledKey,
 		MsgTypeRevokeEnrolledKeyResult,
+		MsgTypeSetClientDeploy,
+		MsgTypeSetClientDeployResult,
 		MsgTypeRevokeAllEnrolledKeys,
 		MsgTypeRevokeAllEnrolledKeysResult,
 		MsgTypeListKeys,

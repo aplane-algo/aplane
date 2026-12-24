@@ -1174,6 +1174,34 @@ func (ir *Runtime) RevokeAuthorizedKey(fingerprint string) (Enrollment, bool, er
 	return Enrollment{}, false, clientregistry.ErrNotEnrolled
 }
 
+// DurableClient returns the enrolled client key with the given fingerprint,
+// once the client registry is durable, or an error wrapping
+// clientregistry.ErrNotEnrolled.
+func (ir *Runtime) DurableClient(fingerprint string) (clientregistry.Entry, error) {
+	ir.clientsMu.Lock()
+	defer ir.clientsMu.Unlock()
+	if err := ir.ensureRegistryDurableLocked(auth.RoleClient); err != nil {
+		return clientregistry.Entry{}, err
+	}
+	entry, ok := ir.registryLocked(auth.RoleClient).view.LookupFingerprint(fingerprint)
+	if !ok {
+		return clientregistry.Entry{}, clientregistry.ErrNotEnrolled
+	}
+	return entry, nil
+}
+
+// SetClientDeploy lets the enrolled client key with the given fingerprint
+// deploy, or stops it. applied reports that the live view changed, which can
+// hold alongside an error wrapping ErrAppliedNotDurable. A key already as
+// asked is answered with neither, once the registry is durable.
+func (ir *Runtime) SetClientDeploy(fingerprint string, mayDeploy bool) (applied bool, err error) {
+	ir.clientsMu.Lock()
+	defer ir.clientsMu.Unlock()
+	return ir.publishRegistryLocked(auth.RoleClient, func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
+		return current.WithDeploy(fingerprint, mayDeploy)
+	})
+}
+
 // RevokeAllAuthorizedKeys empties every role's registry, in role-table
 // order, and returns the enrollments it removed. revoked has the same
 // meaning as for RevokeAuthorizedKey, for any of them. A registry whose

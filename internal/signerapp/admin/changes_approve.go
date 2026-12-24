@@ -32,8 +32,8 @@ import (
 // ApproveChange applies a pending change the operator reviewed. Under the
 // store mutation lock, changes an interrupted application left applying
 // are resolved first (resolveApplyingLocked). The change must be pending, its
-// content the digest the operator reviewed, its filer still enrolled, the
-// session allowed to import a reference change's reference
+// content the digest the operator reviewed, its filer still enrolled and
+// allowed to deploy, the session allowed to import a reference change's reference
 // (authorizeReference), every key it names still held, and its base the
 // node's current one; a change whose base moved is marked stale instead. An
 // asset change is read again first, before the lock, and must still
@@ -43,10 +43,10 @@ import (
 // reference, which mints none), and a durable audit intent names it. Only
 // then is it committed, carrying its operation ID into the generation it
 // mints, and its outcome recorded; a reference's outcome is read back from
-// its name's file (applyReservedLocked). An approval the node refuses for its own state before committing (the queue
-// or audit log not durable, the signer locked since the request was
-// admitted) releases the change to pending, for the operator to approve
-// again. An outcome the commit cannot report stays applying for the
+// its name's file (applyReservedLocked). An approval the node refuses for
+// its own state before committing (the queue or audit log not durable, the
+// signer locked since the request was admitted) releases the change to
+// pending, for the operator to approve again. An outcome the commit cannot report stays applying for the
 // store's reconcile, which syncs the root before it reads the outcome from
 // the lineage.
 func (s Service) ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest, authorize adminproto.ReferenceAuthorizer) adminproto.ApproveChangeResult {
@@ -114,11 +114,14 @@ func (s Service) approveChangeLocked(ctx context.Context, req adminproto.Approve
 		return result
 	case !strings.EqualFold(req.ContentSHA256, rec.ContentSHA256):
 		return approveFailure(protocol.ResultCodeChangeContentMismatch, "the change's content is not the content named; review it again")
-	case !s.principalEnrolled(rec.Filer):
-		// Revocation and re-enrollment retire a client's pending changes
-		// first; this layered check keeps a change from outliving its
-		// filer's enrollment should one be missed.
+	}
+	// A revocation, and the operator taking away the key's grant to deploy,
+	// end its pending changes only as far as the queue can be written then.
+	// This check keeps a change they left from outliving either.
+	if enrolled, mayDeploy := s.principalStands(rec.Filer); !enrolled {
 		return approveFailure(protocol.ResultCodeChangeFilerNotEnrolled, "the client that filed the change is no longer enrolled")
+	} else if !mayDeploy {
+		return approveFailure(protocol.ResultCodeDeployNotAllowed, "the client that filed the change may no longer deploy; reject the change")
 	}
 	if refusal := authorizeReference(authorize, rec); refusal != nil {
 		return *refusal
@@ -700,16 +703,15 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-// RetireUnenrolledChangesLocked ends every pending change principal filed,
-// unless principal's key is enrolled: as it is revoked, or before it is
-// enrolled again. A key enrolled already keeps its changes, so an approval
-// retried after it enrolled the key ends nothing. It reports an error unless the
-// queue is durable with them ended. A damaged queue is such an error: its
-// file may be repaired rather than discarded, and would then hold the
-// changes, so a key is not enrolled again until it can be read. The
-// caller holds the store mutation lock.
-func (s Service) RetireUnenrolledChangesLocked(ctx context.Context, principal string) error {
-	if s.principalEnrolled(principal) {
+// RetireChangesLocked ends every pending change principal filed, unless
+// principal's key may deploy now: as it is revoked or the grant is taken
+// away, and before it is enrolled or granted again. It reports an error
+// unless the queue is durable with them ended. A damaged queue is such an
+// error: its file may be repaired rather than discarded, and would then hold
+// the changes, so a key is not enrolled or granted again until it can be
+// read. The caller holds the store mutation lock.
+func (s Service) RetireChangesLocked(ctx context.Context, principal string) error {
+	if _, mayDeploy := s.principalStands(principal); mayDeploy {
 		return nil
 	}
 	now := s.now()

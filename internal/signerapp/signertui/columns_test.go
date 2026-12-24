@@ -78,14 +78,17 @@ func TestRowsPadUserTextInColumns(t *testing.T) {
 	}
 
 	clients := clientsState{keys: []protocol.EnrolledKeyInfo{
-		{Fingerprint: "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG", Label: "田中のノートPC", KeyType: "ssh-ed25519", Connected: true},
-		{Fingerprint: "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFH", Label: "ops-laptop", KeyType: "ssh-ed25519", Connected: true},
+		{Fingerprint: "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG", Label: "田中のノートPC", KeyType: "ssh-ed25519", MayDeploy: true, Connected: true},
+		{Fingerprint: "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFH", Label: "ops-laptop", KeyType: "ssh-ed25519", MayDeploy: true, Connected: true},
 	}}
 	for _, width := range []int{MinWidth, 120} {
 		m := sizedForTest(t, Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, clients: clients}, width, MinHeight)
 		view := stripANSI(m.View())
 		name := fmt.Sprintf("clients at %d columns", width)
-		checkColumnAligned(t, name, view, "  "+clientConnectedFlag, 2, width)
+		checkColumnAligned(t, name, view, "  "+clientMayDeployFlag, 2, width)
+		if width > MinWidth {
+			checkColumnAligned(t, name, view, "  "+clientConnectedFlag, 2, width)
+		}
 		// A label is quoted in ASCII, so one stored before labels were
 		// ASCII shows as escapes, whole where its column has room.
 		if width == 120 && !strings.Contains(view, `"\u7530\u4e2d\u306e\u30ce\u30fc\u30c8PC"  `) {

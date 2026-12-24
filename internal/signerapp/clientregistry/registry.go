@@ -5,11 +5,10 @@
 // the identity's authorized_keys file.
 //
 // The file keeps OpenSSH's line syntax so it stays readable by people and by
-// ssh-keygen, but the semantics are APlane's own and strict: this version
-// implements no options, so every option-bearing line is rejected (including
-// any under the reserved "aplane-" prefix), malformed lines and duplicate keys
-// reject the whole file with a line number, and the registry loads completely
-// or not at all. A comment after the key is a display label
+// ssh-keygen, but the semantics are APlane's own and strict: the one option
+// a line may carry is DeployOption, any other rejects the whole file, as
+// malformed lines and duplicate keys do, with a line number, and the registry
+// loads completely or not at all. A comment after the key is a display label
 // that never grants authority.
 package clientregistry
 
@@ -24,6 +23,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
+// DeployOption is the option on the line of a key that may deploy.
+const DeployOption = "aplane-deploy"
+
 // Entry is one enrolled key.
 type Entry struct {
 	Key ssh.PublicKey
@@ -32,6 +34,9 @@ type Entry struct {
 	Fingerprint string
 	// Label is the optional comment after the key: display information only.
 	Label string
+	// MayDeploy is the operator's grant of the deployment actions. A key is
+	// always added without it.
+	MayDeploy bool
 }
 
 // Registry is a parsed, validated registry. The zero value is empty.
@@ -79,7 +84,8 @@ func NormalizeLabel(label string) (string, error) {
 }
 
 // Parse validates data as a complete registry. Blank lines and "#" comment
-// lines are allowed; everything else must be an option-free public-key line.
+// lines are allowed; everything else must be a public-key line with no option
+// or DeployOption alone.
 func Parse(data []byte) (*Registry, error) {
 	reg := &Registry{byKey: make(map[string]int)}
 	lines := bytes.Split(data, []byte("\n"))
@@ -98,13 +104,15 @@ func Parse(data []byte) (*Registry, error) {
 		if len(bytes.TrimSpace(rest)) != 0 {
 			return nil, &Error{Line: lineNo, Reason: "unexpected trailing content"}
 		}
-		if len(options) != 0 {
-			return nil, &Error{Line: lineNo, Reason: fmt.Sprintf("option %q is not implemented by this version", options[0])}
+		for i, option := range options {
+			if i > 0 || option != DeployOption {
+				return nil, &Error{Line: lineNo, Reason: fmt.Sprintf("option %q is not accepted; a line may carry only %s, once", option, DeployOption)}
+			}
 		}
 		if idx, dup := reg.indexOf(key); dup {
 			return nil, &Error{Line: lineNo, Reason: fmt.Sprintf("duplicate of the key on line %d", lineOfEntry[idx])}
 		}
-		reg.add(key, comment)
+		reg.add(key, comment, len(options) != 0)
 		lineOfEntry = append(lineOfEntry, lineNo)
 	}
 	return reg, nil
@@ -118,7 +126,7 @@ func (r *Registry) indexOf(key ssh.PublicKey) (int, bool) {
 	return idx, ok
 }
 
-func (r *Registry) add(key ssh.PublicKey, label string) {
+func (r *Registry) add(key ssh.PublicKey, label string, mayDeploy bool) {
 	if r.byKey == nil {
 		r.byKey = make(map[string]int)
 	}
@@ -127,6 +135,7 @@ func (r *Registry) add(key ssh.PublicKey, label string) {
 		Key:         key,
 		Fingerprint: ssh.FingerprintSHA256(key),
 		Label:       strings.TrimSpace(label),
+		MayDeploy:   mayDeploy,
 	})
 }
 
@@ -160,16 +169,31 @@ func (r *Registry) Has(key ssh.PublicKey) bool {
 	return ok
 }
 
-// WithKey returns a copy of the registry with key added. Adding a key that is
-// already enrolled returns an equal copy and false, so enrollment is
-// idempotent and writes nothing.
+// WithKey returns a copy of the registry with key added, which may not
+// deploy. Adding a key that is already enrolled returns an equal copy and
+// false, so enrollment is idempotent and writes nothing.
 func (r *Registry) WithKey(key ssh.PublicKey, label string) (*Registry, bool) {
 	out := r.clone()
 	if out.Has(key) {
 		return out, false
 	}
-	out.add(key, label)
+	out.add(key, label, false)
 	return out, true
+}
+
+// WithDeploy returns a copy of the registry in which the key that has the
+// given fingerprint may or may not deploy, and whether that changed
+// anything. It returns ErrNotEnrolled when no entry matches.
+func (r *Registry) WithDeploy(fingerprint string, mayDeploy bool) (*Registry, bool, error) {
+	out := r.clone()
+	for i := range out.entries {
+		if entry := &out.entries[i]; entry.Fingerprint == fingerprint {
+			changed := entry.MayDeploy != mayDeploy
+			entry.MayDeploy = mayDeploy
+			return out, changed, nil
+		}
+	}
+	return nil, false, ErrNotEnrolled
 }
 
 // WithoutFingerprint returns a copy of the registry without the key that has
@@ -183,7 +207,7 @@ func (r *Registry) WithoutFingerprint(fingerprint string) (*Registry, error) {
 				found = true
 				continue
 			}
-			out.add(e.Key, e.Label)
+			out.add(e.Key, e.Label, e.MayDeploy)
 		}
 	}
 	if !found {
@@ -198,19 +222,22 @@ func (r *Registry) clone() *Registry {
 		return out
 	}
 	for _, e := range r.entries {
-		out.add(e.Key, e.Label)
+		out.add(e.Key, e.Label, e.MayDeploy)
 	}
 	return out
 }
 
-// Marshal renders the registry as option-free authorized_keys lines, one per
-// entry, in order. Parse(Marshal(r)) equals r.
+// Marshal renders the registry as authorized_keys lines, one per entry, in
+// order. Parse(Marshal(r)) equals r.
 func (r *Registry) Marshal() []byte {
 	if r == nil {
 		return nil
 	}
 	var buf bytes.Buffer
 	for _, e := range r.entries {
+		if e.MayDeploy {
+			buf.WriteString(DeployOption + " ")
+		}
 		buf.Write(bytes.TrimRight(ssh.MarshalAuthorizedKey(e.Key), "\n"))
 		if e.Label != "" {
 			buf.WriteByte(' ')

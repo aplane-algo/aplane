@@ -43,6 +43,9 @@ func enrollTestDeployer(t *testing.T, server *Signer, label string) string {
 	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, label, ""); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := ir.SetClientDeploy(fingerprint, true); err != nil {
+		t.Fatal(err)
+	}
 	return fingerprint
 }
 

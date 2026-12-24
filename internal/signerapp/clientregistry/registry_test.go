@@ -57,6 +57,9 @@ func TestParseAcceptsOptionFreeLinesCommentsAndLabels(t *testing.T) {
 	}
 }
 
+// A line carries the grant to deploy as one bare option, the only one the
+// registry accepts: any other, or that one with a value or twice, refuses the
+// whole file.
 func TestParseRejectsOptionsMalformedAndDuplicates(t *testing.T) {
 	a := testKey(t)
 	tests := []struct {
@@ -65,8 +68,13 @@ func TestParseRejectsOptionsMalformedAndDuplicates(t *testing.T) {
 		wantLine int
 		wantText string
 	}{
-		{name: "openssh option", data: "restrict " + keyLine(a, ""), wantLine: 1, wantText: `option "restrict" is not implemented`},
-		{name: "reserved prefix option", data: "# c\n" + `aplane-role="admin" ` + keyLine(a, ""), wantLine: 2, wantText: `option "aplane-role=\"admin\"" is not implemented`},
+		{name: "openssh option", data: "restrict " + keyLine(a, ""), wantLine: 1, wantText: `option "restrict" is not accepted`},
+		{name: "reserved prefix option", data: "# c\n" + `aplane-role="admin" ` + keyLine(a, ""), wantLine: 2, wantText: `option "aplane-role=\"admin\"" is not accepted`},
+		{name: "another option beside the grant", data: DeployOption + ",restrict " + keyLine(a, ""), wantLine: 1, wantText: `option "restrict" is not accepted`},
+		{name: "another option before the grant", data: "restrict," + DeployOption + " " + keyLine(a, ""), wantLine: 1, wantText: `option "restrict" is not accepted`},
+		{name: "the grant twice", data: DeployOption + "," + DeployOption + " " + keyLine(a, ""), wantLine: 1, wantText: "is not accepted"},
+		{name: "the grant with a value", data: DeployOption + `="yes" ` + keyLine(a, ""), wantLine: 1, wantText: "is not accepted"},
+		{name: "the grant in another case", data: "Aplane-Deploy " + keyLine(a, ""), wantLine: 1, wantText: "is not accepted"},
 		{name: "malformed", data: keyLine(a, "") + "ssh-ed25519 not-base64\n", wantLine: 2, wantText: "malformed"},
 		{name: "duplicate", data: keyLine(a, "one") + "\n" + keyLine(a, "two"), wantLine: 3, wantText: "duplicate of the key on line 1"},
 	}
@@ -117,6 +125,57 @@ func TestWithKeyIsIdempotentAndMarshalRoundTrips(t *testing.T) {
 	}
 	if want := keyLine(a, "laptop") + keyLine(b, ""); string(reg.Marshal()) != want {
 		t.Fatalf("Marshal() =\n%s\nwant\n%s", reg.Marshal(), want)
+	}
+}
+
+// The grant is a key's own, outlives a round trip and another key's removal,
+// and is never the label's to give. Enrolling a key that has it changes
+// nothing, and one removed and enrolled again starts without it.
+func TestWithDeploy(t *testing.T) {
+	a, b := testKey(t), testKey(t)
+	fpA := ssh.FingerprintSHA256(a)
+	mayDeploy := func(reg *Registry, key ssh.PublicKey) bool {
+		entry, ok := reg.LookupFingerprint(ssh.FingerprintSHA256(key))
+		return ok && entry.MayDeploy
+	}
+	reg, _ := Parse(nil)
+	reg, _ = reg.WithKey(b, "b")
+	reg, _ = reg.WithKey(a, DeployOption)
+	if mayDeploy(reg, a) {
+		t.Fatal("a label granted the deployment actions")
+	}
+	granted, changed, err := reg.WithDeploy(fpA, true)
+	if err != nil || !changed || !mayDeploy(granted, a) || mayDeploy(granted, b) || mayDeploy(reg, a) {
+		t.Fatalf("WithDeploy(a, true) = %v, %v; granted %+v, before %+v", changed, err, granted.Entries(), reg.Entries())
+	}
+	if want := keyLine(b, "b") + DeployOption + " " + keyLine(a, DeployOption); string(granted.Marshal()) != want {
+		t.Fatalf("Marshal() =\n%s\nwant\n%s", granted.Marshal(), want)
+	}
+	parsed, err := Parse(granted.Marshal())
+	if err != nil || !mayDeploy(parsed, a) || mayDeploy(parsed, b) || !bytes.Equal(parsed.Marshal(), granted.Marshal()) {
+		t.Fatalf("round trip = %v:\n%s", err, parsed.Marshal())
+	}
+	if _, changed, err := parsed.WithDeploy(fpA, true); changed || err != nil {
+		t.Fatalf("granting again = %v, %v", changed, err)
+	}
+	if again, added := parsed.WithKey(a, "again"); added || !mayDeploy(again, a) {
+		t.Fatalf("enrolling an enrolled key: added %v, may deploy %v", added, mayDeploy(again, a))
+	}
+	if without, err := parsed.WithoutFingerprint(ssh.FingerprintSHA256(b)); err != nil || !mayDeploy(without, a) {
+		t.Fatalf("removing another key: %v, may deploy %v", err, mayDeploy(without, a))
+	}
+	without, err := parsed.WithoutFingerprint(fpA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, added := without.WithKey(a, "again"); !added || mayDeploy(again, a) {
+		t.Fatalf("enrolled again: added %v, may deploy %v", added, mayDeploy(again, a))
+	}
+	if off, changed, err := parsed.WithDeploy(fpA, false); err != nil || !changed || mayDeploy(off, a) {
+		t.Fatalf("WithDeploy(a, false) = %v, %v", changed, err)
+	}
+	if _, _, err := parsed.WithDeploy("SHA256:nope", true); !errors.Is(err, ErrNotEnrolled) {
+		t.Fatalf("WithDeploy(unknown) = %v, want ErrNotEnrolled", err)
 	}
 }
 

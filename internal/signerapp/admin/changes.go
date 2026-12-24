@@ -473,9 +473,10 @@ func (s Service) endChangeLocked(ctx context.Context, transition func(*changeque
 
 // admitClientLocked admits a caller's queue mutation, with the store
 // mutation lock held: the signer unlocked and not in recovery, the
-// caller's connection not revoked, and its key still enrolled. The HTTP
-// handler checked the lock state before the request queued on this lock;
-// it is checked again here because a lock can land in between. A
+// caller's connection not revoked, and its key still enrolled and allowed to
+// deploy. The HTTP handler checked the lock state and the key before the
+// request queued on this lock; both are checked again here because a lock,
+// or the operator taking the grant away, can land in between. A
 // revocation sets its connections' flags under the same lock, so a
 // request admitted here lands before the revocation completes, and one
 // admitted after it is refused, its key enrolled again since or not. The
@@ -488,23 +489,37 @@ func (s Service) admitClientLocked(identity *auth.Identity) *adminproto.ChangeRe
 		refusal = changeFailure(protocol.ResultCodeRecoveryBlocked, "the store is in recovery mode")
 	case !s.Runtime.IsUnlocked():
 		refusal = changeFailure(protocol.ErrCodeSignerLocked, "the signer is locked")
-	case identity.Revoked(), !s.principalEnrolled(identity.ID):
+	case identity.Revoked():
 		refusal = changeFailure(protocol.ErrCodeAuthorizationDenied, "the connection's key was revoked")
 	default:
-		return nil
+		enrolled, mayDeploy := s.principalStands(identity.ID)
+		switch {
+		case !enrolled:
+			refusal = changeFailure(protocol.ErrCodeAuthorizationDenied, "the connection's key was revoked")
+		case !mayDeploy:
+			refusal = changeFailure(protocol.ResultCodeDeployNotAllowed, DeployNotAllowedMessage(identity.KeyFingerprint))
+		default:
+			return nil
+		}
 	}
 	return &refusal
 }
 
-// principalEnrolled reports whether principal is an enrolled key's, still
-// in its role's registry.
-func (s Service) principalEnrolled(principal string) bool {
+// DeployNotAllowedMessage is what a client whose key may not deploy is told.
+func DeployNotAllowedMessage(fingerprint string) string {
+	return fmt.Sprintf("the key %s may not deploy on this node; the operator allows it in apadmin", fingerprint)
+}
+
+// principalStands reports whether principal is an enrolled key's, still in
+// its role's registry, and whether that key may deploy, which filing a change
+// needs.
+func (s Service) principalStands(principal string) (enrolled, mayDeploy bool) {
 	role, fingerprint, ok := auth.EnrolledKeyPrincipal(principal)
 	if !ok {
-		return false
+		return false, false
 	}
-	_, enrolled := s.Runtime.EnrolledKey(role, fingerprint)
-	return enrolled
+	entry, enrolled := s.Runtime.EnrolledKey(role, fingerprint)
+	return enrolled, entry.MayDeploy
 }
 
 // nodeBase is what the node judges its pending changes against now: its

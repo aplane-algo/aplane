@@ -69,6 +69,7 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"delete key", func(m Model) tea.Cmd { return m.sendDeleteKeyCmd("ADDR", "del-1") }, `{"kind":"request","type":"delete_key","id":"del-1","address":"ADDR"}`},
 		{"list enrolled", func(m Model) tea.Cmd { return m.sendListEnrolledKeysCmd("enrolled-1") }, `{"kind":"request","type":"list_enrolled_keys","id":"enrolled-1"}`},
 		{"revoke", func(m Model) tea.Cmd { return m.sendRevokeEnrolledKeyCmd("fp") }, `{"kind":"request","type":"revoke_enrolled_key","id":"revoke-T","fingerprint":"fp"}`},
+		{"let deploy", func(m Model) tea.Cmd { return m.sendSetClientDeployCmd("fp", true) }, `{"kind":"request","type":"set_client_deploy","id":"deploy-T","fingerprint":"fp","may_deploy":true}`},
 		{"revoke all", func(m Model) tea.Cmd { return m.sendRevokeAllEnrolledKeysCmd() }, `{"kind":"request","type":"revoke_all_enrolled_keys","id":"revoke-all-T"}`},
 		{"import key", func(m Model) tea.Cmd { return m.sendImportKeyCmd("kt", "word word", nil, "", "import-1") }, `{"kind":"request","type":"import_key","id":"import-1","key_type":"kt","mnemonic":"word word"}`},
 		{"import key params", func(m Model) tea.Cmd {

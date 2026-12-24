@@ -10,14 +10,15 @@ import (
 )
 
 // ProductAuthorizer is the complete authorization model for the
-// single-operator product. It has no mutable principal, group, grant, or target
-// graph: the product admin principal has one fixed action set, and each
-// enrolled-key role has one fixed action set. The fingerprint identifies a
-// credential and the role selects its permissions; neither is proof of
-// authentication.
+// single-operator product. It has no principal, group or target graph: the
+// product admin principal has one fixed action set, and each enrolled-key role
+// has one fixed action set. The one grant is a client key's to deploy, which
+// adds one more fixed set. The fingerprint identifies a credential and the role
+// selects its permissions; neither is proof of authentication.
 type ProductAuthorizer struct {
-	allowed map[auth.Action]struct{}
-	roles   map[auth.Role]map[auth.Action]struct{}
+	allowed    map[auth.Action]struct{}
+	roles      map[auth.Role]map[auth.Action]struct{}
+	deployment map[auth.Action]struct{}
 }
 
 // NewProductSingleAuthorizer constructs the closed product authorization
@@ -28,6 +29,7 @@ func NewProductSingleAuthorizer() *ProductAuthorizer {
 		roles: map[auth.Role]map[auth.Action]struct{}{
 			auth.RoleClient: actionSet(ClientAllowedActions()),
 		},
+		deployment: actionSet(DeploymentActions()),
 	}
 }
 
@@ -39,13 +41,13 @@ func actionSet(actions []auth.Action) map[auth.Action]struct{} {
 	return set
 }
 
-// ClientAllowedActions returns the explicit action vocabulary granted to an
-// enrolled client key over HTTP. It names the actions the authenticated HTTP
+// ClientAllowedActions returns the explicit action vocabulary granted to
+// every enrolled client key over HTTP. It names the actions the authenticated HTTP
 // routes expose; a new route's action remains denied until it is deliberately
 // added here. Clients never receive administrative actions: a client decides
 // no change, its own included.
 func ClientAllowedActions() []auth.Action {
-	return append([]auth.Action{
+	return []auth.Action{
 		auth.ActionIdentityView,
 		auth.ActionSignRequest,
 		auth.ActionSignComponent,
@@ -54,19 +56,22 @@ func ClientAllowedActions() []auth.Action {
 		auth.ActionKeysGenerate,
 		auth.ActionKeysDelete,
 		auth.ActionKeyTypesView,
-	}, deploymentActions...)
+	}
 }
 
-// deploymentActions is what building a deployment on the node takes beyond
+// DeploymentActions returns what a client key the operator lets deploy
+// (auth.Identity.MayDeploy) may do besides ClientAllowedActions. It is what building a deployment on the node takes beyond
 // signing and key generation: reading the cosigner references, comparing a
 // held key with a generation request, reading every policy, asset and
 // account authorizer the node can, and filing changes, which wait for the
-// operator's review. A client has it whole or not at all.
-var deploymentActions = []auth.Action{
-	auth.ActionCosignersView,
-	auth.ActionKeysCompare,
-	auth.ActionPolicyView,
-	auth.ActionChangesPropose,
+// operator's review. A key has it whole or not at all.
+func DeploymentActions() []auth.Action {
+	return []auth.Action{
+		auth.ActionCosignersView,
+		auth.ActionKeysCompare,
+		auth.ActionPolicyView,
+		auth.ActionChangesPropose,
+	}
 }
 
 // ProductAllowedActions returns the explicit action vocabulary granted to the
@@ -110,6 +115,7 @@ func ProductAllowedActions() []auth.Action {
 		auth.ActionClientsView,
 		auth.ActionClientsEnroll,
 		auth.ActionClientsRevoke,
+		auth.ActionClientsDeploy,
 	}
 }
 
@@ -127,6 +133,12 @@ func (a *ProductAuthorizer) Authorize(_ context.Context, identity *auth.Identity
 		// The principal's prefix and the assigned role agree, or nothing is
 		// allowed.
 		allowed = a.roles[role]
+		if _, deployment := a.deployment[action]; deployment && role == auth.RoleClient {
+			if !identity.MayDeploy {
+				return auth.ErrDeployNotAllowed
+			}
+			return nil
+		}
 	}
 	if allowed == nil {
 		return auth.ErrForbidden

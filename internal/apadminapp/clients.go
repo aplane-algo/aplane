@@ -17,7 +17,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-const clientsUsage = "usage: apadmin clients <list|approve|reject|import|revoke>"
+const clientsUsage = "usage: apadmin clients <list|approve|reject|import|revoke|deploy>"
+
+// MayDeployEffect is what letting a client key deploy does, shown by the
+// Enrolled Clients screen's confirmation and by apadmin clients deploy on.
+const MayDeployEffect = "The key may then read this node's policies, assets and cosigner references, compare the keys the node holds, " +
+	"and file changes to them. Each change waits for your review."
 
 // maxClientPublicKeyBytes bounds a public-key file before it is read.
 const maxClientPublicKeyBytes = 16 * 1024
@@ -54,6 +59,16 @@ func parseClients(args []string) (catalogCommand, error) {
 			return catalogCommand{}, err
 		}
 		return unlockedCommand(func(c Catalog) error { return c.revokeClient(fingerprint) }), nil
+	case "deploy":
+		const usage = "usage: apadmin clients deploy <on|off> <fingerprint>"
+		if len(args) < 2 || (args[1] != "on" && args[1] != "off") {
+			return catalogCommand{}, errors.New(usage)
+		}
+		fingerprint, _, err := parseClientsFingerprintArgs("deploy <on|off>", args[2:])
+		if err != nil {
+			return catalogCommand{}, err
+		}
+		return unlockedCommand(func(c Catalog) error { return c.setClientDeploy(fingerprint, args[1] == "on") }), nil
 	case "import":
 		path, label, err := parseClientsImportArgs(args[1:])
 		if err != nil {
@@ -170,6 +185,9 @@ func (c Catalog) listClients() error {
 	c.info("%d enrolled key(s)", len(enrolled.Keys))
 	for _, key := range enrolled.Keys {
 		line := fmt.Sprintf("  enrolled  %-6s  %s  %s", key.Role, key.Fingerprint, key.KeyType)
+		if key.MayDeploy {
+			line += "  (may deploy)"
+		}
 		if key.Connected {
 			line += "  (connected)"
 		}
@@ -288,6 +306,49 @@ func (c Catalog) revokeClient(fingerprint string) error {
 		return resultError("client key revocation failed", result.Code, result.Error)
 	}
 	c.info("key %s revoked; closed %d connection(s)", fingerprint, result.ClosedConnections)
+	return nil
+}
+
+// setClientDeploy lets a client key deploy, once the operator confirms it on
+// the terminal, or stops it. A key that may deploy already is not asked about.
+func (c Catalog) setClientDeploy(fingerprint string, mayDeploy bool) error {
+	if mayDeploy {
+		var enrolled protocol.EnrolledKeysListMessage
+		if err := c.Client.Request(protocol.ListEnrolledKeysMessage{
+			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListEnrolledKeys, ID: c.requestID("clients-list")},
+		}, &enrolled); err != nil {
+			return err
+		}
+		index := slices.IndexFunc(enrolled.Keys, func(key protocol.EnrolledKeyInfo) bool { return key.Fingerprint == fingerprint })
+		if index < 0 {
+			return fmt.Errorf("key %s is not enrolled", fingerprint)
+		}
+		if key := enrolled.Keys[index]; !key.MayDeploy {
+			confirmed, err := c.ConfirmOnTerminal(fmt.Sprintf("LET A CLIENT KEY DEPLOY\nKey: %s\nLabel: %s\n%s\nLet it deploy? [y/N]: ",
+				fingerprint, termsafe.ResultLabel(key.Label), MayDeployEffect))
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				return fmt.Errorf("key %s not changed", fingerprint)
+			}
+		}
+	}
+	var result protocol.SetClientDeployResultMessage
+	if err := c.Client.Request(protocol.SetClientDeployMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSetClientDeploy, ID: c.requestID("clients-deploy")},
+		Fingerprint: fingerprint, MayDeploy: mayDeploy,
+	}, &result); err != nil {
+		return err
+	}
+	if !result.Success {
+		return resultError("changing whether the key may deploy failed", result.Code, result.Error)
+	}
+	if result.MayDeploy {
+		c.info("key %s may deploy", fingerprint)
+	} else {
+		c.info("key %s may not deploy", fingerprint)
+	}
 	return nil
 }
 

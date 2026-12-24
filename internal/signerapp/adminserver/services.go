@@ -28,6 +28,10 @@ type ProductServices interface {
 	// RevokeEnrolledKey removes one enrolled client key and closes its
 	// connections, reporting how many were closed.
 	RevokeEnrolledKey(ctx SessionContext, fingerprint string) (closedConnections int, err error)
+	// SetClientDeploy lets one enrolled client key deploy, or stops it and
+	// ends its pending changes, and reports whether the key may deploy now,
+	// an error included.
+	SetClientDeploy(ctx SessionContext, fingerprint string, mayDeploy bool) (mayDeployNow bool, err error)
 	// RevokeAllEnrolledKeys removes every enrolled client key and closes
 	// every client connection.
 	RevokeAllEnrolledKeys(ctx SessionContext) (revoked, closedConnections int, err error)

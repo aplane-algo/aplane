@@ -16,11 +16,12 @@ import (
 // to the role whose registry held it, and the HTTP server attached both,
 // with the connection's revocation flag and the set of keys generated over
 // it, to the connection context; nothing in the request itself is a
-// credential. Enrollment in that role is checked
-// again on every request, including keep-alive requests, so a key revoked
-// while its connection is open, or moved to another role, stops
-// authenticating at once, and a flagged connection stays refused even once
-// its key is enrolled again.
+// credential. Enrollment in that role, and whether the key may deploy, are
+// read again on every request, including keep-alive requests, so a key
+// revoked while its connection is open, or moved to another role, stops
+// authenticating at once, one that may no longer deploy stops deploying at
+// once, and a flagged connection stays refused even once its key is enrolled
+// again.
 type productAuthenticator struct {
 	nodeFailState *productruntime.NodeFailState
 	runtime       *productruntime.Runtime
@@ -49,6 +50,7 @@ func (a *productAuthenticator) Authenticate(ctx context.Context, _ *http.Request
 	}
 	identity := auth.NewEnrolledKeyIdentity(conn.Role, entry.Fingerprint, entry.Label, conn.Revocation)
 	identity.SessionKeys = conn.SessionKeys
+	identity.MayDeploy = entry.MayDeploy
 	return identity, nil
 }
 
