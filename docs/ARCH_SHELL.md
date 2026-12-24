@@ -2756,6 +2756,15 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
   plan, an apply's and a status's included, says it. A node the plan blocks
   gets no such warning, and one whose policy rules apdeploy does not know gets
   only the first kind.
+- **Recovery keys.** An account rekeyed to a key is governed by that key's
+  policy. So each declared key on another's rekey-to list is tried too, with
+  its policy as the file has it or the default it follows: a payment of ALGO,
+  and of each asset the account's own policy names on the network, from each
+  account that can be rekeyed to it to an address the file does not name. One
+  refused is `recovery_key_shut`, with the rules, and says whether a rekey back
+  is refused as well; that alone is no warning, since the funds can leave. A
+  recovery key the file does not declare is not tried: its policy is not the
+  agent's to read.
 - **Changes already filed.** apdeploy keeps no state. A filing's request ID is
   `ag1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
   the policy set and snapshot it is written against, so the plan finds its own

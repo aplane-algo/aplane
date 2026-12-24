@@ -361,6 +361,10 @@ const (
 	// through this node needs a policy change first. It is about a rekey whose
 	// target the key is, or about the key's generation when it is none's.
 	WarningRecoveryRekeyRefused WarningCode = "recovery_rekey_refused"
+	// WarningRecoveryKeyShut: a declared key is on another's rekey-to list, and
+	// its policy, as the file has it, refuses to pay out of an account rekeyed
+	// to it, so the recovery would free nothing.
+	WarningRecoveryKeyShut WarningCode = "recovery_key_shut"
 	// WarningRekeyFromListed: a rekeyed account answers to an address on the
 	// target's own rekey-to list, so it may have been recovered there.
 	WarningRekeyFromListed WarningCode = "rekey_from_listed_address"

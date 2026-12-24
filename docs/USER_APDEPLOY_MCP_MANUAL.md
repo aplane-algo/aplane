@@ -467,6 +467,11 @@ rekeys:
   guard's list, which is a payment of 0 ALGO from the account to itself. Where
   the policy refuses it, the plan warns (`recovery_rekey_refused`). To try it,
   set `rekey_to` and `rekey_held`: an address on the list counts as held.
+- **Do not restrict the recovery key.** Once an account is rekeyed to
+  `vault.recovery`, that key's policy governs the account. A policy that lets
+  the key pay only itself, or refuses what the guards refuse, keeps the funds
+  shut in. Use `inherit` unless the person asked for limits on recovery itself,
+  and tell them what the limits stop. The plan warns (`recovery_key_shut`).
 - A program limits whom its account pays, not who pays the account.
 
 ## 6. The order of work
@@ -655,6 +660,7 @@ A change, as `list_changes` gives it, has a `state`:
 | `names_authorizer` | An address names a key some rekey makes an authorizer: the rekeyed account was likely meant |
 | `rekey_cross_node` | The target is on another node: spenders must then connect to that one |
 | `recovery_rekey_refused` | A rekey a key's own program keeps for recovery cannot be made: its policy refuses it, or the address can be no rekey target. It may be meant: ask the person before you change anything. For a key that follows the node default, open it with a policy of the key's own, never by changing the default. A key is tried for the accounts declared to be rekeyed to it, and without any as an account of its own |
+| `recovery_key_shut` | A key on another's `rekey_to` has a policy that refuses to pay out of the accounts rekeyed to it, so recovering them would free nothing. Give it `inherit`, or a policy that lets them pay out. It may be meant: ask the person first |
 | `rekey_from_listed_address` | The account looks recovered: see `decide_rekey` |
 | `rekey_from_other_address` | The account answers to an address nobody here expects. If the person meant it to leave, its rekey comes out of the file: never rekey it back |
 | `still_payable` | Beside `rekey_from_other_address`: other keys' programs, or the file's policies, still pay that account, by its reference or its address, so its new holder gets what they pay it. A program cannot change; if the account left on purpose, ask the person before you take it out of those policies. It reads only the file, and only while the account's rekey is in it: policies on the nodes but not in the file, and any once the rekey is gone, are not read |

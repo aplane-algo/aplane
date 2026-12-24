@@ -573,6 +573,7 @@ type recoveryRekey struct {
 // tryRecovery warns, once for each reason, of the rekeys of account, which the
 // file names name, to r's list that r's policy refuses on networks.
 func (p *planner) tryRecovery(r recoveryRekey, subject, name, account string, networks []string) {
+	p.noteRecovered(r, name, account, networks)
 	type refusal struct{ targets, networks []string }
 	refusals := map[string]*refusal{}
 	var reasons []string
