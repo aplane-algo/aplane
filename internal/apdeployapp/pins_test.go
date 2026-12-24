@@ -113,7 +113,7 @@ func TestEnrollWithARefusedHostKey(t *testing.T) {
 	node := serveNode(t, nil, true)
 	addEndpoint(t, agent, "vault", node.URL)
 	refuse := &approvals{}
-	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, refuse.handler); err == nil || len(refuse.shown) != 1 {
+	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault"}, refuse.handler); err == nil || !strings.Contains(err.Error(), "host key rejected by user") || len(refuse.shown) != 1 {
 		t.Fatalf("Enroll() error = %v, shown %v", err, refuse.shown)
 	}
 	if _, err := os.Lstat(pinsPath(agent)); !os.IsNotExist(err) {
@@ -139,6 +139,23 @@ func TestEnrollRefusesAChangedHostKey(t *testing.T) {
 	}
 	if got := readFile(t, pinsPath(agent)); string(got) != string(pins) {
 		t.Fatalf("known_hosts = %q, want %q", got, pins)
+	}
+}
+
+// What a model is told of a known_hosts file apdeploy cannot read names the file
+// and not where it is, wherever an endpoint keeps it.
+func TestConnectErrorsNameNoDirectory(t *testing.T) {
+	agent, _ := initAgent(t)
+	node := serveNode(t, nil, false)
+	elsewhere := t.TempDir()
+	writeFile(t, filepath.Join(elsewhere, "pins"), "not a pin\n")
+	writeEndpoints(t, agent, "schema_version: 2\nendpoints:\n  vault: {role: signer, url: \""+node.URL+"\", known_hosts_path: "+elsewhere+"/pins}\n")
+	result, err := agent.Status(t.Context(), StatusRequest{})
+	if err != nil || len(result.Nodes) != 1 {
+		t.Fatalf("Status() = %+v, %v", result, err)
+	}
+	if detail := result.Nodes[0].Detail; !strings.Contains(detail, "pins") || strings.Contains(detail, elsewhere) {
+		t.Fatalf("detail = %q", detail)
 	}
 }
 

@@ -259,6 +259,13 @@ func TestInitReportsTheNarrowingWhenItThenFails(t *testing.T) {
 		!strings.Contains(got.stderr, "unsafe agent credentials") {
 		t.Fatalf("init = %+v, want the narrowing and the refusal both reported", got)
 	}
+	// One nobody else could write to holds nothing of theirs.
+	if err := os.Chmod(apdeployapp.CredentialDir(dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := runApdeploy(t, "", "-d", dir, "init"); got.code != exitFailed || !strings.Contains(got.stderr, "from 0755 to 0700.") || strings.Contains(got.stderr, "Another user") {
+		t.Fatalf("init = %+v, want the narrowing alone", got)
+	}
 }
 
 // errReader is stdin that cannot be read.
