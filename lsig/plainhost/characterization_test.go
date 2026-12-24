@@ -35,15 +35,15 @@ import (
 // the stored metadata and fingerprints, and the error text of each refusal. It
 // pins the hosts' output across refactors; a change that moves it changes what
 // an account is or what a user is told.
-const plainHostOutputDigest = "88b370966bb0f4540714f8d873e21ab01cc2404036a1787a64114c97cc43ee81"
+const plainHostOutputDigest = "956bf02a1c20d72bd9751ee04a0279222f58af1665607a1af0dc1e82ff09a071"
 
 // slhdsa128sOutputDigest is the same record for the SLH-DSA-SHA2-128s host. It
 // is kept apart so the two hosts above are shown unchanged by its arrival.
-const slhdsa128sOutputDigest = "c0aff4e2d151edad9a822e77b3e75f9ad2fe1b1113ee0338cf3eb38138386944"
+const slhdsa128sOutputDigest = "250521e2580bc3906da351fa57d4763dbcb40e9df7c74fc9d104882142aff70f"
 
 // leanSPHINCSOutputDigest is the same record for the leanSPHINCS (beta) host,
 // kept apart likewise.
-const leanSPHINCSOutputDigest = "0cdd808b1929260bdabd80b098552bc317e02d597962f6bae968426134549c75"
+const leanSPHINCSOutputDigest = "f7d17fbb2d565f00e799c610aae18676bf08eb192d1601eba9f2cd015f0ed75d"
 
 // characterizationDumpEnv names a file the characterization test writes its
 // records to, so two runs can be compared line by line.

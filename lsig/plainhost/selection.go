@@ -262,8 +262,10 @@ func missingRekeyAuthority(params map[string]string) error {
 	return fmt.Errorf("%s is required: one of %s", boundary.ParameterRekeyAuthority, strings.Join(RekeyAuthorities, ", "))
 }
 
-// canonicalRekeyTo returns the rekey-to list in canonical order, or "" for an
-// account without one. only_these and plus_cosigned take a list, and must have one.
+// canonicalRekeyTo returns the rekey-to list in the order
+// NormalizeCreationParams gives every list, which is how the key records it, or
+// "" for an account without one. only_these and plus_cosigned take a list, and
+// must have one.
 func canonicalRekeyTo(params, normalized map[string]string, rekey string) (string, error) {
 	_, present := params[boundary.ParameterRekeyTo]
 	if !(Arrangement{Rekey: rekey}).HasRekeyList() {
@@ -275,15 +277,10 @@ func canonicalRekeyTo(params, normalized map[string]string, rekey string) (strin
 	if strings.TrimSpace(normalized[boundary.ParameterRekeyTo]) == "" {
 		return "", fmt.Errorf("%s=%s needs the addresses the account may be rekeyed to in %s", boundary.ParameterRekeyAuthority, rekey, boundary.ParameterRekeyTo)
 	}
-	entries, err := composeddsa.RekeyListEntries(normalized)
-	if err != nil {
+	if _, err := composeddsa.RekeyListEntries(normalized); err != nil {
 		return "", err
 	}
-	addresses := make([]string, len(entries))
-	for i, entry := range entries {
-		addresses[i] = entry.String()
-	}
-	return strings.Join(addresses, ","), nil
+	return normalized[boundary.ParameterRekeyTo], nil
 }
 
 // canonicalRecipientScope returns "" when the request names no scope.
