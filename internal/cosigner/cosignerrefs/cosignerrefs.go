@@ -352,7 +352,7 @@ func Remove(paths storepaths.Paths, name string) (Removal, error) {
 		return Removal{}, nil
 	}
 	// Durable, so a crash never brings back a reference the operator
-	// removed, and an agent's change for the name, whose outcome is read
+	// removed, and a client's change for the name, whose outcome is read
 	// from the file alone, never finds it there again.
 	if err := fsutil.RemoveDurable(path); err != nil {
 		return Removal{}, fmt.Errorf("failed to remove cosigner reference %s: %w", name, err)
@@ -370,29 +370,27 @@ func Remove(paths storepaths.Paths, name string) (Removal, error) {
 // selector, and its type, when it is not the default, is recorded beside it; a
 // type the request already gives must agree. This keeps generic
 // bounded-cosigner templates out of hard-coded cosigned-account key-type tables.
-// The reference it resolved is returned beside the params, nil when the
-// request names none.
-func ResolveCreationParamsForComponents(paths storepaths.Paths, keyType string, componentKeyTypes []string, params map[string]string) (map[string]string, *Record, error) {
+func ResolveCreationParamsForComponents(paths storepaths.Paths, keyType string, componentKeyTypes []string, params map[string]string) (map[string]string, error) {
 	selector, hasSelector := params[ParamCosignerName]
 	if !hasSelector || strings.TrimSpace(selector) == "" {
-		return params, nil, nil
+		return params, nil
 	}
 	if _, hasPublicKey := params[keytypes.ParameterCosignerPublicKey]; hasPublicKey {
-		return nil, nil, fmt.Errorf("specify either %s or %s, not both", ParamCosignerName, keytypes.ParameterCosignerPublicKey)
+		return nil, fmt.Errorf("specify either %s or %s, not both", ParamCosignerName, keytypes.ParameterCosignerPublicKey)
 	}
 	rec, ok, err := resolveByNameOrComponentKey(paths, selector)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if !ok {
-		return nil, nil, fmt.Errorf("cosigner reference or Witness Key ID %q not found", strings.TrimSpace(selector))
+		return nil, fmt.Errorf("cosigner reference or Witness Key ID %q not found", strings.TrimSpace(selector))
 	}
 	if !slices.Contains(componentKeyTypes, rec.KeyType) {
-		return nil, nil, fmt.Errorf("cosigner reference %q uses %s, but %s takes %s", rec.Name, rec.KeyType, keyType, strings.Join(componentKeyTypes, " or "))
+		return nil, fmt.Errorf("cosigner reference %q uses %s, but %s takes %s", rec.Name, rec.KeyType, keyType, strings.Join(componentKeyTypes, " or "))
 	}
 	// An empty value is the provider's to refuse, with its own message.
 	if given := strings.TrimSpace(params[hostmeta.CosignerKeyTypeParameter]); given != "" && given != rec.KeyType {
-		return nil, nil, fmt.Errorf("%s %s contradicts cosigner reference %q, which uses %s", hostmeta.CosignerKeyTypeParameter, given, rec.Name, rec.KeyType)
+		return nil, fmt.Errorf("%s %s contradicts cosigner reference %q, which uses %s", hostmeta.CosignerKeyTypeParameter, given, rec.Name, rec.KeyType)
 	}
 
 	resolved := make(map[string]string, len(params))
@@ -406,7 +404,7 @@ func ResolveCreationParamsForComponents(paths storepaths.Paths, keyType string, 
 	if rec.KeyType != hostmeta.DefaultCosignerComponentKeyType {
 		resolved[hostmeta.CosignerKeyTypeParameter] = rec.KeyType
 	}
-	return resolved, &rec, nil
+	return resolved, nil
 }
 
 func resolveByNameOrComponentKey(paths storepaths.Paths, value string) (Record, bool, error) {

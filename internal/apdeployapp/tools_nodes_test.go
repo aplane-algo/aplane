@@ -172,13 +172,13 @@ func TestFileChangeToolFilesPolicies(t *testing.T) {
 		t.Fatalf("withdraw_change = %+v", withdrawn)
 	}
 
-	// In direct mode the document is in force at once.
-	n.vault.SetDirect(true)
+	// Once approved, the document is in force and cannot be withdrawn.
 	n.do("file_change", file(args{"selector": hot.Selector, "path": "hot.json"}), &filed)
+	n.vault.Approve()
 	var policy PolicyResult
 	n.do("get_policy", args{"node": "finance-signer", "selector": hot.Selector}, &policy)
-	if filed.Change.State != signerapi.ChangeStateApplied || policy.Source != signerapi.PolicySourceOwn || !strings.Contains(policy.Document, "8000") {
-		t.Fatalf("file_change direct = %+v, then %+v", filed, policy)
+	if filed.Change.State != signerapi.ChangeStatePending || policy.Source != signerapi.PolicySourceOwn || !strings.Contains(policy.Document, "8000") {
+		t.Fatalf("file_change = %+v, then %+v", filed, policy)
 	}
 	n.refused("withdraw_change", args{"node": "finance-signer", "id": filed.Change.ID}, ToolChangeNotPending)
 }

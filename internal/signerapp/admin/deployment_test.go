@@ -109,7 +109,7 @@ func (n deploymentNode) saveUnpublished(generatedBy, label string) (selector str
 	return selector
 }
 
-// enroll enrolls a new agent under label.
+// enroll enrolls a new client under label.
 func (n deploymentNode) enroll(label string) string {
 	n.t.Helper()
 	public, _, err := ed25519.GenerateKey(rand.Reader)
@@ -120,10 +120,10 @@ func (n deploymentNode) enroll(label string) string {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	if _, _, err := n.ir.QueueEnrollment(key, auth.RoleAgent, label, ""); err != nil {
+	if _, _, err := n.ir.QueueEnrollment(key, auth.RoleClient, label, ""); err != nil {
 		n.t.Fatal(err)
 	}
-	if _, _, _, err := n.ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleAgent, label, ""); err != nil {
+	if _, _, _, err := n.ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleClient, label, ""); err != nil {
 		n.t.Fatal(err)
 	}
 	return ssh.FingerprintSHA256(key)
@@ -154,45 +154,43 @@ func keyOf(t *testing.T, inspection adminproto.DeploymentInspection, selector st
 	return inspection.Keys[i]
 }
 
-func agentOf(list adminproto.ListDeploymentAgentsResult, fingerprint string) (adminproto.DeploymentAgent, bool) {
-	i := slices.IndexFunc(list.Agents, func(a adminproto.DeploymentAgent) bool { return a.Fingerprint == fingerprint })
+func clientOf(list adminproto.ListDeploymentClientsResult, fingerprint string) (adminproto.DeploymentClient, bool) {
+	i := slices.IndexFunc(list.Clients, func(a adminproto.DeploymentClient) bool { return a.Fingerprint == fingerprint })
 	if i < 0 {
-		return adminproto.DeploymentAgent{}, false
+		return adminproto.DeploymentClient{}, false
 	}
-	return list.Agents[i], true
+	return list.Clients[i], true
 }
 
-// A signer's inspection by agent has the keys that record it, each with the
-// document governing it, and counts the rest: the operator's keys, another
-// agent's, a client's with the agent's own fingerprint, and those a change
-// to the node default reaches.
-func TestInspectASignersAgent(t *testing.T) {
+// A signer's inspection by client has the keys that record it, each with the
+// document governing it, and counts the rest: the operator's keys and
+// another client's, and those a change to the node default reaches.
+func TestInspectASignersClient(t *testing.T) {
 	n := newDeploymentNode(t, noderole.RoleSigner)
-	agent, other := n.enroll("builder"), n.enroll("rival")
-	mine := n.save(auth.RoleAgent.PrincipalID(agent), "treasury", 2)
-	n.save(auth.RoleAgent.PrincipalID(other), "theirs", 1)
-	n.save(auth.RoleClient.PrincipalID(agent), "clients", 1)
+	client, other := n.enroll("builder"), n.enroll("rival")
+	mine := n.save(auth.RoleClient.PrincipalID(client), "treasury", 2)
+	n.save(auth.RoleClient.PrincipalID(other), "theirs", 1)
 	operators := n.save(auth.SystemProductAdminPrincipalID, "", 1)[0]
 	own := policytest.MustDocument(noderole.RoleSigner, mine[0], `{"max_fee_microalgos":"5000"}`)
 	n.applyPolicy(adminproto.PolicyDocument{Key: mine[0], Document: own},
 		adminproto.PolicyDocument{Key: operators, Document: policytest.MustDocument(noderole.RoleSigner, operators, "")})
 
-	got := n.inspect(adminproto.InspectDeploymentRequest{Agent: agent})
+	got := n.inspect(adminproto.InspectDeploymentRequest{Client: client})
 	view := n.GetPolicy()
 	digests := map[string]string{}
 	for _, doc := range view.Documents {
 		digests[doc.Key] = doc.SHA256
 	}
-	if got.NodeRole != "signer" || got.GenerationID != currentGeneration(t, n.Service, n.ir) || got.AgentChanges != adminproto.AgentChangesReview || got.AgentChangesUnsaved {
+	if got.NodeRole != "signer" || got.GenerationID != currentGeneration(t, n.Service, n.ir) {
 		t.Fatalf("node facts = %+v", got)
 	}
 	if got.DefaultPolicySHA256 != digests[policy.DefaultKey] || got.PolicySnapshotSHA256 != n.GetPolicyContext().SnapshotSHA256 {
 		t.Fatalf("policy digests = %s, %s", got.DefaultPolicySHA256, got.PolicySnapshotSHA256)
 	}
-	if !got.AgentEnrolled || got.AgentLabel != "builder" || got.OpenChanges != 0 || got.ChangesUnknown {
-		t.Fatalf("agent facts = %+v", got)
+	if !got.ClientEnrolled || got.ClientLabel != "builder" || got.OpenChanges != 0 || got.ChangesUnknown {
+		t.Fatalf("client facts = %+v", got)
 	}
-	if got.Selected != 2 || got.OtherKeys != 3 || got.OtherKeysOnDefault != 2 || got.PoliciesNotHeld != 0 || len(got.Keys) != 2 || got.NextCursor != "" {
+	if got.Selected != 2 || got.OtherKeys != 2 || got.OtherKeysOnDefault != 1 || got.PoliciesNotHeld != 0 || len(got.Keys) != 2 || got.NextCursor != "" {
 		t.Fatalf("counts = %+v", got)
 	}
 	first, second := keyOf(t, got, mine[0]), keyOf(t, got, mine[1])
@@ -210,39 +208,39 @@ func TestInspectASignersAgent(t *testing.T) {
 	if !slices.IsSortedFunc(got.Keys, func(a, b adminproto.DeploymentKey) int { return strings.Compare(a.Selector, b.Selector) }) {
 		t.Fatal("the keys are not in selector order")
 	}
-	if entry, ok := agentOf(n.ListDeploymentAgents(), agent); !ok || entry.Keys != 2 {
-		t.Fatalf("the agent's entry = %+v, %v, want the keys it made and none a client did", entry, ok)
+	if entry, ok := clientOf(n.ListDeploymentClients(), client); !ok || entry.Keys != 2 {
+		t.Fatalf("the client's entry = %+v, %v, want the keys it made and none a client did", entry, ok)
 	}
 }
 
-// Revoked, an agent is still inspected, and offered, by the keys that record
+// Revoked, a client is still inspected, and offered, by the keys that record
 // it, without its label; one that left no key and no change is not offered,
 // and inspecting it finds nothing rather than failing.
-func TestInspectARevokedAgent(t *testing.T) {
+func TestInspectARevokedClient(t *testing.T) {
 	n := newDeploymentNode(t, noderole.RoleSigner)
 	builder, idle := n.enroll("builder"), n.enroll("idle")
-	mine := n.save(auth.RoleAgent.PrincipalID(builder), "treasury", 1)
-	if got := n.inspect(adminproto.InspectDeploymentRequest{Agent: idle}); !got.AgentEnrolled || got.AgentUnknown {
-		t.Fatalf("an enrolled agent with no key = %+v", got)
+	mine := n.save(auth.RoleClient.PrincipalID(builder), "treasury", 1)
+	if got := n.inspect(adminproto.InspectDeploymentRequest{Client: idle}); !got.ClientEnrolled || got.ClientUnknown {
+		t.Fatalf("an enrolled client with no key = %+v", got)
 	}
-	if entry, ok := agentOf(n.ListDeploymentAgents(), idle); !ok || !entry.Enrolled || entry.Label != "idle" || entry.Keys != 0 {
-		t.Fatalf("an enrolled agent with no key = %+v, %v", entry, ok)
+	if entry, ok := clientOf(n.ListDeploymentClients(), idle); !ok || !entry.Enrolled || entry.Label != "idle" || entry.Keys != 0 {
+		t.Fatalf("an enrolled client with no key = %+v, %v", entry, ok)
 	}
-	for _, agent := range []string{builder, idle} {
-		if _, revoked, err := n.ir.RevokeAuthorizedKey(agent); err != nil || !revoked {
+	for _, client := range []string{builder, idle} {
+		if _, revoked, err := n.ir.RevokeAuthorizedKey(client); err != nil || !revoked {
 			t.Fatalf("revoke = %v, %v", revoked, err)
 		}
 	}
-	list := n.ListDeploymentAgents()
-	if entry, ok := agentOf(list, builder); !ok || entry.Enrolled || entry.Label != "" || entry.Keys != 1 || len(list.Agents) != 1 {
+	list := n.ListDeploymentClients()
+	if entry, ok := clientOf(list, builder); !ok || entry.Enrolled || entry.Label != "" || entry.Keys != 1 || len(list.Clients) != 1 {
 		t.Fatalf("after the revocation the list is %+v", list)
 	}
-	got := n.inspect(adminproto.InspectDeploymentRequest{Agent: builder})
-	if got.AgentEnrolled || got.AgentLabel != "" || got.AgentUnknown || got.Selected != 1 || keyOf(t, got, mine[0]).PolicySHA256 == "" {
-		t.Fatalf("the revoked agent's inspection = %+v", got)
+	got := n.inspect(adminproto.InspectDeploymentRequest{Client: builder})
+	if got.ClientEnrolled || got.ClientLabel != "" || got.ClientUnknown || got.Selected != 1 || keyOf(t, got, mine[0]).PolicySHA256 == "" {
+		t.Fatalf("the revoked client's inspection = %+v", got)
 	}
-	if none := n.inspect(adminproto.InspectDeploymentRequest{Agent: idle}); none.Selected != 0 || len(none.Keys) != 0 || none.OtherKeys != 1 || !none.AgentUnknown {
-		t.Fatalf("an agent nothing here names = %+v", none)
+	if none := n.inspect(adminproto.InspectDeploymentRequest{Client: idle}); none.Selected != 0 || len(none.Keys) != 0 || none.OtherKeys != 1 || !none.ClientUnknown {
+		t.Fatalf("a client nothing here names = %+v", none)
 	}
 }
 
@@ -255,7 +253,7 @@ func TestInspectKeysNamedBySelector(t *testing.T) {
 	held := n.save(auth.SystemProductAdminPrincipalID, "ops", 2)
 	n.applyPolicy(adminproto.PolicyDocument{Key: absent, Document: policytest.MustDocument(noderole.RoleSigner, absent, "")})
 	got := n.inspect(adminproto.InspectDeploymentRequest{Selectors: []string{held[1], absent, held[1]}})
-	if got.Selected != 2 || len(got.Keys) != 2 || got.OtherKeys != 1 || got.OtherKeysOnDefault != 1 || got.PoliciesNotHeld != 1 || got.AgentEnrolled || got.AgentUnknown {
+	if got.Selected != 2 || len(got.Keys) != 2 || got.OtherKeys != 1 || got.OtherKeysOnDefault != 1 || got.PoliciesNotHeld != 1 || got.ClientEnrolled || got.ClientUnknown {
 		t.Fatalf("inspection = %+v", got)
 	}
 	if key := keyOf(t, got, absent); key.Served || key.PolicySHA256 != "" || key.OwnPolicy {
@@ -271,10 +269,10 @@ func TestInspectKeysNamedBySelector(t *testing.T) {
 func TestInspectACosigner(t *testing.T) {
 	ed25519keygen.RegisterWitnessKeygen()
 	n := newDeploymentNode(t, noderole.RoleCosigner)
-	agent := n.enroll("builder")
-	mine := n.save(auth.RoleAgent.PrincipalID(agent), "vault", 1)[0]
+	client := n.enroll("builder")
+	mine := n.save(auth.RoleClient.PrincipalID(client), "vault", 1)[0]
 	n.applyPolicy(adminproto.PolicyDocument{Key: mine, Document: cosignerPolicyDoc(mine)})
-	got := n.inspect(adminproto.InspectDeploymentRequest{Agent: agent, ReferencesReadable: true})
+	got := n.inspect(adminproto.InspectDeploymentRequest{Client: client, ReferencesReadable: true})
 	key := keyOf(t, got, mine)
 	if got.NodeRole != "cosigner" || got.References != "" || !key.OwnPolicy || key.KeyType != witness.Ed25519V1 ||
 		key.Category != keys.CategoryWitness || key.Host != nil || key.Label != "vault" {
@@ -290,8 +288,8 @@ func TestInspectionRefusals(t *testing.T) {
 		if got := n.InspectDeployment(adminproto.InspectDeploymentRequest{Selectors: []string{adminPolicyKeyA}}); got.Success || got.Code != code || got.Error == "" || got.State != "" {
 			t.Errorf("InspectDeployment() = %+v, want %s", got, code)
 		}
-		if got := n.ListDeploymentAgents(); got.Success || got.Code != code || got.Error == "" || len(got.Agents) != 0 {
-			t.Errorf("ListDeploymentAgents() = %+v, want %s", got, code)
+		if got := n.ListDeploymentClients(); got.Success || got.Code != code || got.Error == "" || len(got.Clients) != 0 {
+			t.Errorf("ListDeploymentClients() = %+v, want %s", got, code)
 		}
 	}
 	n := newDeploymentNode(t, noderole.RoleSigner)
@@ -342,7 +340,7 @@ func TestALockDuringAnInspectionRefusesIt(t *testing.T) {
 
 func TestInspectionRequestsAreValidated(t *testing.T) {
 	n := newDeploymentNode(t, noderole.RoleSigner)
-	agent := n.enroll("builder")
+	client := n.enroll("builder")
 	many := func(count int) []string {
 		var selectors []string
 		for i := range count {
@@ -352,9 +350,9 @@ func TestInspectionRequestsAreValidated(t *testing.T) {
 	}
 	for name, req := range map[string]adminproto.InspectDeploymentRequest{
 		"neither":                {},
-		"both":                   {Agent: agent, Selectors: []string{adminPolicyKeyA}},
-		"an agent by label":      {Agent: "builder"},
-		"an agent by principal":  {Agent: auth.RoleAgent.PrincipalID(agent)},
+		"both":                   {Client: client, Selectors: []string{adminPolicyKeyA}},
+		"a client by label":      {Client: "builder"},
+		"a client by principal":  {Client: auth.RoleClient.PrincipalID(client)},
 		"too many selectors":     {Selectors: many(adminproto.MaxInspectedSelectors + 1)},
 		"an empty selector":      {Selectors: []string{adminPolicyKeyA, ""}},
 		"a selector too long":    {Selectors: []string{strings.Repeat("A", maxSelectorLength+1)}},
@@ -378,8 +376,8 @@ func TestInspectionRequestsAreValidated(t *testing.T) {
 // refused, so a client never joins two states.
 func TestInspectionPagesAreOfOneState(t *testing.T) {
 	n := newDeploymentNode(t, noderole.RoleSigner)
-	agent := n.enroll("builder")
-	held := n.save(auth.RoleAgent.PrincipalID(agent), "many", 2)
+	client := n.enroll("builder")
+	held := n.save(auth.RoleClient.PrincipalID(client), "many", 2)
 	selectors := slices.Clone(held)
 	for i := range 2 * deploymentPage {
 		selectors = append(selectors, fmt.Sprintf("ABSENT%04d", i))
@@ -407,7 +405,7 @@ func TestInspectionPagesAreOfOneState(t *testing.T) {
 	}
 
 	envelope, _ := testEnvelope(t, 0x21)
-	byAgent := adminproto.InspectDeploymentRequest{Agent: agent, Cursor: held[0], ReferencesReadable: true}
+	byClient := adminproto.InspectDeploymentRequest{Client: client, Cursor: held[0], ReferencesReadable: true}
 	for _, move := range []struct {
 		name string
 		do   func()
@@ -420,17 +418,15 @@ func TestInspectionPagesAreOfOneState(t *testing.T) {
 		{"a reference", func() {
 			n.ImportCosignerReference(adminproto.ImportCosignerReferenceRequest{Name: "ops", EnvelopeJSON: envelope})
 		}},
-		{"the mode", func() { n.ir.Config().SetAgentChanges(adminproto.AgentChangesDirect) }},
-		{"its save", func() { n.ir.Config().SetUnsaved(adminproto.AdminSettingAgentChanges, true) }},
-		{"the agent's enrollment", func() { _, _, _ = n.ir.RevokeAuthorizedKey(agent) }},
+		{"the client's enrollment", func() { _, _, _ = n.ir.RevokeAuthorizedKey(client) }},
 	} {
-		before := n.inspect(adminproto.InspectDeploymentRequest{Agent: agent, ReferencesReadable: true})
-		byAgent.State = before.State
-		if same := n.inspect(byAgent); len(same.Keys) != 1 || same.State != before.State {
+		before := n.inspect(adminproto.InspectDeploymentRequest{Client: client, ReferencesReadable: true})
+		byClient.State = before.State
+		if same := n.inspect(byClient); len(same.Keys) != 1 || same.State != before.State {
 			t.Fatalf("before %s moved, the next page = %+v", move.name, same)
 		}
 		move.do()
-		if moved := n.InspectDeployment(byAgent); moved.Success || moved.Code != protocol.ResultCodeInspectionMoved {
+		if moved := n.InspectDeployment(byClient); moved.Success || moved.Code != protocol.ResultCodeInspectionMoved {
 			t.Errorf("after %s moved, the next page = %+v", move.name, moved)
 		}
 	}
@@ -448,7 +444,7 @@ func TestTheLargestInspectionPageFitsAFrame(t *testing.T) {
 	for i := range recipients {
 		recipients[i] = adminproto.DeploymentRecipient{Address: strings.Repeat("A", maxSelectorLength), Label: long}
 	}
-	page := adminproto.DeploymentInspection{AgentLabel: long}
+	page := adminproto.DeploymentInspection{ClientLabel: long}
 	for range deploymentPage {
 		page.Keys = append(page.Keys, adminproto.DeploymentKey{
 			Selector: strings.Repeat("A", maxSelectorLength), KeyType: strings.Repeat("t", 128), Label: long,
@@ -466,20 +462,15 @@ func TestTheLargestInspectionPageFitsAFrame(t *testing.T) {
 	}
 }
 
-// An inspection is answered while the mode is not saved, the change queue is
-// damaged, or the reference library has an invalid entry or can't be read,
+// An inspection is answered while the change queue is damaged, or the reference library has an invalid entry or can't be read,
 // and says each. A session that may not view the references is told that,
 // and the library is not read for it.
 func TestInspectionNotices(t *testing.T) {
 	n := newDeploymentNode(t, noderole.RoleSigner)
-	agent := n.enroll("builder")
-	n.save(auth.RoleAgent.PrincipalID(agent), "treasury", 1)
-	req := adminproto.InspectDeploymentRequest{Agent: agent, ReferencesReadable: true}
+	client := n.enroll("builder")
+	n.save(auth.RoleClient.PrincipalID(client), "treasury", 1)
+	req := adminproto.InspectDeploymentRequest{Client: client, ReferencesReadable: true}
 
-	n.ir.Config().SetUnsaved(adminproto.AdminSettingAgentChanges, true)
-	if got := n.inspect(req); !got.AgentChangesUnsaved {
-		t.Fatalf("an unsaved mode = %+v", got)
-	}
 	if err := os.WriteFile(n.ir.KeyPaths().ChangeQueuePath(), []byte("damaged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -489,8 +480,8 @@ func TestInspectionNotices(t *testing.T) {
 	if got := n.inspect(req); !got.ChangesUnknown || got.OpenChanges != 0 || got.Selected != 1 {
 		t.Fatalf("a damaged queue = %+v", got)
 	}
-	if list := n.ListDeploymentAgents(); !list.Success || !list.ChangesUnknown || len(list.Agents) != 1 || list.Agents[0].Keys != 1 {
-		t.Fatalf("the agents with a damaged queue = %+v", list)
+	if list := n.ListDeploymentClients(); !list.Success || !list.ChangesUnknown || len(list.Clients) != 1 || list.Clients[0].Keys != 1 {
+		t.Fatalf("the clients with a damaged queue = %+v", list)
 	}
 
 	refs := n.ir.KeyPaths().CosignerRefsDir()
@@ -503,7 +494,7 @@ func TestInspectionNotices(t *testing.T) {
 	if got := n.inspect(req); got.References != adminproto.ReferencesRead || got.InvalidReferences != 1 {
 		t.Fatalf("an invalid library entry = %+v", got)
 	}
-	if got := n.inspect(adminproto.InspectDeploymentRequest{Agent: agent}); got.References != adminproto.ReferencesNotShown || got.InvalidReferences != 0 {
+	if got := n.inspect(adminproto.InspectDeploymentRequest{Client: client}); got.References != adminproto.ReferencesNotShown || got.InvalidReferences != 0 {
 		t.Fatalf("a session that may not view the references = %+v", got)
 	}
 	if err := os.RemoveAll(refs); err != nil {
@@ -517,19 +508,19 @@ func TestInspectionNotices(t *testing.T) {
 	}
 }
 
-// An agent's open changes are counted, its ended ones are not, and its filings
-// offer it once it is revoked. At most maxDeploymentAgents are named, the
+// A client's open changes are counted, its ended ones are not, and its filings
+// offer it once it is revoked. At most maxDeploymentClients are named, the
 // enrolled first, and the rest are counted.
-func TestDeploymentAgentsFromTheQueueAndTheirBound(t *testing.T) {
+func TestDeploymentClientsFromTheQueueAndTheirBound(t *testing.T) {
 	n := newDeploymentNode(t, noderole.RoleSigner)
-	agent := n.enroll("builder")
+	client := n.enroll("builder")
 	const gone = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	file := func(filer, name string) {
 		t.Helper()
 		_, id := testEnvelope(t, 0x31)
 		if _, err := n.ir.UpdateChanges(time.Now(), func(q *changequeue.Queue) (*changequeue.Queue, error) {
 			next, _, err := q.File(changequeue.Filing{
-				ID: changequeue.NewID(), Filer: auth.RoleAgent.PrincipalID(filer), Kind: changequeue.KindReference,
+				ID: changequeue.NewID(), Filer: auth.RoleClient.PrincipalID(filer), Kind: changequeue.KindReference,
 				Reference: &changequeue.ReferenceChange{Name: name, KeyType: witness.Ed25519V1, WitnessKeyID: id, PublicKeyHex: strings.Repeat("31", 32)},
 			}, time.Now())
 			return next, err
@@ -537,40 +528,40 @@ func TestDeploymentAgentsFromTheQueueAndTheirBound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	file(agent, "one")
-	file(agent, "three")
+	file(client, "one")
+	file(client, "three")
 	file(gone, "two")
-	list := n.ListDeploymentAgents()
-	if len(list.Agents) != 2 || list.Agents[0].Fingerprint != agent || list.Agents[0].OpenChanges != 2 ||
-		list.Agents[1].Fingerprint != gone || list.Agents[1].Enrolled || list.Agents[1].OpenChanges != 1 {
-		t.Fatalf("agents = %+v", list)
+	list := n.ListDeploymentClients()
+	if len(list.Clients) != 2 || list.Clients[0].Fingerprint != client || list.Clients[0].OpenChanges != 2 ||
+		list.Clients[1].Fingerprint != gone || list.Clients[1].Enrolled || list.Clients[1].OpenChanges != 1 {
+		t.Fatalf("clients = %+v", list)
 	}
-	if got := n.inspect(adminproto.InspectDeploymentRequest{Agent: agent}); got.OpenChanges != 2 {
-		t.Fatalf("open changes = %d, want the agent's own two", got.OpenChanges)
+	if got := n.inspect(adminproto.InspectDeploymentRequest{Client: client}); got.OpenChanges != 2 {
+		t.Fatalf("open changes = %d, want the client's own two", got.OpenChanges)
 	}
 	if _, err := n.ir.UpdateChanges(time.Now(), func(q *changequeue.Queue) (*changequeue.Queue, error) {
-		next, _ := q.Retire(auth.RoleAgent.PrincipalID(gone), time.Now())
+		next, _ := q.Retire(auth.RoleClient.PrincipalID(gone), time.Now())
 		return next, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if entry, ok := agentOf(n.ListDeploymentAgents(), gone); !ok || entry.OpenChanges != 0 {
-		t.Fatalf("an agent whose change ended = %+v, %v", entry, ok)
+	if entry, ok := clientOf(n.ListDeploymentClients(), gone); !ok || entry.OpenChanges != 0 {
+		t.Fatalf("a client whose change ended = %+v, %v", entry, ok)
 	}
-	if got := n.inspect(adminproto.InspectDeploymentRequest{Agent: gone}); got.OpenChanges != 0 || got.AgentUnknown {
-		t.Fatalf("the inspection of an agent only an ended change names = %+v", got)
+	if got := n.inspect(adminproto.InspectDeploymentRequest{Client: gone}); got.OpenChanges != 0 || got.ClientUnknown {
+		t.Fatalf("the inspection of a client only an ended change names = %+v", got)
 	}
 
-	for i := range maxDeploymentAgents {
-		n.saveUnpublished(auth.RoleAgent.PrincipalID(fingerprintOf(i)), fmt.Sprintf("key-%d", i))
+	for i := range maxDeploymentClients {
+		n.saveUnpublished(auth.RoleClient.PrincipalID(fingerprintOf(i)), fmt.Sprintf("key-%d", i))
 	}
 	n.reload()
-	list = n.ListDeploymentAgents()
-	if len(list.Agents) != maxDeploymentAgents || list.Omitted != 2 || list.Agents[0].Fingerprint != agent {
-		t.Fatalf("%d agents and %d omitted, the first %+v", len(list.Agents), list.Omitted, list.Agents[0])
+	list = n.ListDeploymentClients()
+	if len(list.Clients) != maxDeploymentClients || list.Omitted != 2 || list.Clients[0].Fingerprint != client {
+		t.Fatalf("%d clients and %d omitted, the first %+v", len(list.Clients), list.Omitted, list.Clients[0])
 	}
-	if !slices.IsSortedFunc(list.Agents[1:], func(a, b adminproto.DeploymentAgent) int { return cmp.Compare(a.Fingerprint, b.Fingerprint) }) {
-		t.Fatal("the agents not enrolled are not in the order of their fingerprints")
+	if !slices.IsSortedFunc(list.Clients[1:], func(a, b adminproto.DeploymentClient) int { return cmp.Compare(a.Fingerprint, b.Fingerprint) }) {
+		t.Fatal("the clients not enrolled are not in the order of their fingerprints")
 	}
 }
 

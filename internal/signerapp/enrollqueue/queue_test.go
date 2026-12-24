@@ -188,36 +188,53 @@ func TestPublishReportsDirectorySyncFailure(t *testing.T) {
 	}
 }
 
-// A request keeps the role it was queued with: a repeat for the same role
-// refreshes it, and one for another role is refused until the first is
-// answered or lapses.
+// A request keeps the role it was queued with: a repeat refreshes it, one
+// for another role is refused, and one for a role outside the table is never
+// queued.
 func TestWithRequestKeepsTheRole(t *testing.T) {
 	q := &Queue{}
 	key := testKey(t)
-	q, entry, added, err := q.WithRequest(key, auth.RoleAgent, "builder", "10.0.0.1:1", t0)
-	if err != nil || !added || entry.Role != auth.RoleAgent {
-		t.Fatalf("agent request: %+v added=%v err=%v", entry, added, err)
+	q, entry, added, err := q.WithRequest(key, auth.RoleClient, "builder", "10.0.0.1:1", t0)
+	if err != nil || !added || entry.Role != auth.RoleClient {
+		t.Fatalf("request: %+v added=%v err=%v", entry, added, err)
 	}
-	if _, _, _, err := q.WithRequest(key, auth.RoleClient, "laptop", "10.0.0.1:1", t0.Add(time.Minute)); !errors.Is(err, ErrRoleConflict) {
-		t.Fatalf("client request for a waiting agent key: err = %v, want ErrRoleConflict", err)
-	}
-	q, entry, added, err = q.WithRequest(key, auth.RoleAgent, "", "10.0.0.2:2", t0.Add(time.Minute))
-	if err != nil || added || entry.Role != auth.RoleAgent || entry.Label != "builder" {
-		t.Fatalf("agent repeat: %+v added=%v err=%v", entry, added, err)
+	q, entry, added, err = q.WithRequest(key, auth.RoleClient, "", "10.0.0.2:2", t0.Add(time.Minute))
+	if err != nil || added || entry.Role != auth.RoleClient || entry.Label != "builder" {
+		t.Fatalf("repeat: %+v added=%v err=%v", entry, added, err)
 	}
 	if _, _, _, err := q.WithRequest(testKey(t), auth.Role("admin"), "", "", t0); err == nil {
 		t.Fatal("a request for an unknown role was queued")
 	}
-	// Once the request lapses, the key may ask for another role.
-	q, entry, added, err = q.WithRequest(key, auth.RoleClient, "laptop", "", t0.Add(time.Minute+TTL))
-	if err != nil || !added || entry.Role != auth.RoleClient {
-		t.Fatalf("client request after the agent request lapsed: %+v added=%v err=%v", entry, added, err)
+	// A request waiting for a role a later row of the role table adds.
+	elsewhere := &Queue{entries: []Entry{{Key: key, Fingerprint: ssh.FingerprintSHA256(key), Role: "another", RequestedAt: t0}}}
+	if _, _, _, err := elsewhere.WithRequest(key, auth.RoleClient, "", "", t0); !errors.Is(err, ErrRoleConflict) {
+		t.Fatalf("a request for a key waiting for another role: err = %v, want ErrRoleConflict", err)
 	}
-	parsed, err := Parse(q.Marshal(), t0.Add(time.Minute+TTL))
+	parsed, err := Parse(q.Marshal(), t0.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := parsed.Lookup(ssh.FingerprintSHA256(key)); !ok || got.Role != auth.RoleClient {
 		t.Fatalf("round trip = %+v, %v", got, ok)
+	}
+}
+
+// A queue file whose label the registry would refuse does not load: a label
+// is written on the key's registry line, where a line break would start
+// another key's.
+func TestLoadRefusesALabelTheRegistryWould(t *testing.T) {
+	q, _, _, err := (&Queue{}).WithRequest(testKey(t), auth.RoleClient, "LABEL", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testKey(t))))
+	for label, want := range map[string]bool{
+		"builder": true, " builder ": true,
+		`x\naplane-deploy ` + other: false, `a\u001bb`: false, "   ": false, strings.Repeat("x", 65): false,
+	} {
+		loaded, err := Parse([]byte(strings.Replace(string(q.Marshal()), "LABEL", label, 1)), t0)
+		if (err == nil) != want || (want && loaded.Entries()[0].Label != "builder") {
+			t.Errorf("label %q: %v, want accepted %v", label, err, want)
+		}
 	}
 }

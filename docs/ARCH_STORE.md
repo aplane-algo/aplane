@@ -70,10 +70,9 @@ routing, client enrollment, or approval prompts.
     stages/<selector>.stages        # rotating accounts' stage address tables: plaintext caches, outside generations
     config.yaml
     unlock.yaml
-    .ssh/authorized_keys    # enrolled client keys; daemon-written registry
-    .ssh/agent_keys         # enrolled agent keys; daemon-written registry
+    .ssh/authorized_keys    # enrolled client keys, and which may deploy; daemon-written registry
     .ssh/pending_enrollments.json # persisted requests awaiting admin approval
-    pending_changes.json    # agents' changes awaiting review, and their receipts; daemon-written
+    pending_changes.json    # clients' changes awaiting review, and their receipts; daemon-written
     passphrase              # plaintext appass-file helper artifact, mode 0600
     passphrase.cred         # systemd-creds helper artifact, mode 0600
     cosigners/<name>.json
@@ -82,12 +81,12 @@ routing, client enrollment, or approval prompts.
 The generation boundary includes all mutable state whose confidentiality or
 integrity depends on a keyring term. Process and product configuration,
 unlock helpers, SSH state including the enrolled-client registry and pending
-enrollment queue, the agents' change queue, cosigner references, backups,
+enrollment queue, the change queue, cosigner references, backups,
 the plaintext template library, and the root node-role document are not
 generational.
 
 The change queue (`pending_changes.json`, `internal/signerapp/changequeue`)
-holds the changes enrolled agents filed, policy documents, an asset to add
+holds the changes clients that may deploy filed, policy documents, an asset to add
 to the ASA set with what the node observed of it at filing, or a cosigner
 reference to import, and their receipts. It is neither a generation's
 content nor in a backup: a policies or asset change takes effect only as
@@ -116,21 +115,9 @@ the same reference there syncs the directory, so an import whose sync
 failed is durable once its retry succeeds. The daemon writes it as it
 writes the enrollment queue (atomically and durably, re-publishing one not
 yet durable before its next change, never writing over a file it could not
-read). A file it cannot read at startup refuses every change request, and
-the enrollment of any agent key, until `apstore changes discard` deletes it
+read). A file it cannot read at startup refuses every change request and any
+grant to deploy, but no enrollment, until `apstore changes discard` deletes it
 with the daemon stopped; an approval whose commit landed stands.
-Under `agent_changes: direct` an agent's filing is its approval: the change
-goes from none straight to `applying`, filed and reserved in one write with
-its agent recorded as the decider (`decided_by`) and the change marked
-`direct` (`Queue.FileDirect`), then committed as an approval commits it,
-and a refusal before the commit ends it `failed`, not `pending`. The mark
-is the mode the filing read, which the change's audit entries and its
-decider on the admin wire are read from. A queue file whose mark is on a
-change never reserved, or one its filer did not decide, or is missing from
-an `applying` change its filer decided, is refused as damaged. Each policy
-or asset change applied this way mints a generation, a full copy of the
-store retained until offline pruning, so the daemon bounds each agent to
-60 filed an hour, counted in memory and reset at restart.
 
 `quarantine/` is non-authoritative. Normal resolution, signing, historical
 reads, successor construction, and rollback never search it.
@@ -199,7 +186,7 @@ Layout notes:
   direction, so operators never need filesystem access to the private locker
 - the signer keeps no ASA cache: its asset metadata is the generation's ASA set (`asa_set.json`) plus the built-in table, published with the policy it was loaded with. A `cache/` directory (`.cache_key`, `<network>_asa_cache.json`) left by an earlier release is neither read nor written and can be deleted
 - built-in ASA metadata and convenience aliases live in `internal/asa/registry`; cache-backed current-network metadata is preferred for symbolic resolution, and registry aliases are the fallback used by shell and JavaScript helpers
-- the enrolled-key registries are always `identities/default/.ssh/authorized_keys` (clients) and `identities/default/.ssh/agent_keys` (agents), one per role, with the same format and rules; there is no server config field for either, and no key may be in both: a publish that adds a key first makes the other registry durable and refuses a key it holds, and a start whose registries share a key refuses to serve. The daemon is its only writer. The parser is strict: an option-free public-key line is an enrolled client whose trailing comment is its display label, comment and blank lines are allowed, every option-bearing line is rejected (options under the reserved `aplane-` prefix included), and a malformed line or a duplicate key fails the whole file with its line number. The daemon validates a complete candidate registry, writes it atomically and durably (temp file, fsync, rename, directory fsync, every failure reported), and installs it under one lock, so SSH authentication never observes a partial registry. If the write fails after the rename, the daemon re-reads the file and serves whatever it holds (refusing every key if it cannot be read) rather than keep authority the file no longer grants. A change that took effect this way is treated as made (it is audited as an enrollment or revocation and a revoked key's connections are closed) and the command that caused the write reports the durability failure on top of that, so the audit trail records the authority change separately from its durability outcome. The registry is then remembered as not yet durable, and the next registry operation re-publishes it before doing anything else (when the file could not be read back, the outcome on disk is unknown: the change is reported as applied and not durable, so it is audited and a revoked key's connections are closed; every key is refused meanwhile; and the next registry operation refuses until the file reads again and then publishes the registry the failed write intended, so the empty view that refuses every key is never written over the enrolled keys and what was reported is what the file ends up holding; if that publish fails too, every key stays refused until one succeeds. The commitment is held in memory only: a daemon restarted before it is written serves what the file holds, so a revocation reported in this state should be repeated after a restart. The enrollment queue follows the same rule), so a retried command succeeds only once a sync has succeeded; it is never acknowledged on the strength of the unsynced file
+- the enrolled-key registry is always `identities/default/.ssh/authorized_keys`; there is no server config field for it. A role has a registry of its own, and the client's is the one role today: with another, a publish that adds a key first makes the other registries durable and refuses a key they hold, and a start whose registries share a key refuses to serve. The daemon is its only writer. The parser is strict: a public-key line is an enrolled client whose trailing comment is its display label, comment and blank lines are allowed, the one option a line may carry, once, is `aplane-deploy` (the operator lets the key deploy: [ARCH_SECURITY.md](ARCH_SECURITY.md#may-deploy)), a line with any other option is rejected, and a malformed line or a duplicate key fails the whole file with its line number. The daemon validates a complete candidate registry, writes it atomically and durably (temp file, fsync, rename, directory fsync, every failure reported), and installs it under one lock, so SSH authentication never observes a partial registry. If the write fails after the rename, the daemon re-reads the file and serves whatever it holds (refusing every key if it cannot be read) rather than keep authority the file no longer grants. A change that took effect this way is treated as made (it is audited as an enrollment, a revocation or a change to what the key may do, and a revoked key's connections are closed) and the command that caused the write reports the durability failure on top of that, so the audit trail records the authority change separately from its durability outcome. The registry is then remembered as not yet durable, and the next registry operation re-publishes it before doing anything else (when the file could not be read back, the outcome on disk is unknown: the change is reported as applied and not durable, so it is audited and a revoked key's connections are closed; every key is refused meanwhile; and the next registry operation refuses until the file reads again and then publishes the registry the failed write intended, so the empty view that refuses every key is never written over the enrolled keys and what was reported is what the file ends up holding; if that publish fails too, every key stays refused until one succeeds. The commitment is held in memory only: a daemon restarted before it is written serves what the file holds, so a revocation reported in this state should be repeated after a restart. A flag being turned on is the exception: no key is accepted meanwhile, so it is reported as failed, and the registry published once the file reads again leaves it out. The enrollment queue follows the same rule), so a retried command succeeds only once a sync has succeeded; it is never acknowledged on the strength of the unsynced file. At startup the daemon syncs the `.ssh` directory after it loads the registry, since the file may be a write whose sync failed before the restart; if that fails, it serves the registry and logs a warning, and treats the registry and the enrollment queue as not yet durable, as above
 - `passphrase` and `passphrase.cred` are sensitive product-store helper files referenced by `unlock.yaml`
 
 ## Ownership and access
@@ -270,7 +257,7 @@ moved behind an existing owner.
 | `internal/asasetstore` when invoked by the daemon, candidate validation or passphrase rotation | The authenticated ASA set (`asa_set.json` and its sidecar, under the `asa-set` integrity domain) |
 | `internal/policypresetstore` when invoked by the daemon or passphrase rotation | The node's own policy presets (`policy_presets.json` and its sidecar, under the `policy-presets` integrity domain): starting text that signing never reads, so unlock does not either |
 | `internal/cosigner/cosignerrefs` when invoked by the daemon | Public cosigner-reference inventory |
-| `internal/signerapp/clientregistry` when invoked by the daemon | Enrolled-key registries (`identities/default/.ssh/authorized_keys`, `agent_keys`) |
+| `internal/signerapp/clientregistry` when invoked by the daemon | Enrolled-key registry (`identities/default/.ssh/authorized_keys`) |
 | `internal/signerapp/enrollqueue` when invoked by the daemon | Pending enrollment queue (`identities/default/.ssh/pending_enrollments.json`) |
 | `internal/signerapp/storeadmin`, plus `internal/storeinit` when invoked by it | Live store initialization and passphrase change, including writing the new passphrase through the configured passphrase-command helper |
 
@@ -2469,17 +2456,15 @@ reason.
 The current admin protocol exposes a direct credential restore:
 
 - `restore_backup`: archive path, optional selectors, export passphrase,
-  optional `replace_existing`, and the delegation digest of what it gives to
-  enrolled agents ([Restore delegation](#restore-delegation))
+  and optional `replace_existing`
 - `restore_backup_result`: operation ID, archive SHA-256, resulting
   generation, restored/identical/conflicting credentials, the credentials it
   skipped with the reason (`skipped`), the keys whose archived policy was
   installed (`policies_restored`), the keys whose archived source tokens
-  were installed (`source_tokens_restored`), the keys it gives to enrolled
-  agents (`delegated`), key count, stable code, and error
+  were installed (`source_tokens_restored`), key count, stable code, and
+  error
 - `rollback_restore`: rolls back only the latest clean, rollback-eligible
-  credential restore; it confirms the keys it gives to enrolled agents as a
-  restore does ([Restore delegation](#restore-delegation))
+  credential restore
 - `reconcile_store`: validates/reconciles the visible generation and exits
   recovery mode only when the store is clean
 
@@ -2603,106 +2588,6 @@ destination conflict rule above) or the destination's default policy when it
 does not. No source default-policy comparison or unattended-signing
 acknowledgement is part of restore. The operator is responsible for the
 policy under which restored authority runs.
-
-### Restore delegation
-
-A restored credential keeps the provenance it was archived with, so a key an
-agent generated still records `agent:<fingerprint>` as `generated_by`, and
-an agent manages the keys whose credentials record it. A restore therefore
-gives a key to an agent when the credential it writes records an agent
-enrolled on the node and the node has no readable credential for the key
-that records the same principal: an absent or unreadable destination, or one
-recording another principal, gives the key, and an identical one gives
-nothing. A credential that records an agent not enrolled here, a client, or
-an admin gives nothing.
-
-The preview marks each key given with the agent's fingerprint
-(`delegates_to`) and reports the node's `agent_changes` mode, which governs
-how an agent's changes take effect. A restore that gives keys confirms them
-with the delegation digest of its selection
-(`adminproto.DelegationDigest`, over `adminproto.ModeAndKeysDigest`, as
-enrollment approval's is): the keys
-given, each with its agent,
-and the mode. Under the store mutation lock, after the conflict and label
-checks and before the mint, the restore lists what it gives now by the same
-rule and refuses a `delegation_digest` other than that list's, an omitted
-one included, with `restore_delegation_mismatch`; a restore that gives
-nothing needs no digest. A restore whose digest matches is then refused,
-before the mint, with `agent_changes_unsaved` while it gives keys to
-agents and the mode in effect is not saved (a switch to `review` whose save
-failed): a restart would load the saved mode, under which the operator
-confirmed nothing. The preview reports `agent_changes_unsaved` while the
-mode is not saved; setting the mode again saves it, and the same digest
-then confirms the restore. In recovery, where apadmin opens no Settings,
-restarting the daemon does: it starts under the saved mode, which a new
-preview's digest confirms. A selection without the agents' keys is not
-refused.
-
-A rollback writes the credentials of the generation before the restore it
-undoes, so undoing a restore that took a key from an agent gives the key
-back. It is checked the same way, against the current generation, under
-the lock and before the mint. It has no preview, so its refusal reports the
-keys, the mode and their digest, with `agent_changes_unsaved` while the
-mode is not saved, and a rollback that sends that digest back proceeds
-unless either changed. It is refused with `agent_changes_unsaved`, as a
-restore is, while it gives keys to agents and the mode is not saved.
-
-The agents counted are the ones the agent registry stands committed to: a
-failed registry write's intended registry counts while the file can't be
-read, since the file becomes it again without the store mutation lock. The
-registries load before the admin listener starts. An enrollment approval
-and an `agent_changes` update publish under the store mutation lock, so
-neither lands between the check and the mint. A revocation publishes the
-registry before it takes the lock, so a restore it overtakes still names the
-key as given to the agent it checked, which no longer holds it. A
-revocation whose registry write did not become durable can come undone at a
-restart, and the agent then manages every key that records it again, keys
-restored meanwhile without a digest included. The restore
-and rollback audit records name the keys (`delegated_keys`). Machine-checked
-as RB5, and the refusal while the mode is not saved as RB7, in
-[formal/recovery_binding.tla](formal/recovery_binding.tla).
-
-Keys can also come to record an agent before it is enrolled: its own,
-kept after it was revoked, restored while it was not enrolled, or rebuilt
-offline with `apstore rebuild`. None of these needs a restore digest, since
-no enrolled agent is given them; enrolling the agent gives them, and its
-approval is confirmed the same way. While the signer is unlocked, an
-agent's enrollment request lists the keys on the node that record it (at
-most 64, with a count of the rest) and the `agent_changes` mode, with the
-digest of both (`delegation_digest`), read from the published key index.
-The approval sends that digest back. Under the store mutation lock, before
-it ends the agent's earlier changes or publishes the registry, the server
-first looks the request up: no waiting request for the key, or one for
-another role, is refused as `invalid_request` before anything else is
-read. It then reads the generation the store root selects and lists the
-keys that record the agent by the same rule. It lists them from the
-published key index too, from which the enrolled agent's management of
-them is read: a reload that failed after a key write or deletion leaves
-that index behind the store, and an approval while the two differ, in
-either direction, is refused with `key_index_stale`, giving neither, until
-a reload catches up (locking and unlocking the signer reloads). With the
-two agreeing, it refuses any digest other than theirs with
-`enrollment_delegation_mismatch`, reporting the keys, the mode and the
-digest that confirms them. A key file in that generation that does not
-read refuses the approval, since what it records is not known. An agent
-that no key records still has a digest, over the mode and an empty key
-list (`adminproto.ModeAndKeysDigest`), since the approval enrolls it
-under the mode: a mode changed since the listing refuses that approval
-too. A client's approval gives nothing and needs no digest. An agent's
-approval is refused while the signer is locked or in recovery, and, in the
-same hold, while the `agent_changes` mode in effect is not saved
-(`agent_changes_unsaved`), since a restart would load the saved mode; a
-client's reads nothing and is not.
-A lock does not wait for the store mutation lock: one that lands while
-the approval reads is refused as `signer_locked`, and one after the reads
-clears the index, which the next unlock rebuilds from the store the
-approval read. Every key write and every `agent_changes` update publishes
-under the same lock, so nothing the check read changes before the
-publish. The approval's
-`CLIENT_ENROLLED` record names the keys (`delegated_keys`) and the mode it
-confirmed (`agent_changes`).
-Machine-checked as RB6 and RB7 in
-[formal/recovery_binding.tla](formal/recovery_binding.tla).
 
 ### Offline rebuild
 

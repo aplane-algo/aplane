@@ -43,6 +43,8 @@ const (
 	MsgTypeEnrolledKeysList              = protocol.MsgTypeEnrolledKeysList
 	MsgTypeRevokeEnrolledKey             = protocol.MsgTypeRevokeEnrolledKey
 	MsgTypeRevokeEnrolledKeyResult       = protocol.MsgTypeRevokeEnrolledKeyResult
+	MsgTypeSetClientDeploy               = protocol.MsgTypeSetClientDeploy
+	MsgTypeSetClientDeployResult         = protocol.MsgTypeSetClientDeployResult
 	MsgTypeRevokeAllEnrolledKeys         = protocol.MsgTypeRevokeAllEnrolledKeys
 	MsgTypeRevokeAllEnrolledKeysResult   = protocol.MsgTypeRevokeAllEnrolledKeysResult
 	MsgTypeListPendingEnrollments        = protocol.MsgTypeListPendingEnrollments
@@ -195,6 +197,8 @@ type (
 	EnrolledKeysListMessage              = protocol.EnrolledKeysListMessage
 	RevokeEnrolledKeyMessage             = protocol.RevokeEnrolledKeyMessage
 	RevokeEnrolledKeyResultMessage       = protocol.RevokeEnrolledKeyResultMessage
+	SetClientDeployMessage               = protocol.SetClientDeployMessage
+	SetClientDeployResultMessage         = protocol.SetClientDeployResultMessage
 	RevokeAllEnrolledKeysMessage         = protocol.RevokeAllEnrolledKeysMessage
 	RevokeAllEnrolledKeysResultMessage   = protocol.RevokeAllEnrolledKeysResultMessage
 	ListPendingEnrollmentsMessage        = protocol.ListPendingEnrollmentsMessage

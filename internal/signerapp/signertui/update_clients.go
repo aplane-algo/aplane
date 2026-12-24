@@ -58,20 +58,56 @@ func (m Model) clientsRowCount() int {
 	return len(m.clients.pending) + len(m.clients.keys)
 }
 
-// clientsClampSelection keeps the cursor on a row after a list changes.
-func (m *Model) clientsClampSelection() {
-	n := m.clientsRowCount()
-	if m.clients.selected >= n {
-		m.clients.selected = 0
-		if n > 0 {
-			m.clients.selected = n - 1
+// selectedClient is the fingerprint of the selected row's key, or of the
+// key the cursor waits for (clientsState.awaited). It is empty without rows.
+func (m Model) selectedClient() string {
+	if m.clients.awaited != "" {
+		return m.clients.awaited
+	}
+	if req, ok := m.selectedPendingRequest(); ok {
+		return req.Fingerprint
+	}
+	key, _ := m.selectedEnrolledKey()
+	return key.Fingerprint
+}
+
+// followClient keeps the cursor on fingerprint's row after a list changed,
+// whichever list has it now. A key neither list has leaves no row selected,
+// so that no action lands on the row that took its place.
+func (m *Model) followClient(fingerprint string) {
+	m.clients.awaited = ""
+	if fingerprint == "" {
+		return
+	}
+	for i, req := range m.clients.pending {
+		if req.Fingerprint == fingerprint {
+			m.clients.selected = i
+			return
 		}
 	}
+	for i, key := range m.clients.keys {
+		if key.Fingerprint == fingerprint {
+			m.clients.selected = len(m.clients.pending) + i
+			return
+		}
+	}
+	m.clients.awaited = fingerprint
+	m.clients.selected = min(m.clients.selected, max(m.clientsRowCount()-1, 0))
+}
+
+// moveClientsCursor moves the cursor by delta rows. With no row selected,
+// it selects the row where the cursor was.
+func (m *Model) moveClientsCursor(delta int) {
+	if m.clients.awaited != "" {
+		m.clients.awaited = ""
+		return
+	}
+	m.clients.selected = max(0, min(m.clients.selected+delta, m.clientsRowCount()-1))
 }
 
 // handleEnrollmentChanged re-fetches the Enrolled Clients lists when that
 // screen (or one of its sub-views, which return to it) is up, or a deployment
-// inspection, which says which agents are enrolled. The signer
+// inspection, which says which clients are enrolled. The signer
 // sends the notification for every change to the enrollment queue or the
 // client registry, whatever made it: this session's own answers, a request
 // arriving over SSH, or an answer given from another admin client. Off the
@@ -86,35 +122,33 @@ func (m Model) handleEnrollmentChanged() (tea.Model, tea.Cmd) {
 // showsEnrolledClients reports whether the Enrolled Clients lists are on
 // screen or will be once the view on top returns: the screen itself, its
 // sub-views, or an approval view over it (a request's own popup is up when
-// its enrollment_changed arrives, and an agent's confirmation opened from
-// the list closes onto it).
+// its enrollment_changed arrives).
 func (m Model) showsEnrolledClients() bool {
 	view := m.viewState
 	if m.approvalPending(view) {
 		view = m.screenUnderApproval()
 	}
 	switch view {
-	case ViewEnrolledClients, ViewRevokeClientConfirm, ViewImportClientKey:
+	case ViewEnrolledClients, ViewRevokeClientConfirm, ViewDeployConfirm, ViewImportClientKey:
 		return true
 	}
 	return false
 }
 
 func (m Model) handlePendingEnrollmentsList(msg PendingEnrollmentsListMsg) (tea.Model, tea.Cmd) {
+	selected := m.selectedClient()
 	m.clients.pending = byRole(msg.Requests, func(req protocol.PendingEnrollmentInfo) string { return req.Role })
 	m.clients.pendingListErr = ""
-	m.clientsClampSelection()
+	m.followClient(selected)
 	return m, nil
 }
 
 func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.Cmd) {
-	if next, ok := m.takeAgentChangesAgents(msg); ok {
-		return next, nil
-	}
+	selected := m.selectedClient()
 	m.clients.keys = byRole(msg.Keys, func(key protocol.EnrolledKeyInfo) string { return key.Role })
 	m.clients.loading = false
 	m.clients.keysListErr = ""
-	m.clientsClampSelection()
+	m.followClient(selected)
 	return m, nil
 }
 
@@ -124,8 +158,7 @@ func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.C
 // approval is never silent.
 func (m Model) handleApproveEnrollmentResult(msg ApproveEnrollmentResultMsg) (Model, tea.Cmd) {
 	answered := m.settleEnrollmentAnswer(msg.ID)
-	m, stays := m.takeAgentApprovalResult(msg)
-	if stays || m.reshowRelabelled(answered, msg) {
+	if m.reshowRelabelled(answered, msg) {
 		return m, nil
 	}
 	status := func(fingerprint string) string {
@@ -234,8 +267,8 @@ func (m Model) handleRevokeAllEnrolledKeysResult(msg RevokeAllEnrolledKeysResult
 
 // handleEnrolledClientsKeys handles keyboard input on the enrolled-clients
 // screen. The cursor moves over waiting requests first, then enrolled keys;
-// a opens a request's approval, x rejects it, r revokes an enrolled key, A
-// revokes every key, i imports a public key file. There is no manual
+// a opens a request's approval, x rejects it, r revokes an enrolled key, d
+// lets it deploy or stops it, A revokes every key, i imports a public key file. There is no manual
 // refresh: the signer's enrollment_changed notification keeps the lists
 // current.
 func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -245,21 +278,12 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.clients = clientsState{}
 		return m, nil
 	case "up", "k":
-		if m.clients.selected > 0 {
-			m.clients.selected--
-		}
+		m.moveClientsCursor(-1)
 	case "down", "j":
-		if m.clients.selected < m.clientsRowCount()-1 {
-			m.clients.selected++
-		}
+		m.moveClientsCursor(1)
 	case "a":
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
-			// An agent's approval is sent from its confirmation, which
-			// shows the keys it gives.
-			if auth.Role(req.Role) == auth.RoleAgent {
-				return m.openAgentEnrollmentConfirm(req.Fingerprint, req.Label, req.EnrollmentDelegation, req.GeneratedKeys == nil), nil
-			}
 			// The list is fetched again on its own, so a row can change as
 			// the key is pressed. A client is approved from its request's
 			// popup, which holds still.
@@ -270,7 +294,7 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "x":
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
-			_, cmd := m.sendEnrollmentAnswer(listedRequest(req), false)
+			cmd := m.sendEnrollmentAnswer(listedRequest(req), false)
 			return m, cmd
 		}
 	case "r":
@@ -280,6 +304,17 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.clients.confirmLabel = key.Label
 			m.clients.confirmFocus = 0
 			m.viewState = ViewRevokeClientConfirm
+		}
+	case "d":
+		if key, ok := m.selectedEnrolledKey(); ok {
+			m.clients.status = ""
+			if key.MayDeploy {
+				return m, m.sendSetClientDeployCmd(key.Fingerprint, false)
+			}
+			m.clients.confirmKey = key.Fingerprint
+			m.clients.confirmLabel = key.Label
+			m.clients.confirmFocus = 0
+			m.viewState = ViewDeployConfirm
 		}
 	case "A":
 		if len(m.clients.keys) > 0 {
@@ -297,7 +332,7 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) selectedPendingRequest() (protocol.PendingEnrollmentInfo, bool) {
-	if m.clients.selected < len(m.clients.pending) {
+	if m.clients.awaited == "" && m.clients.selected < len(m.clients.pending) {
 		return m.clients.pending[m.clients.selected], true
 	}
 	return protocol.PendingEnrollmentInfo{}, false
@@ -308,13 +343,13 @@ func (m Model) selectedPendingRequest() (protocol.PendingEnrollmentInfo, bool) {
 func listedRequest(req protocol.PendingEnrollmentInfo) PendingEnrollmentRequest {
 	return PendingEnrollmentRequest{
 		SSHFingerprint: req.Fingerprint, Role: auth.Role(req.Role), Label: req.Label, RemoteAddr: req.RemoteAddr,
-		GeneratedKeys: req.GeneratedKeys, Delegation: req.EnrollmentDelegation,
+		GeneratedKeys: req.GeneratedKeys,
 	}
 }
 
 func (m Model) selectedEnrolledKey() (protocol.EnrolledKeyInfo, bool) {
 	index := m.clients.selected - len(m.clients.pending)
-	if index >= 0 && index < len(m.clients.keys) {
+	if m.clients.awaited == "" && index >= 0 && index < len(m.clients.keys) {
 		return m.clients.keys[index], true
 	}
 	return protocol.EnrolledKeyInfo{}, false
@@ -348,6 +383,41 @@ func (m Model) sendClientRevocation() (tea.Model, tea.Cmd) {
 		return m, m.sendRevokeAllEnrolledKeysCmd()
 	}
 	return m, m.sendRevokeEnrolledKeyCmd(m.clients.confirmKey)
+}
+
+// handleDeployConfirmKeys handles keyboard input on the confirmation that
+// letting a client key deploy goes through. Cancel is the default.
+func (m Model) handleDeployConfirmKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	allow := func() (tea.Model, tea.Cmd) {
+		m.viewState = ViewEnrolledClients
+		return m, m.sendSetClientDeployCmd(m.clients.confirmKey, true)
+	}
+	switch msg.String() {
+	case "esc", "n":
+		m.viewState = ViewEnrolledClients
+	case "tab", "left", "right", "h", "l":
+		m.clients.confirmFocus = (m.clients.confirmFocus + 1) % 2
+	case "enter", " ":
+		if m.clients.confirmFocus == 1 {
+			return allow()
+		}
+		m.viewState = ViewEnrolledClients
+	case "y":
+		return allow()
+	}
+	return m, nil
+}
+
+// handleSetClientDeployResult says what is in effect now, after a failure
+// too, where the operator is looking (reportEnrollmentAnswer).
+func (m Model) handleSetClientDeployResult(msg SetClientDeployResultMsg) (tea.Model, tea.Cmd) {
+	return m.reportEnrollmentAnswer(msg.Fingerprint, msg.Success, func(fingerprint string) string {
+		state := "Client " + apadminapp.DeployState(fingerprint, msg.MayDeploy)
+		if !msg.Success {
+			return fmt.Sprintf("%s now: %s", state, msg.Error)
+		}
+		return state + "."
+	})
 }
 
 // Focus positions on the import form.

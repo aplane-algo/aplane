@@ -54,7 +54,7 @@ type PolicyChangeDocument struct {
 }
 
 // PolicyChangeContent is a policies change: documents to put in place of
-// the current ones, written against the base the agent read from
+// the current ones, written against the base the client read from
 // GET /policy/context.
 type PolicyChangeContent struct {
 	BasePolicySetSHA256 string                 `json:"base_policy_set_sha256"`
@@ -64,7 +64,7 @@ type PolicyChangeContent struct {
 
 // AssetChangeRequest names the asset an asset change adds: a network the
 // node maps to a chain, and the asset's ID there. The node reads the asset
-// from its own algod; it never takes an observation from an agent.
+// from its own algod; it never takes an observation from a client.
 type AssetChangeRequest struct {
 	Network string `json:"network"`
 	AssetID uint64 `json:"asset_id"`
@@ -184,7 +184,7 @@ func isSHA256Hex(s string) bool {
 	return err == nil && len(digest) == 32
 }
 
-// Change is one of the agent's changes: a proposal or the receipt of one.
+// Change is one of the client's changes: a proposal or the receipt of one.
 type Change struct {
 	ID        string `json:"id"`
 	RequestID string `json:"request_id,omitempty"`
@@ -225,7 +225,7 @@ type ReferenceChange struct {
 	PublicKeyHex string `json:"public_key_hex,omitempty"`
 }
 
-// AssetChange is the asset an asset change adds: the network the agent
+// AssetChange is the asset an asset change adds: the network the client
 // named, the chain it named then, and the asset ID. While the change is
 // open, GET /changes/{id} adds what the node's algod reported of the asset
 // at filing, which is what an approval reads again and must find
@@ -248,7 +248,7 @@ type ChangeResponse struct {
 }
 
 // ChangeListResponse is the response from GET /changes: a page of the
-// agent's changes, newest first. NextCursor, when set, reads the next page.
+// client's changes, newest first. NextCursor, when set, reads the next page.
 type ChangeListResponse struct {
 	Changes    []Change `json:"changes"`
 	NextCursor string   `json:"next_cursor,omitempty"`

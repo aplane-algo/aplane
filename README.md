@@ -60,8 +60,7 @@ deploy apps from TEAL source or compiled AVM bytecode, execute grouped flows suc
 `apdeploy` sets up signer and cosigner nodes from a file that says in one-line
 statements what each account may do (`mesh.net`), or from a deployment file:
 which keys, references, assets and policies each node should hold. A node's operator enrolls
-its key as an agent's, and reviews what it files unless the node applies an
-agent's changes directly. It is experimental.
+its key, lets it deploy, and reviews each change it files. It is experimental.
 
 ```bash
 apdeploy init                                                    # in APCLIENT_DATA, as apshell's

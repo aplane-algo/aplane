@@ -484,10 +484,8 @@ they do not need cosigner private keys.
 
 The signer-side cosigner reference catalog is populated by explicit operator
 handoff: `apadmin cosigner export` on the cosigner node followed by `apadmin cosigner
-import` on the signer node, or by an enrolled agent's reference change
-carrying the same public document (below): under `agent_changes: review`
-when the operator approves it, under `direct` when the agent files it,
-with no review.
+import` on the signer node, or by the reference change of a client that may deploy,
+carrying the same public document (below), when the operator approves it.
 
 The exported file is that canonical `aplane.witness-key-public.v1` document
 and nothing else: the cosigner's address is not in it. apadmin imports the
@@ -635,9 +633,8 @@ not contain `..`. The persisted record schema is:
 }
 ```
 
-The catalog is populated by the operator's import, the operator's approval
-of an agent's reference change, or, under `agent_changes: direct`, that
-change's own filing, which the switch to `direct` delegates. Only the version 3
+The catalog is populated by the operator's import and the operator's approval
+of a client's reference change. Only the version 3
 record schema is read; a record in any other schema is reported as an
 unsupported schema, and one carrying fields outside it is rejected. Every
 read checks that `component_key` is the Witness Key ID `key_type` and
@@ -667,29 +664,26 @@ controlling terminal. Unsupported
 headless combinations fail before authentication instead of sharing stdin
 between the envelope and passphrase.
 
-An enrolled agent may propose a reference (`POST /changes`, kind
+A client that may deploy may propose a reference (`POST /changes`, kind
 `reference`, see [ARCH_SIGNING.md](ARCH_SIGNING.md)): a name and the public
 witness document, on a signer node only. The name is held to 64 characters
 and must already be in its canonical form; the operator's own import keeps
 its normalization and has no such cap. A proposal is refused when the name
 is used, an invalid entry included (`reference_in_use`), or when the node
 already holds the key, under the name or another (`no_change`), and it
-becomes stale when either happens before its approval. Under
-`agent_changes: review` the operator reviews it (`apadmin changes show`, or
+becomes stale when either happens before its approval. The operator reviews it (`apadmin changes show`, or
 the TUI's Changes pane), where the
 review shows what the name holds now and, to a session with
 `cosigners.view`, every name holding the same Witness Key ID, and approves it with `cosigners.manage` as well as
-`policy.update`. Under `direct` the agent's filing imports it at once, with
-no review and no `cosigners.manage`, after the same checks of the name's
-hold and the synced directory an approval makes; the agent can then
-generate an account naming its Witness Key ID. Either way it is imported
-as the operator's import does; it
-mints no generation, so it stales no policy or asset change. The approval,
-or the filing, reads the import's outcome back from the name's file, and an
+`policy.update`. It is imported
+as the operator's import does, and the client can then
+generate an account naming its Witness Key ID; it
+mints no generation, so it stales no policy or asset change. The approval
+reads the import's outcome back from the name's file, and an
 outcome it cannot read stays open until it can, at the next approval,
-agent filing, import, removal, unlock or restart; until the change's receipt is durable the name is held,
+import, removal, unlock or restart; until the change's receipt is durable the name is held,
 and `apadmin cosigner import` and `remove` refuse it with
-`reference_name_held` (see "Agent Change Review" in
+`reference_name_held` (see "Change Review" in
 [ARCH_ADMIN.md](ARCH_ADMIN.md)). A removal is itself durable: the reference
 directory is synced after the file goes, and on a retry that finds it gone.
 An import syncs the product directory before it writes, so the directory

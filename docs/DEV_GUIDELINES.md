@@ -76,7 +76,7 @@ Things to know about the hooks:
 - [ ] `make integration-test-localnet` or `make integration-test-testnet` passes for end-to-end signer/shell/network changes
 - [ ] `make security-analysis` passes for security-sensitive changes
 - [ ] Documentation is updated for behavior, protocol, config, or operator-facing changes
-- [ ] Compatibility-sensitive fixture updates under `test/contracts/signerapi/` and `test/contracts/agentapi/` are intentional
+- [ ] Compatibility-sensitive fixture updates under `test/contracts/signerapi/` and `test/contracts/deployapi/` are intentional
 
 ## Package Boundaries
 
@@ -141,12 +141,12 @@ func TestFeature(t *testing.T) {
 ### Contract Tests
 
 Signer API contract fixtures live under `test/contracts/signerapi/`, the SDK
-contract, and `test/contracts/agentapi/`, the agent-only routes' contract,
+contract, and `test/contracts/deployapi/`, the deployment routes' contract,
 which the SDKs do not cover.
 These JSON fixtures are compatibility source material, not throwaway generated
 output. When a wire shape the SDKs use intentionally changes, update the fixture
 in this repo and the SDK contract coverage in `aplane-algo/aplanesdk` together;
-an agent route's fixture changes in this repo only:
+a deployment route's fixture changes in this repo only:
 
 ```bash
 make contract-test

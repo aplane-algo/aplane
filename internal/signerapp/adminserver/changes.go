@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
-// The changes enrolled agents file are proposals to the node's policy, its
+// The changes enrolled clients file are proposals to the node's policy, its
 // ASA set, or its cosigner references, so reviewing them takes policy.view
 // and deciding them policy.update, as the operator's own changes do;
 // approving a reference change takes cosigners.manage too, as importing

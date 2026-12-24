@@ -18,7 +18,7 @@ contracts; these models cover narrower security-critical transitions.
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
 | `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
-| `change_queue.tla` | the agents' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, retirement at revocation and before re-enrollment, and, under `agent_changes` direct, a filing applied at once with its agent as the decider, only while the mode is direct, judged and reserved as an approval is and never left waiting for review, across failed writes and crashes |
+| `change_queue.tla` | the clients' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, the operator's grant to deploy, given and taken away, and retirement at revocation, when the grant is taken away, and before a grant, across failed writes and crashes |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -40,7 +40,8 @@ Every model change must update, in the same commit:
 - normal and deep configurations where the model has scalable bounds; a model
   whose normal configuration already exhausts its full finite state space
   needs no deep configuration and records that fact in its prose companion;
-- `formal/metrics.json` and `formal/metrics_deep.json` state counts;
+- `formal/metrics.json` and `formal/metrics_deep.json` state counts, or
+  `completion_only` for a run whose count one worker cannot reproduce;
 - copied-operator drift checks when operators are duplicated; and
 - mutation rationale for history flags or other load-bearing guards.
 
@@ -1698,3 +1699,70 @@ mutation lock, and only refuses more, so CR1 and CR2 are untouched; the
 companion says so. No model covers which keys a client may delete, and no
 property is traced to it: the set is written and read under the one lock,
 and its Go tests cover the check and its order.
+
+Changed 2026-12-24: the signer's agent role is folded into the client role,
+and `agent_changes` and what a restore or an enrollment gives an agent are
+gone, so what modeled them is removed with its negative controls.
+
+`change_queue.tla`: the direct path (`SetMode`, `FileBegin`, `FileAbandon`,
+`DirectFile`, its ghosts and five constants), its two invariants, its five
+configurations and four negative controls are removed: every change waits
+for the operator, and no action applies one without `ApproveReserve`. The
+two invariants added beside it still have a subject, a reservation, and
+stay: `CQ11_ReservedOnlyWhileUnlocked` and `CQ12_ReservedOnItsBase`
+(recorded above as CQ13 and CQ14). The admission control found a direct
+filing's import on a locked signer; `AdmitsOnlyUnlocked` now guards the
+approval as well as the filing, and with it off an approval reserves on a
+locked signer (372 states at depth 4, on the refs bounds). `Enroll` stands
+for an import as well as an approval.
+
+The grant to deploy ("may deploy", an option on a key's line of the client
+registry) is modeled in the same change. `may` and `mayDurable` hold the
+keys whose line has it, published with the registry; `Grant` gives it after
+retiring the key's earlier changes durably, `GrantOff` takes it away and
+retires best effort after, as a revocation does, and `Enroll` starts without
+it. A key files only under it and only its changes are reserved, so `epoch`
+now counts grants, and CQ6 is `CQ6_ReservedOnlyUnderTheFilersGrant` (was
+`CQ6_ReservedOnlyUnderTheFilersEnrollment`). `CQ13_FiledOnlyUnderTheGrant`
+is new, with the guards `ApprovalChecksGrant`, `FilingChecksGrant`,
+`GrantRetiresFirst` and `EnrollGivesNoGrant` and a negative control for each
+(`approvalgrant` CQ6, 484 states at depth 4; `filinggrant` CQ13, 244 at
+depth 3; `grant` CQ6, 3,298 at depth 5; `enrollgrant` CQ6, 3,339 at depth
+5). `EnrollRetiresFirst`
+and its control `reenroll` are removed: an enrollment ends no earlier change
+any more, in the code or here, so that a damaged queue keeps no client out,
+and takes no store mutation lock. CQ6 carries what it guarded, that a change
+filed before a revocation is never approved: a grant retires first and an
+enrollment gives none.
+
+The grant doubled the normal run, to 40,155,959 states, too many for a run
+CI makes on every push on one worker. The positive configurations now use
+`VIEW UsedView`, which leaves out what an ended change no longer uses; the
+companion says why that is sound. Recorded with it, on one worker as the
+runner uses: normal 13,561,720 at depth 24 (was 17,852,207 at 26), refs
+3,204,312 at depth 24 (was 2,771,528 at 23) and refs deep 13,029,761 at
+depth 26 (was 5,868,756 at 25). On six workers the normal run reported depth
+25 for the same states, and refs deep 13,029,776 states: under both
+`SYMMETRY` and `VIEW` the count depends a little on the order of exploration
+(the companion says why). The deep run completed with about 206 million
+states on seventeen workers (was 170,421,774). It is too large to record on
+the runner's one worker, so its entry in `metrics_deep.json` is
+`completion_only`: `make formal-test-deep` checks that it completes without
+a counterexample, and not its count. Every other negative control's count
+moved with the new state, each on the invariant it had: `metrics.json` has
+them.
+
+`recovery_binding.tla`: the restore's and the enrollment's delegation, the
+mode, RB5 to RB7, seven guards and seven negative controls are removed. A
+restore is a `CommitRoot` again, as before 2026-12-17, with the counts the
+model had then: 52 states at depth 11, and its two controls 15 at depth 5
+and 10 at depth 4.
+
+`enrollment_queue.tla` and `connection_revocation.tla` keep two roles in
+every configuration: `client`, and `other`, a stand-in for a further role.
+The role table has one row now, but the guards between roles (the overlap
+check, the other registries' sync, the approval's role check, the re-check
+of the connection's own role) are kept in the code for the next one, and
+with a single role the properties they carry hold trivially. Counts
+unchanged. `setting_publish.tla` loses `agent_changes` from the settings it
+stands for; nothing in the spec changes.

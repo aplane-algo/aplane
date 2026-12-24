@@ -43,7 +43,7 @@ func (s Service) AdminGeneratePrepare(ctx context.Context, ir *productruntime.Ru
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return signerapi.AdminGeneratePrepareResponse{}, err
 	}
-	prepared, err := s.Deps.KeyAdmin.PrepareGenerateKey(ctx, req.KeyType, req.Parameters, req.Label)
+	prepared, err := s.Deps.KeyAdmin.PrepareGenerateKey(req.KeyType, req.Parameters, req.Label)
 	if err != nil {
 		return signerapi.AdminGeneratePrepareResponse{}, sanitizeKeyAdminError(err, "generation preparation failed")
 	}
@@ -67,7 +67,7 @@ func (s Service) AdminGenerateCompare(ctx context.Context, ir *productruntime.Ru
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return signerapi.AdminGenerateCompareResponse{}, err
 	}
-	comparison, err := s.Deps.KeyAdmin.CompareGenerateKey(ctx, req.KeyType, req.Parameters, req.Label, req.Address)
+	comparison, err := s.Deps.KeyAdmin.CompareGenerateKey(req.KeyType, req.Parameters, req.Label, req.Address)
 	if err != nil {
 		return signerapi.AdminGenerateCompareResponse{}, sanitizeKeyAdminError(err, "generation comparison failed")
 	}

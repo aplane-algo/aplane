@@ -10,14 +10,15 @@ import (
 )
 
 // ProductAuthorizer is the complete authorization model for the
-// single-operator product. It has no mutable principal, group, grant, or target
-// graph: the product admin principal has one fixed action set, and each
-// enrolled-key role has one fixed action set. The fingerprint identifies a
-// credential and the role selects its permissions; neither is proof of
-// authentication.
+// single-operator product. It has no principal, group or target graph: the
+// product admin principal has one fixed action set, and each enrolled-key role
+// has one fixed action set. The one grant is a client key's to deploy, which
+// adds one more fixed set. The fingerprint identifies a credential and the role
+// selects its permissions; neither is proof of authentication.
 type ProductAuthorizer struct {
-	allowed map[auth.Action]struct{}
-	roles   map[auth.Role]map[auth.Action]struct{}
+	allowed    map[auth.Action]struct{}
+	roles      map[auth.Role]map[auth.Action]struct{}
+	deployment map[auth.Action]struct{}
 }
 
 // NewProductSingleAuthorizer constructs the closed product authorization
@@ -27,8 +28,8 @@ func NewProductSingleAuthorizer() *ProductAuthorizer {
 		allowed: actionSet(ProductAllowedActions()),
 		roles: map[auth.Role]map[auth.Action]struct{}{
 			auth.RoleClient: actionSet(ClientAllowedActions()),
-			auth.RoleAgent:  actionSet(AgentAllowedActions()),
 		},
+		deployment: actionSet(DeploymentActions()),
 	}
 }
 
@@ -40,10 +41,11 @@ func actionSet(actions []auth.Action) map[auth.Action]struct{} {
 	return set
 }
 
-// ClientAllowedActions returns the explicit action vocabulary granted to an
-// enrolled client key over HTTP. It names the actions the authenticated HTTP
+// ClientAllowedActions returns the explicit action vocabulary granted to
+// every enrolled client key over HTTP. It names the actions the authenticated HTTP
 // routes expose; a new route's action remains denied until it is deliberately
-// added here. Clients never receive administrative actions.
+// added here. Clients never receive administrative actions: a client decides
+// no change, its own included.
 func ClientAllowedActions() []auth.Action {
 	return []auth.Action{
 		auth.ActionIdentityView,
@@ -57,24 +59,15 @@ func ClientAllowedActions() []auth.Action {
 	}
 }
 
-// AgentAllowedActions returns the explicit action vocabulary granted to an
-// enrolled agent key over HTTP: public inventory, cosigner references
-// included, key generation and the comparison of its own keys with a
-// generation request, the policy reads (the node's policy context, the
-// default, the policies of its own keys, asset lookups, and accounts'
-// authorizers), and its own changes: policies, assets and cosigner
-// references, for the operator's review, or under agent_changes direct
-// applied by the filing, which is the approval of that change alone. An
-// agent never signs, deletes, recovers, imports or exports keys, decides
-// another's change or an enrollment, or administers the node.
-// Further actions join with their routes.
-func AgentAllowedActions() []auth.Action {
+// DeploymentActions returns what a client key the operator lets deploy
+// (auth.Identity.MayDeploy) may do besides ClientAllowedActions: what building
+// a deployment on the node takes beyond signing and key generation. It reads
+// the cosigner references and every policy, asset and account authorizer the
+// node can, compares a held key with a generation request, and files changes,
+// which wait for the operator's review. A key has it whole or not at all.
+func DeploymentActions() []auth.Action {
 	return []auth.Action{
-		auth.ActionIdentityView,
-		auth.ActionKeysView,
-		auth.ActionKeyTypesView,
 		auth.ActionCosignersView,
-		auth.ActionKeysGenerate,
 		auth.ActionKeysCompare,
 		auth.ActionPolicyView,
 		auth.ActionChangesPropose,
@@ -122,6 +115,7 @@ func ProductAllowedActions() []auth.Action {
 		auth.ActionClientsView,
 		auth.ActionClientsEnroll,
 		auth.ActionClientsRevoke,
+		auth.ActionClientsDeploy,
 	}
 }
 
@@ -139,6 +133,12 @@ func (a *ProductAuthorizer) Authorize(_ context.Context, identity *auth.Identity
 		// The principal's prefix and the assigned role agree, or nothing is
 		// allowed.
 		allowed = a.roles[role]
+		if _, deployment := a.deployment[action]; deployment && role == auth.RoleClient {
+			if !identity.MayDeploy {
+				return auth.ErrDeployNotAllowed
+			}
+			return nil
+		}
 	}
 	if allowed == nil {
 		return auth.ErrForbidden

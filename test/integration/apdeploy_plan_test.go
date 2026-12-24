@@ -108,14 +108,13 @@ func (w *planWorld) addNode(name, role string) {
 	}
 }
 
-// approveAgent approves the agent's enrollment at a node, and connects the
-// client its later writes go through.
+// approveAgent approves the agent's enrollment at a node, lets its key deploy
+// there, and connects the client its later writes go through.
 func (w *planWorld) approveAgent(name string) {
 	w.t.Helper()
 	node := w.nodes[name]
-	if approved := approveEnrollmentViaIPC(w.t, node.ipc, w.fingerprint, "agent", "", listedAgentDigest(w.t, node.ipc, w.fingerprint)); !approved.Success {
-		w.t.Fatalf("approve the agent at %s: %+v", name, approved)
-	}
+	mustApproveEnrollmentViaIPC(w.t, node.ipc, w.fingerprint, "")
+	mustSetClientDeployViaIPC(w.t, node.ipc, w.fingerprint, true)
 	node.client = w.connect(name, apdeployapp.CredentialDir(w.clientData))
 }
 
@@ -137,9 +136,9 @@ func (w *planWorld) connect(name, keyDir string) *signerclient.Client {
 		w.t.Fatalf("connect to %s: %v", name, err)
 	}
 	w.t.Cleanup(func() { _ = tunnel.Close() })
-	overTunnel := sshtunnel.NewHTTPTransport(tunnel, agentAPIAuthority)
+	overTunnel := sshtunnel.NewHTTPTransport(tunnel, signerAPIAuthority)
 	w.t.Cleanup(overTunnel.CloseIdleConnections)
-	client := signerclient.NewSignerClient("http://" + agentAPIAuthority)
+	client := signerclient.NewSignerClient("http://" + signerAPIAuthority)
 	client.Client = &http.Client{Transport: overTunnel}
 	return client
 }

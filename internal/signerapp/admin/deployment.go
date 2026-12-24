@@ -29,9 +29,9 @@ import (
 const (
 	// deploymentPage is how many keys one inspection reply describes.
 	deploymentPage = 256
-	// maxDeploymentAgents bounds the agents a listing names; any other is
+	// maxDeploymentClients bounds the clients a listing names; any other is
 	// still inspected by its fingerprint.
-	maxDeploymentAgents = 256
+	maxDeploymentClients = 256
 	// maxSelectorLength bounds a named selector, which the reply repeats: an
 	// address has 58 characters and a Witness Key ID 52.
 	maxSelectorLength = 58
@@ -41,50 +41,50 @@ const (
 	maxReferenceNames = 8
 )
 
-// ListDeploymentAgents lists the agents InspectDeployment can select: those
+// ListDeploymentClients lists the clients InspectDeployment can select: those
 // enrolled, those a served key records as its generator, and those the
-// change queue holds a change of. A revoked agent stays while a key records
+// change queue holds a change of. A revoked client stays while a key records
 // it, and otherwise until its last receipt lapses.
-func (s Service) ListDeploymentAgents() adminproto.ListDeploymentAgentsResult {
-	result := adminproto.ListDeploymentAgentsResult{Success: true}
+func (s Service) ListDeploymentClients() adminproto.ListDeploymentClientsResult {
+	result := adminproto.ListDeploymentClientsResult{Success: true}
 	err := s.inspectLive(func() error {
-		agents := map[string]*adminproto.DeploymentAgent{}
-		named := func(principal string) *adminproto.DeploymentAgent {
+		clients := map[string]*adminproto.DeploymentClient{}
+		named := func(principal string) *adminproto.DeploymentClient {
 			role, fingerprint, ok := auth.EnrolledKeyPrincipal(principal)
-			if !ok || role != auth.RoleAgent {
+			if !ok || role != auth.RoleClient {
 				return nil
 			}
-			if agents[fingerprint] == nil {
-				agents[fingerprint] = &adminproto.DeploymentAgent{Fingerprint: fingerprint}
+			if clients[fingerprint] == nil {
+				clients[fingerprint] = &adminproto.DeploymentClient{Fingerprint: fingerprint}
 			}
-			return agents[fingerprint]
+			return clients[fingerprint]
 		}
 		for _, entry := range s.Runtime.EnrolledKeys() {
-			if agent := named(entry.Role.PrincipalID(entry.Fingerprint)); agent != nil {
-				agent.Enrolled, agent.Label = true, entry.Label
+			if client := named(entry.Role.PrincipalID(entry.Fingerprint)); client != nil {
+				client.Enrolled, client.Label = true, entry.Label
 			}
 		}
 		for _, metadata := range s.Runtime.KeyIndexSnapshot().KeyMetadata {
-			if agent := named(metadata.GeneratedBy); agent != nil {
-				agent.Keys++
+			if client := named(metadata.GeneratedBy); client != nil {
+				client.Keys++
 			}
 		}
 		filers, known := s.openChangesByFiler()
 		result.ChangesUnknown = !known
 		for filer, open := range filers {
-			if agent := named(filer); agent != nil {
-				agent.OpenChanges = open
+			if client := named(filer); client != nil {
+				client.OpenChanges = open
 			}
 		}
-		for _, agent := range agents {
-			result.Agents = append(result.Agents, *agent)
+		for _, client := range clients {
+			result.Clients = append(result.Clients, *client)
 		}
 		return nil
 	})
 	if err != nil {
-		return adminproto.ListDeploymentAgentsResult{Code: deploymentCode(err), Error: err.Error()}
+		return adminproto.ListDeploymentClientsResult{Code: deploymentCode(err), Error: err.Error()}
 	}
-	slices.SortFunc(result.Agents, func(a, b adminproto.DeploymentAgent) int {
+	slices.SortFunc(result.Clients, func(a, b adminproto.DeploymentClient) int {
 		if a.Enrolled != b.Enrolled {
 			if a.Enrolled {
 				return -1
@@ -93,8 +93,8 @@ func (s Service) ListDeploymentAgents() adminproto.ListDeploymentAgentsResult {
 		}
 		return cmp.Compare(a.Fingerprint, b.Fingerprint)
 	})
-	result.Omitted = max(len(result.Agents)-maxDeploymentAgents, 0)
-	result.Agents = result.Agents[:len(result.Agents)-result.Omitted]
+	result.Omitted = max(len(result.Clients)-maxDeploymentClients, 0)
+	result.Clients = result.Clients[:len(result.Clients)-result.Omitted]
 	return result
 }
 
@@ -144,10 +144,10 @@ func validateDeploymentRequest(req adminproto.InspectDeploymentRequest) error {
 		return deploymentError{protocol.ErrCodeInvalidRequest, fmt.Sprintf(format, args...)}
 	}
 	switch {
-	case (req.Agent == "") == (len(req.Selectors) == 0):
-		return invalid("name either an agent or the keys to inspect")
-	case req.Agent != "" && !auth.ValidKeyFingerprint(req.Agent):
-		return invalid("the agent is named by its key's fingerprint, SHA256:...")
+	case (req.Client == "") == (len(req.Selectors) == 0):
+		return invalid("name either a client or the keys to inspect")
+	case req.Client != "" && !auth.ValidKeyFingerprint(req.Client):
+		return invalid("the client is named by its key's fingerprint, SHA256:...")
 	case len(req.Selectors) > adminproto.MaxInspectedSelectors:
 		return invalid("at most %d keys are inspected at once", adminproto.MaxInspectedSelectors)
 	}
@@ -160,9 +160,8 @@ func validateDeploymentRequest(req adminproto.InspectDeploymentRequest) error {
 }
 
 // inspectLive runs read as a store inspection of an unlocked signer. The
-// store mutation lock excludes every commit, key and reference write, queue
-// transition and agent_changes update, but not a lock, which clears what the
-// signer serves: one that lands during the read refuses it.
+// store mutation lock excludes every commit, key and reference write and
+// queue transition, but not a lock, which clears what the signer serves: one that lands during the read refuses it.
 func (s Service) inspectLive(read func() error) error {
 	locked := deploymentError{protocol.ErrCodeSignerLocked, "the signer is locked"}
 	return s.Deps.TryWithStoreInspection(func() error {
@@ -207,20 +206,17 @@ func (s Service) inspectDeploymentLocked(req adminproto.InspectDeploymentRequest
 	if err != nil {
 		return adminproto.DeploymentInspection{}, err
 	}
-	cfg := s.Runtime.Config()
 	result := adminproto.DeploymentInspection{
 		Success:              true,
 		NodeRole:             string(s.Runtime.NodeRole()),
 		GenerationID:         active.GenerationID(),
-		AgentChanges:         string(cfg.AgentChanges()),
-		AgentChangesUnsaved:  cfg.IsUnsaved(adminproto.AdminSettingAgentChanges),
 		PolicySnapshotSHA256: snapshot,
 	}
 	refs := s.deploymentReferences(req, &result)
 	index := s.Runtime.KeyIndexSnapshot()
 	selected := selectDeploymentKeys(req, index)
-	if req.Agent != "" {
-		s.describeAgent(req.Agent, len(selected) > 0, &result)
+	if req.Client != "" {
+		s.describeClient(req.Client, len(selected) > 0, &result)
 	}
 	own := ownPolicyDigests(np, &result)
 	countDeployment(selected, index, own, &result)
@@ -309,24 +305,24 @@ func deploymentState(revision uint64, facts adminproto.DeploymentInspection, ref
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// describeAgent records what names the agent here; hasKeys says a served key
+// describeClient records what names the client here; hasKeys says a served key
 // does.
-func (s Service) describeAgent(fingerprint string, hasKeys bool, result *adminproto.DeploymentInspection) {
-	entry, enrolled := s.Runtime.EnrolledKey(auth.RoleAgent, fingerprint)
-	result.AgentEnrolled, result.AgentLabel = enrolled, entry.Label
+func (s Service) describeClient(fingerprint string, hasKeys bool, result *adminproto.DeploymentInspection) {
+	entry, enrolled := s.Runtime.EnrolledKey(auth.RoleClient, fingerprint)
+	result.ClientEnrolled, result.ClientLabel = enrolled, entry.Label
 	filers, known := s.openChangesByFiler()
-	open, filed := filers[auth.RoleAgent.PrincipalID(fingerprint)]
+	open, filed := filers[auth.RoleClient.PrincipalID(fingerprint)]
 	result.OpenChanges, result.ChangesUnknown = open, !known
-	result.AgentUnknown = !enrolled && !hasKeys && !filed
+	result.ClientUnknown = !enrolled && !hasKeys && !filed
 }
 
 // selectDeploymentKeys is the selectors req names, sorted, each once: every
-// served key that records the agent, or the keys listed, served or not.
+// served key that records the client, or the keys listed, served or not.
 func selectDeploymentKeys(req adminproto.InspectDeploymentRequest, index productruntime.KeyIndexSnapshot) []string {
-	if req.Agent == "" {
+	if req.Client == "" {
 		return slices.Compact(slices.Sorted(slices.Values(req.Selectors)))
 	}
-	principal := auth.RoleAgent.PrincipalID(req.Agent)
+	principal := auth.RoleClient.PrincipalID(req.Client)
 	var selected []string
 	for selector, metadata := range index.KeyMetadata {
 		if metadata.GeneratedBy == principal {

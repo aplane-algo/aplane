@@ -254,7 +254,7 @@ test/
 │   ├── key_derivation_regression_test.go # Deterministic derivation pins
 │   ├── single_identity_boundary_test.go # Extra identity startup rejection
 │   ├── signer_test.go             # Signer policy, lock, approval, restart tests
-│   ├── acceptance_test.go         # Networks an agent builds, spent from and refused
+│   ├── acceptance_test.go         # Networks apdeploy builds, spent from and refused
 │   ├── policy_cli_test.go         # apadmin policy verbs, online and rescue
 │   ├── policy_integrity_test.go   # Hand-placed default signed with apstore policy sign
 │   ├── policy_per_key_test.go     # Node default vs a key's own document, remove, cosigner deny-all
@@ -745,17 +745,17 @@ What it verifies, for each of the two fixture directories:
 - every committed contract fixture is accounted for by that directory's fixture manifest, and `SHA256SUMS` matches the directory,
 - every error-code constant in `pkg/signerapi/error_codes.go` is in exactly one directory's `error_codes.json`, with its classification in the same directory's `error_code_classifications.json`.
 
-For the agent fixtures it also runs the in-repo client against them
-(`TestSignerAPIContractAgentRoutesThroughClient` in `internal/signerclient`):
-an `httptest` server answers each route the agent calls with its fixture and
+For the deployment fixtures it also runs the in-repo client against them
+(`TestSignerAPIContractDeployRoutesThroughClient` in `internal/signerclient`):
+an `httptest` server answers each deployment route with its fixture and
 success status, `201` for a new change included, and checks the method, path,
 query and request body the client sends against the request fixtures; the
 client must decode each answer into its DTO without dropping or renaming a
-field. Every agentapi fixture must be served or sent there.
+field. Every deployapi fixture must be served or sent there.
 
 Who may call which route is one table, `httpActionMatrix` in
 `internal/signerapp/daemon/http_action_matrix_test.go`: every route against a
-client, an agent and a caller without an identity, sent by a plain HTTP client
+client, a client that may deploy and a caller without an identity, sent by a plain HTTP client
 through a real SSH tunnel. Each route is also asked with every method it has no
 row for, which it must refuse. A new route or method needs a row, and a new role
 a column; the test compares the table with the routes the package registers.
@@ -764,7 +764,7 @@ The contract fixtures live under:
 
 ```text
 test/contracts/signerapi/   the SDK contract: signing, account inventory and the shared error codes; the SDK repo mirrors it byte for byte
-test/contracts/agentapi/    the agent-only routes and the error codes only they answer; tested here only, never copied to the SDKs
+test/contracts/deployapi/   the deployment routes and the error codes only they answer; tested here only, never copied to the SDKs
 ```
 
 These files are committed golden fixtures, not generated test state. Update them intentionally in the same change as any compatibility-bearing wire contract change.
@@ -1207,7 +1207,7 @@ pull request's head decides a merge. A run on `main` is never cancelled.
 |-----|--------|---------|
 | **Lint** | gofmt, go vet, staticcheck, golangci-lint, deadcode, logging reachability | Every push/PR |
 | **Test** | Unit tests with race detector and coverage: on a pull request, only the packages its change can affect (below). Split across three parallel shard jobs (`TEST_SHARD=I/3`, below); this job passes only when every shard passes | After lint passes |
-| **Contract** | Signer API contract fixtures (SDK and agent) | After lint passes |
+| **Contract** | Signer API contract fixtures (SDK and deployment) | After lint passes |
 | **Formal Models** | TLC model checking (tla2tools v1.8.0) via `make formal-test`, split across three parallel shard jobs (`FORMAL_SHARD=I/3`); this job passes only when every shard passes | After lint passes |
 | **Build** | Compile all packages | After lint passes |
 | **Security** | keyzero, keylog, insecurerand, seedphrase analyzers | After lint passes |

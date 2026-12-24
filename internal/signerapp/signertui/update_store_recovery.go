@@ -31,7 +31,7 @@ func (m Model) handleStoreRecoveryKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.restore.recoveryError = ""
 		m.restore.progressLabel = "Rolling Back Latest Credential Restore"
 		m.viewState = ViewRestoring
-		return m, m.sendRollbackRestoreCmd(m.beginRestoreRequest("rollback-restore"), "")
+		return m, m.sendRollbackRestoreCmd(m.beginRestoreRequest("rollback-restore"))
 	case "b", "B":
 		return m.openBackups()
 	case "l", "L":

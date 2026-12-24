@@ -8,7 +8,9 @@ import (
 	"net/http"
 
 	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/signerapp/admin"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 )
 
 func authFailureReason(err error) string {
@@ -52,6 +54,10 @@ func (fs *Signer) requireAuth(action auth.Action, resource auth.Resource, next h
 		if fs.authorizer != nil {
 			if err := fs.authorizer.Authorize(authCtx, ident, action, resource); err != nil {
 				fs.auditLog.LogAuthFailedAttributed(ident.ID, r.RemoteAddr, "unauthorized: "+string(action))
+				if errors.Is(err, auth.ErrDeployNotAllowed) {
+					writeServiceErrorJSON(w, &svcerr.Error{Kind: svcerr.KindDeployNotAllowed, Message: admin.DeployNotAllowedMessage(ident.KeyFingerprint)})
+					return
+				}
 				writeErrorJSON(w, http.StatusForbidden, "Forbidden")
 				return
 			}

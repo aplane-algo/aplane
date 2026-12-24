@@ -78,7 +78,7 @@ func TestCreationResolvesTheTemplateInForceUnderTheLock(t *testing.T) {
 	ir, _, _ := setupPrepareTest(t, keyType, family)
 	params := map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference}
 
-	before, err := Service{Runtime: ir}.PrepareGenerateKey(context.Background(), keyType, params, "")
+	before, err := Service{Runtime: ir}.PrepareGenerateKey(keyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -87,7 +87,7 @@ func TestCreationResolvesTheTemplateInForceUnderTheLock(t *testing.T) {
 	}
 
 	lock := &changingLock{change: func() { replacePrepareTemplate(t, keyType, family, "20000") }}
-	after, err := Service{Runtime: ir, MutationLock: lock}.PrepareGenerateKey(context.Background(), keyType, params, "")
+	after, err := Service{Runtime: ir, MutationLock: lock}.PrepareGenerateKey(keyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() across a template change error = %#v", err)
 	}

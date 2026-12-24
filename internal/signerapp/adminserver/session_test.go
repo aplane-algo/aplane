@@ -131,7 +131,7 @@ type stubServices struct {
 	lastDeleteBackup       adminproto.DeleteBackupRequest
 	lastChangePassphrase   adminproto.ChangeStorePassphraseRequest
 	lastPreviewRestore     adminproto.PreviewRestoreRequest
-	deploymentAgents       adminproto.ListDeploymentAgentsResult
+	deploymentClients      adminproto.ListDeploymentClientsResult
 	inspection             adminproto.DeploymentInspection
 	lastInspection         *adminproto.InspectDeploymentRequest
 	lastRestoreBackup      adminproto.RestoreBackupRequest
@@ -196,6 +196,9 @@ func (s *stubServices) NewSessionIdentity(method string) *auth.Identity {
 	return auth.NewProductIdentity(method)
 }
 func (s *stubServices) EnrolledKeys() []protocol.EnrolledKeyInfo { return nil }
+func (s *stubServices) SetClientDeploy(_ SessionContext, _ string, mayDeploy bool) (bool, error) {
+	return mayDeploy, nil
+}
 func (s *stubServices) RevokeEnrolledKey(SessionContext, string) (int, error) {
 	return 0, nil
 }
@@ -305,8 +308,8 @@ func (s *stubServices) RejectChange(_ context.Context, req adminproto.RejectChan
 	s.changeDecisions = append(s.changeDecisions, "reject:"+req.ID+"@"+req.Principal)
 	return adminproto.ChangeResult{}
 }
-func (s *stubServices) ListDeploymentAgents() adminproto.ListDeploymentAgentsResult {
-	return s.deploymentAgents
+func (s *stubServices) ListDeploymentClients() adminproto.ListDeploymentClientsResult {
+	return s.deploymentClients
 }
 func (s *stubServices) InspectDeployment(req adminproto.InspectDeploymentRequest) adminproto.DeploymentInspection {
 	s.lastInspection = &req
@@ -336,7 +339,7 @@ func (s *stubServices) ListKeys() ([]adminproto.KeyInfo, error) {
 func (s *stubServices) GetKeyDetails(req adminproto.GetKeyDetailsRequest) adminproto.GetKeyDetailsResult {
 	return adminproto.GetKeyDetailsResult{}
 }
-func (s *stubServices) PrepareGenerateKey(_ context.Context, req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult {
+func (s *stubServices) PrepareGenerateKey(req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult {
 	s.prepareGenerateCalls++
 	s.lastPrepareGenerate = req
 	return s.prepareGenerateResult
@@ -853,7 +856,7 @@ func TestSessionAuthenticateRejectsOldVersionBeforeUnknownField(t *testing.T) {
 	if err := json.Unmarshal(conn.writes[1], &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Success || result.Code != protocol.ErrCodeInvalidAuthMessage || result.Error != "admin protocol version mismatch: client=4 server=18" {
+	if result.Success || result.Code != protocol.ErrCodeInvalidAuthMessage || result.Error != "admin protocol version mismatch: client=4 server=19" {
 		t.Fatalf("auth result = %+v, want version-first rejection", result)
 	}
 }
@@ -1192,10 +1195,10 @@ func TestSessionAuthenticateAdminProtocolVersionRule(t *testing.T) {
 		version string // the auth frame's protocol_version, or "" for none
 		wantErr string // "" when the frame authenticates
 	}{
-		{name: "current", version: `18`},
-		{name: "older", version: `17`, wantErr: "admin protocol version mismatch: client=17 server=18"},
-		{name: "newer", version: `19`, wantErr: "admin protocol version mismatch: client=19 server=18"},
-		{name: "missing", wantErr: "admin protocol version mismatch: client=0 server=18"},
+		{name: "current", version: `19`},
+		{name: "older", version: `17`, wantErr: "admin protocol version mismatch: client=17 server=19"},
+		{name: "newer", version: `20`, wantErr: "admin protocol version mismatch: client=20 server=19"},
+		{name: "missing", wantErr: "admin protocol version mismatch: client=0 server=19"},
 		{name: "major and minor", version: `{"major":9,"minor":0}`, wantErr: "invalid auth message format"},
 	}
 	for _, tt := range tests {

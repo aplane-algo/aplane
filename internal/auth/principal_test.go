@@ -27,20 +27,18 @@ func TestValidPrincipalID(t *testing.T) {
 	for id, want := range map[string]bool{
 		SystemProductAdminPrincipalID:                                     true,
 		"client:" + fingerprint:                                           true,
-		"agent:" + fingerprint:                                            true,
-		RoleAgent.PrincipalID(fingerprint):                                true,
+		RoleClient.PrincipalID(fingerprint):                               true,
 		NewEnrolledKeyIdentity(RoleClient, fingerprint, "laptop", nil).ID: true,
-		"":                                    false,
-		"default":                             false,
-		"system:other":                        false,
-		"client:":                             false,
-		"agent:":                              false,
-		"client:SHA256:short":                 false,
-		"agent:MD5:" + fingerprint[7:]:        false,
-		"client:" + fingerprint + "=":         false,
-		"agent:" + fingerprint[:49] + "R":     false, // nonzero trailing bits
-		"operator:" + fingerprint:             false,
-		RoleAgent.PrincipalID("SHA256:short"): false,
+		"":                                     false,
+		"default":                              false,
+		"system:other":                         false,
+		"client:":                              false,
+		"client:SHA256:short":                  false,
+		"client:MD5:" + fingerprint[7:]:        false,
+		"client:" + fingerprint + "=":          false,
+		"client:" + fingerprint[:49] + "R":     false, // nonzero trailing bits
+		"operator:" + fingerprint:              false,
+		RoleClient.PrincipalID("SHA256:short"): false,
 	} {
 		if got := ValidPrincipalID(id); got != want {
 			t.Errorf("ValidPrincipalID(%q) = %v, want %v", id, got, want)
@@ -78,7 +76,7 @@ func TestRevocationFlag(t *testing.T) {
 		t.Fatal("a nil flag or identity reads as revoked")
 	}
 	flag := &Revocation{}
-	identity := NewEnrolledKeyIdentity(RoleAgent, "SHA256:x", "", flag)
+	identity := NewEnrolledKeyIdentity(RoleClient, "SHA256:x", "", flag)
 	if identity.Revoked() {
 		t.Fatal("a fresh flag reads as revoked")
 	}

@@ -49,7 +49,7 @@ func (m Model) handleRestorePassphraseKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) 
 				return m, nil
 			}
 			restoreCmd := m.sendRestoreBackupCmd(
-				m.restore.archivePath, addresses, m.restore.passphrase, true, m.restoreDelegationDigest(addresses), m.beginRestoreRequest("restore-backup"),
+				m.restore.archivePath, addresses, m.restore.passphrase, true, m.beginRestoreRequest("restore-backup"),
 			)
 			m.clearRestorePassphrase()
 			m.restore.passphraseError = ""
@@ -155,7 +155,7 @@ func (m Model) handleRestorePreviewKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		restoreCmd := m.sendRestoreBackupCmd(
-			m.restore.archivePath, addresses, m.restore.passphrase, false, m.restoreDelegationDigest(addresses), m.beginRestoreRequest("restore-backup"),
+			m.restore.archivePath, addresses, m.restore.passphrase, false, m.beginRestoreRequest("restore-backup"),
 		)
 		m.clearRestorePassphrase()
 		m.restore.previewError = ""

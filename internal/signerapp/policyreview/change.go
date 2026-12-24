@@ -19,7 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// NodeDefaultName labels the node default in an agent change's diffs.
+// NodeDefaultName labels the node default in a client change's diffs.
 const NodeDefaultName = "the node default"
 
 // Stale notes: what a change's review says of a pending change whose base
@@ -45,7 +45,7 @@ func StaleChangeNote(kind string) string {
 // changeIndent starts each detail line under a change's row.
 const changeIndent = "            "
 
-// changeLabelWidth bounds a quoted agent label or reason on one line.
+// changeLabelWidth bounds a quoted client label or reason on one line.
 const changeLabelWidth = 80
 
 // GoverningKeys lists, each once, the documents DiffChange compares a change
@@ -184,11 +184,11 @@ func ProblemsFromWire(problems []protocol.PolicyProblemWire) []adminproto.Policy
 }
 
 // PrintChangeSummary writes a change's row, then its details each on a line
-// of its own: the agent's label, its target (the keys, the asset and the
+// of its own: the client's label, its target (the keys, the asset and the
 // unit the node observed, or the reference's name and full Witness Key
 // ID), who decided it, and the outcome. A row is wider than a
 // terminal, so a value on it could start a line that reads like another
-// change's row. Much of it is an agent's or an asset issuer's text: the
+// change's row. Much of it is a client's or an asset issuer's text: the
 // caller escapes what it writes for a terminal.
 func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 	state := change.State
@@ -196,11 +196,11 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 		state += " (stale)"
 	}
 	_, _ = fmt.Fprintf(w, "  %s  %-17s  filed %s\n", change.ID, state, change.CreatedAt.UTC().Format(time.RFC3339))
-	agent := change.FilerLabel
-	if agent == "" {
-		agent = change.Filer
+	client := change.FilerLabel
+	if client == "" {
+		client = change.Filer
 	}
-	_, _ = fmt.Fprintln(w, termsafe.QuotedField(changeIndent+"agent ", agent, changeLabelWidth))
+	_, _ = fmt.Fprintln(w, termsafe.QuotedField(changeIndent+"client ", client, changeLabelWidth))
 	for _, key := range change.Keys {
 		_, _ = fmt.Fprintln(w, changeIndent+"key "+key)
 	}
@@ -213,7 +213,7 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 	}
 	if r := change.Reference; r != nil {
 		// The node checked the name's and the ID's shape at filing and at
-		// load; they are escaped all the same, as every agent text is.
+		// load; they are escaped all the same, as every client text is.
 		_, _ = fmt.Fprintf(w, "%sreference %s %s\n", changeIndent, asciiLine(r.Name), asciiLine(r.WitnessKeyID))
 	}
 	if decided := Decided(change.DecidedBy); decided != "" {
@@ -230,13 +230,10 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 // Decided says who decided a change, from its summary's decided_by, as
 // apadmin's batch commands and its Changes pane both print it. It says
 // nothing of a change no one decided, nor names a decider it does not
-// know: an unknown value is never read as the operator or the agent.
+// know: an unknown value is never read as the operator.
 func Decided(decidedBy string) string {
-	switch decidedBy {
-	case adminproto.ChangeDecidedByOperator:
+	if decidedBy == adminproto.ChangeDecidedByOperator {
 		return "decided by the operator"
-	case adminproto.ChangeDecidedByAgent:
-		return "decided by its agent (direct)"
 	}
 	return ""
 }
@@ -247,7 +244,7 @@ func Decided(decidedBy string) string {
 // external sources it names, an asset change's asset (printAsset) or a
 // reference change's reference (printReference), and the node's check of
 // it. The caller escapes what it writes for a terminal
-// (EscapeChange). Text an agent or an asset's issuer wrote, or that may
+// (EscapeChange). Text a client or an asset's issuer wrote, or that may
 // quote it, is written in ASCII here already, the diffs' values quoted so
 // by the policy diff, so the only arrow the review keeps is a diff's own
 // separator.
@@ -335,7 +332,7 @@ func printAsset(w io.Writer, asset protocol.ChangeAssetReviewWire) {
 // printReference writes what a reference change imports, the name and
 // the public witness key by its type and full Witness Key ID, then what
 // the name holds now and the other names already holding the key. The
-// node checked the agent's text for shape, and the library's names are
+// node checked the client's text for shape, and the library's names are
 // the operator's; both are escaped all the same.
 func printReference(w io.Writer, ref protocol.ChangeReferenceReviewWire) {
 	_, _ = fmt.Fprintln(w)
@@ -360,7 +357,7 @@ func printReference(w io.Writer, ref protocol.ChangeReferenceReviewWire) {
 }
 
 // asciiProblems is the node's check of a change, each problem written in
-// ASCII: a message may quote the agent's text.
+// ASCII: a message may quote the client's text.
 func asciiProblems(wire []protocol.PolicyProblemWire) []adminproto.PolicyProblem {
 	problems := ProblemsFromWire(wire)
 	for i := range problems {
@@ -374,10 +371,10 @@ func asciiProblems(wire []protocol.PolicyProblemWire) []adminproto.PolicyProblem
 // replacing it. It is the review's own, and EscapeChange keeps it.
 const diffArrow = "\u2192"
 
-// EscapeChange is text about agent changes as an operator reads it:
+// EscapeChange is text about client changes as an operator reads it:
 // printable ASCII is itself, line breaks are kept, and every other
 // character is escaped as termsafe.ASCII escapes it, so a lookalike letter
-// in an agent's host or label shows as an escape. The diff's arrow, which
+// in a client's host or label shows as an escape. The diff's arrow, which
 // is the review's own, is kept; PrintChange writes no other.
 func EscapeChange(s string) string { return escapeText(s, true) }
 

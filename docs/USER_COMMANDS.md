@@ -1176,35 +1176,25 @@ apadmin if it is no longer wanted.
 
 ### apadmin clients
 
-Manage enrolled keys, clients and agents, and the enrollment requests waiting
-for approval:
+Manage enrolled client keys, which of them may deploy, and the enrollment
+requests waiting for approval:
 
 ```text
 apadmin clients list
-apadmin clients approve <fingerprint> [--role client|agent] [--shown-label=<text>] [--label <text>] [--delegation-digest <hex>]
+apadmin clients approve <fingerprint> [--shown-label=<text>] [--label <text>]
 apadmin clients reject <fingerprint>
 apadmin clients revoke <fingerprint>
+apadmin clients deploy <on|off> <fingerprint>
 apadmin clients import <public-key-file|-> [--label <text>]
 ```
 
 `list` prints the requests waiting for approval (role, fingerprint, key
-type, origin, and time, and for a client how many aplane keys the key has
+type, origin, and time, and how many aplane keys the key has
 generated on this node, unknown while the signer is locked) followed by the
-enrolled keys with their roles, each key's label on a line of its own under
-it, quoted in ASCII and cut to fit 80 columns; it needs only a read-only
-session. Under an agent's request, `list` prints instead what approving it
-gives: the keys on this node that record the agent as their generator, whose
-management approving gives it (each selector with its key type, and its
-label quoted under it, at most 64 with a count of the rest), or that it
-gives no aplane key; the node's `agent_changes` mode, under which approving
-enrolls the agent, and what that does with its changes (held for your
-review, or under `direct` applied without your review), with a line
-saying when that mode is not saved; and the
-`--delegation-digest` to approve with. While the signer is locked it prints
-that this is unknown. The other verbs
-take an unlocked session. `approve` enrolls the key of a waiting request in
-the role it asks for, which `--role` names (`client` when not given): an
-approval naming another role is refused, so check the role `list` shows.
+enrolled keys, each marked `(may deploy)` when it is, with each key's label on
+a line of its own under it, quoted in ASCII and cut to fit 80 columns; it
+needs only a read-only session. The other verbs
+take an unlocked session. `approve` enrolls the key of a waiting request.
 A request that has a label needs `--shown-label=<text>` with that label, and
 one without takes none; `list` prints the argument to add, quoted for a POSIX
 shell. (Give it with the `=`: a label can begin with a dash.) The same key
@@ -1213,46 +1203,41 @@ approval is refused with `enrollment_label_changed`, printing the label and
 origin the request has now and the argument for it; check it and approve
 again. For a label `list` can't give as an argument on one line, it says to
 approve on apadmin's Enrolled Clients screen instead.
-Every agent's approval needs `--delegation-digest`, the digest `list`
-printed, an agent given no aplane key included: it confirms the keys and
-the mode you saw. If a key was generated or restored, or `agent_changes`
-changed, since then, the approval is refused, printing what it gives now,
-the mode and the digest to add; check it and approve again. While
-`agent_changes` is in effect but not saved (a change whose save failed), an
-agent's approval is refused as `agent_changes_unsaved`, since a restart
-would load the saved mode instead: set the mode again in apadmin's Settings
-to save it, then approve with the same digest. A restore or rollback that
-gives keys to enrolled agents is refused the same way (see
-[USER_STORE_MGMT.md](USER_STORE_MGMT.md#keys-a-restore-gives-to-agents),
-with what to do in recovery). A client's
-approval takes no digest and is not refused for the mode.
-An agent's approval needs the signer unlocked and out of recovery, and the
-keys the signer serves to match its store: after a key change whose reload
-failed it is refused as `key_index_stale` until a reload catches up (lock and
-unlock the signer to reload), then approve again. On
-success, `approve` prints the keys the agent was given.
 `--label` replaces the label the key asked for, beside `--shown-label`. `reject` drops a waiting
-request; `revoke` removes an enrolled key, client or agent, and ends its
+request; `revoke` removes an enrolled key and ends its
 connections. `import` pre-enrolls a client's key from a file holding one
 OpenSSH public-key line (such as `id_ed25519.pub`); the line's comment is the
 label unless `--label` is given, and a comment that is not printable ASCII of
 at most 64 bytes is left out, the key enrolled without a label. A label is
 printable ASCII of at most 64 bytes. A line carrying authorized_keys options
-(`from=`, `restrict`, ...) is refused: the signer implements none, so import
-the bare key instead. With `-` the line is read from stdin, which
+(`from=`, `restrict`, ...) is refused: import the bare key instead. With `-` the line is read from stdin, which
 then requires `APSIGNER_PASSPHRASE` or a controlling terminal for the
-passphrase, as with `cosigner import`. Fingerprints are the `SHA256:` form
+passphrase, as with `cosigner import`.
+
+`deploy on` lets an enrolled key deploy: build networks with this node, which
+takes more than signing and generating keys. The key may then read this node's
+policies, assets and cosigner references, compare the keys the node holds with
+what it asks for, and file changes to policies, assets and references, each of
+which waits for your review ([apadmin changes](#apadmin-changes)). It says so and asks on the terminal;
+stdin cannot answer, and it does not ask when the key may deploy already. A key
+that only signs never needs it. It is off for every key you enroll, import or
+enroll again, and holds on this node only. `deploy off` does not ask: it takes
+effect on open connections at once and ends the changes the key has waiting.
+
+When either fails, the message says whether the key may deploy now. A change can
+also be in effect but not yet saved for certain, so that a restart could undo
+it. Repair the cause and run the command again until it succeeds.
+
+Fingerprints are the `SHA256:` form
 apshell prints.
 
 ---
 
 ### apadmin changes
 
-Review the changes enrolled agents filed: policy documents, an asset to
-add to the node's ASA set, or a cosigner reference to import. Under
-`agent_changes: review` a change takes effect only when you approve it;
-under `direct` an agent's filing applies it at once, and these commands
-show its receipt, decided by its agent:
+Review the changes filed by clients that may deploy: policy documents, an
+asset to add to the node's ASA set, or a cosigner reference to import. A change
+takes effect only when you approve it:
 
 ```text
 apadmin changes list
@@ -1261,13 +1246,11 @@ apadmin changes approve <change-id> --sha256 <content-sha256>
 apadmin changes reject <change-id> [--reason <text>]
 ```
 
-`list` prints every change, newest first, with its state, the agent that
+`list` prints every change, newest first, with its state, the client that
 filed it (its label, or its principal once its key is gone), the keys it
 names, the asset it proposes (network, ID and unit), or the reference
-(name and Witness Key ID), who decided one that was applied or rejected
-(`decided by the operator`, or `decided by its agent (direct)` for a
-change its agent applied under `agent_changes: direct`, which the queue
-records when the change is filed), and the generation it was applied as
+(name and Witness Key ID), `decided by the operator` for one that was
+applied or rejected, and the generation it was applied as
 or the reason it ended. `show`
 renders one change against the node's policy now, as `policy apply`
 previews a file: each proposed document's changes against the document
@@ -1278,7 +1261,7 @@ route names with its members; a change marked tightened allows no more,
 and one that may allow more is marked loosened), the external sources the documents
 send requests to, and what the node says of them (errors, advisories, and
 the coverage they leave). For an asset change it shows the asset as the
-node's algod reported it when the agent filed it (chain, numeric ID, name,
+node's algod reported it when the client filed it (chain, numeric ID, name,
 unit, decimals, total in base units, URL, and the creator, manager,
 reserve, freeze and clawback addresses, `none` when empty), with a warning
 for each asset whose name or unit reads the same on any chain: a built-in,
@@ -1287,10 +1270,11 @@ one in the ASA set, or one another change proposes. It ends with the
 can be approved; when the documents cannot be compared with the node's
 policy it fails, saying why, and prints no `approve` line. `approve` applies
 the change as one generation commit, only if its content is still the
-digest named and the node's policy has not moved since the agent filed it; a
-change whose base moved is marked stale, and the agent files it again. An
+digest named and the node's policy has not moved since the client filed it; a
+change whose base moved is marked stale, and the client files it again. It
+refuses a change whose client was revoked or may no longer deploy. An
 asset change is read again from the node's algod first: if any field has
-changed since the agent filed it, or the asset is gone, the change is
+changed since the client filed it, or the asset is gone, the change is
 marked stale and `approve` names what changed; if the read fails, the
 change stays pending to approve again. An approved asset changes the
 policy context every pending policy change was filed on, so those become
@@ -1304,7 +1288,7 @@ name has been used, or whose key is now under another name, is marked
 stale. While an approved reference change's outcome is being recorded,
 `apadmin cosigner import` and `remove` refuse its name
 (`reference_name_held`); retry shortly.
-`reject` ends a pending change; the agent reads the reason, at most 256
+`reject` ends a pending change; the client reads the reason, at most 256
 bytes. All four take an unlocked session. `show` prints ASCII, and the
 diff's arrow: any other character, a lookalike letter in a URL's host for
 one, is printed escaped (`\u0430`). In the TUI, `a` on the key list opens
@@ -1316,23 +1300,23 @@ then asset changes.
 
 ### apadmin inspect
 
-Show what this node serves and enforces now for the keys one agent made, or
+Show what this node serves and enforces now for the keys one client made, or
 for the keys you name. Read-only:
 
 ```text
 apadmin inspect
-apadmin inspect <agent-fingerprint>
+apadmin inspect <client-fingerprint>
 apadmin inspect <address|witness-key-id>...
 ```
 
-With no argument it lists the agents to choose from, each with its
+With no argument it lists the clients to choose from, each with its
 fingerprint, its label, whether it is enrolled, how many keys here record it
-and how many of its changes are open. With an agent's fingerprint
-(`SHA256:...`) it shows every key here that records that agent as its
-generator, also after the agent was revoked. With addresses or Witness Key
+and how many of its changes are open. With a client's fingerprint
+(`SHA256:...`) it shows every key here that records that client as its
+generator, also after the client was revoked. With addresses or Witness Key
 IDs, at most 1,024, it shows those keys, whoever made them.
 
-It prints the node's role, generation, `agent_changes` mode and default policy
+It prints the node's role, generation and default policy
 digest, how many other keys the node serves and how many of those are on the
 default policy, then for each key its label and key type, what its signing
 contract limits (the transfer kinds and fee, how many recipients and the
@@ -1344,7 +1328,7 @@ its program authorizes or that only its own code tells. The recipients are
 those of the list the program enforces, whatever its template calls it; where
 the node can't tell which parameter that is, because the template isn't
 registered here as it was, it says the list is unknown. It says so too when
-the `agent_changes` mode is not saved, or the change queue or the reference
+the change queue or the reference
 library can't be read. A label is text its maker chose; it locates a key and
 proves nothing.
 
@@ -1352,12 +1336,12 @@ It describes this node only. Compare an account's Witness Key ID with the one
 `apadmin inspect` prints on the cosigner's node. It does not read the chain,
 so it does not show that an account was rekeyed elsewhere; `rekey list` in
 apshell shows that. It does not say who wrote a policy or imported a
-reference, which the node does not record. A revoked agent that made no keys
+reference, which the node does not record. A revoked client that made no keys
 leaves the list at most 7 days after its last change ended.
 
 Like the other online commands it takes the store passphrase and unlocks the
 signer. It prints ASCII, any other character escaped. It exits with 1 and the
-reason on stderr when a key you named is not served, or the agent is not
+reason on stderr when a key you named is not served, or the client is not
 enrolled and no key or change here names it, after printing what the node
 said, and when it can't read the node in one state. In the TUI, `v` on the key
 list opens the same view, where `enter` opens a key's details and `p` the
@@ -1632,12 +1616,12 @@ apadmin settings set <setting> <value>
 ```
 
 `show` prints one setting a line: the ones `set` takes (`user_auto_approve`,
-`lock_on_disconnect`, `passphrase_timeout`, `theme`, `agent_changes`, and on a
+`lock_on_disconnect`, `passphrase_timeout`, `theme`, and on a
 signer node `require_contained` and `require_cosigner`), then what the node
 runs with, its endpoint and SSH host key among them:
 
 ```text
-agent_changes         review
+theme                 auto
 endpoint              ssh://10.0.0.5:1127
 ssh_host_key          SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
 ```
@@ -1657,12 +1641,10 @@ declined. When it had to unlock the signer it says so first, on stderr:
 warning: the signer was locked and was unlocked to make this change; it locks again when apadmin exits unless lock_on_disconnect is false
 ```
 
-Two changes hand approval away, and apadmin shows each on the terminal and
-asks there before it sends it, as the Settings screen does: `agent_changes
-direct`, with what the switch delegates, every enrolled agent and every key
-that follows the node default; and `user_auto_approve true`. Only
-an answer typed on the terminal counts, not stdin, so a script cannot make
-either change. Any y/N answer, there or on stdin, counts only once it ends in
+`user_auto_approve true` hands approval away, and apadmin shows what it does
+on the terminal and asks there before it sends it, as the Settings screen
+does. Only an answer typed on the terminal counts, not stdin, so a script
+cannot make that change. Any y/N answer, there or on stdin, counts only once it ends in
 a newline; one cut off at the end of input is a no. A value already in effect
 is left as it is.
 

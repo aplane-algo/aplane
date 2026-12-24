@@ -14,12 +14,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// approvalArmDelay is how long a newly shown signing or enrollment request,
-// or an agent's confirmation, refuses approval.
+// approvalArmDelay is how long a newly shown signing or enrollment request
+// refuses approval.
 const approvalArmDelay = time.Second
 
-// signingNow is the clock for the arming delay of the popups and the agent's
-// confirmation; tests replace it.
+// signingNow is the clock for the arming delay of the popups; tests replace it.
 var signingNow = time.Now
 
 // approvalArmed reports whether a prompt that came into view at shownAt

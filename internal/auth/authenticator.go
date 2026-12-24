@@ -47,6 +47,10 @@ type Identity struct {
 	// operators, never authority.
 	Label string
 
+	// MayDeploy is the operator's grant of the deployment actions to an
+	// enrolled key, as the registry held it when the request arrived.
+	MayDeploy bool
+
 	// Revocation is the revocation flag of the connection an enrolled key's
 	// request arrived on; nil for an admin session.
 	Revocation *Revocation

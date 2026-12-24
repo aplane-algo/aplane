@@ -3,8 +3,7 @@
 When a change to a writable signer setting takes effect, relative to its save.
 
 A setting has two values, one of them restrictive (require_contained,
-require_cosigner and lock_on_disconnect: true; user_auto_approve: false;
-agent_changes: review, over direct).
+require_cosigner and lock_on_disconnect: true; user_auto_approve: false).
 The signer reads the value in effect from memory; the file is what the next
 start loads. The rule in
 internal/signerapp/admin/service.go::updateAdminSettingLocked is that a

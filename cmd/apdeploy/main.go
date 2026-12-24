@@ -3,7 +3,7 @@
 
 // Command apdeploy is the client an assistant, or a person, uses to build
 // signer and cosigner networks from empty nodes. It reaches a node only over
-// SSH, with its own key enrolled there in the agent role, and is never an
+// SSH, with its own key enrolled there as a client, and is never an
 // admin. This package parses the command line and renders results; the
 // workflows are internal/apdeployapp's.
 package main
@@ -286,7 +286,7 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            there already, and write the key's public half to
            id_ed25519.pub. Its fingerprint is what each node's operator
            compares before enrolling the agent.
-  enroll   ask the node to enroll this agent's key as an agent. The node
+  enroll   ask the node to enroll this agent's key as a client. The node
            queues the request and answers at once, pending, and its
            operator approves it later in apadmin: nodes shows when they
            have. A node that has not answered in 60 seconds is given up
@@ -295,10 +295,8 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            the operator, and pins it. No other command trusts a new host
            key, and none replaces a pinned one.
   nodes    read each node's status, or NAME's: its role, whether it is
-           locked, the role it holds this agent's key in, and how the
-           agent's changes take effect there (review or direct).
-           Exit 1 when a node cannot be read or does not hold the key as
-           an agent's.
+           locked, and whether it holds this agent's key. Exit 1 when a
+           node cannot be read or does not hold the key.
   keys     list the keys NODE shows: each one's selector (an address on a
            signer, a Witness Key ID on a cosigner), label, type and the
            principal that generated it. --json gives each key's public
@@ -335,8 +333,7 @@ otherwise, narrowing it. chat runs a model provider of DIR's plugins.yaml.
            agent's own pending policies changes that ask for something
            else for a key the file gives a policy. It shows what it
            wrote, what waits, and who acts next. A node's operator
-           reviews each change in apadmin, or under agent_changes direct
-           the node applies it at once. Run apply again once they have:
+           reviews each change in apadmin. Run apply again once they have:
            it goes on from what the nodes hold, so it is safe to repeat
            after any failure. It writes nothing while an operation is in
            conflict, never rekeys an account, and does not read whether
@@ -524,11 +521,10 @@ func runNodes(ctx context.Context, dir string, operands []string, stdout, stderr
 // that is not ok is not. It returns exitFailed when one is not.
 func renderStatus(stdout io.Writer, result apdeployapp.StatusResult) int {
 	table := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	writeln(table, "NODE\tSTATUS\tNODE ROLE\tSTATE\tAGENT ROLE\tCHANGES")
+	writeln(table, "NODE\tSTATUS\tNODE ROLE\tSTATE")
 	var problems []string
 	for _, node := range result.Nodes {
-		writef(table, "%s\t%s\t%s\t%s\t%s\t%s\n", node.Node, node.Code,
-			field(node.NodeRole), field(node.State), field(node.Role), field(node.AgentChanges))
+		writef(table, "%s\t%s\t%s\t%s\n", node.Node, node.Code, field(node.NodeRole), field(node.State))
 		if problem := statusProblem(node); problem != "" {
 			problems = append(problems, node.Node+": "+problem)
 		}
@@ -555,8 +551,6 @@ func statusProblem(node apdeployapp.NodeStatus) string {
 	switch node.Code {
 	case apdeployapp.NodeOK:
 		return ""
-	case apdeployapp.NodeNotAgent:
-		return "the node holds this agent's key in the " + field(node.Role) + " role, not as an agent's"
 	case apdeployapp.NodeNotEnrolled:
 		return "the node refuses this agent's key: its enrollment is pending, rejected or revoked"
 	case apdeployapp.NodeHostKeyMismatch:

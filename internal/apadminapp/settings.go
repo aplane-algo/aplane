@@ -7,26 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 const settingsUsage = "usage: apadmin settings <show | set SETTING VALUE>"
-
-// What switching agent_changes to direct delegates, shown by the Settings
-// screen's confirmation and by apadmin settings set: a lead line, then what
-// an agent can then do.
-const (
-	AgentChangesDirectLead    = "Every agent enrolled now or later applies its changes at once."
-	AgentChangesDirectEffects = "It can replace the node default, which governs every key without its own policy, " +
-		"other agents', restored and future keys included; add assets to the ASA set; and import cosigner references. " +
-		"It can remove a policy check, or add an external lookup that sends transaction facts to a server it names; " +
-		"a source token goes only where you set it for."
-)
 
 // UserAutoApproveEffect is what turning User Auto-Approve on does, shown by
 // the Settings screen's confirmation and by apadmin settings set.
@@ -85,7 +72,6 @@ func (c Catalog) showSettings() error {
 		{adminproto.AdminSettingLockOnDisconnect, strconv.FormatBool(s.LockOnDisconnect)},
 		{adminproto.AdminSettingPassphraseTimeout, s.PassphraseTimeout},
 		{adminproto.AdminSettingTheme, s.Theme},
-		{adminproto.AdminSettingAgentChanges, s.AgentChanges},
 	}
 	if s.NodeRole != "cosigner" {
 		// A cosigner node holds no accounts to restrict.
@@ -116,32 +102,24 @@ func (c Catalog) showSettings() error {
 }
 
 // setSetting changes one setting with the update the Settings screen sends.
-// The two that hand approval away, agent_changes direct and User
-// Auto-Approve on, are first confirmed on the terminal, as the screen
-// confirms the first, after what they do; a value already in effect is
-// left alone. The signer validates every value.
+// User Auto-Approve on hands approval away, so it is first confirmed on the
+// terminal after what it does; already on, it is left alone. The signer
+// validates every value.
 func (c Catalog) setSetting(key, value string) error {
 	if c.UnlockedAtLogin {
 		c.warn("the signer was locked and was unlocked to make this change; " +
 			"it locks again when apadmin exits unless lock_on_disconnect is false")
 	}
-	loosening := (key == adminproto.AdminSettingAgentChanges && value == adminproto.AgentChangesDirect) ||
-		(key == adminproto.AdminSettingUserAutoApprove && value == "true")
-	if loosening {
+	if key == adminproto.AdminSettingUserAutoApprove && value == "true" {
 		settings, err := c.loadSettings()
 		if err != nil {
 			return err
 		}
-		if (key == adminproto.AdminSettingAgentChanges && settings.AgentChanges == value) ||
-			(key == adminproto.AdminSettingUserAutoApprove && settings.UserAutoApprove) {
+		if settings.UserAutoApprove {
 			c.info("%s is already %s", key, value)
 			return nil
 		}
-		confirmation, err := c.looseningConfirmation(key)
-		if err != nil {
-			return err
-		}
-		confirmed, err := c.ConfirmOnTerminal(confirmation)
+		confirmed, err := c.ConfirmOnTerminal("TURN ON USER AUTO-APPROVE\n" + UserAutoApproveEffect + "\nTurn on User Auto-Approve? [y/N]: ")
 		if err != nil {
 			return err
 		}
@@ -169,69 +147,6 @@ func (c Catalog) setSetting(key, value string) error {
 	}
 	c.info("%s set to %s", key, value)
 	return nil
-}
-
-// looseningConfirmation is what the terminal shows before key is set to its
-// loosening value, the question last.
-func (c Catalog) looseningConfirmation(key string) (string, error) {
-	if key == adminproto.AdminSettingUserAutoApprove {
-		return "TURN ON USER AUTO-APPROVE\n" + UserAutoApproveEffect + "\nTurn on User Auto-Approve? [y/N]: ", nil
-	}
-	var enrolled protocol.EnrolledKeysListMessage
-	if err := c.Client.Request(protocol.ListEnrolledKeysMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListEnrolledKeys, ID: c.requestID("settings-agents")},
-	}, &enrolled); err != nil {
-		return "", fmt.Errorf("read the enrolled agents: %w", err)
-	}
-	var policy protocol.PolicyMessage
-	if err := c.Client.Request(protocol.GetPolicyMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGetPolicy, ID: c.requestID("settings-policy")},
-	}, &policy); err != nil {
-		return "", fmt.Errorf("read the policy summary: %w", err)
-	}
-	if !policy.Success {
-		return "", resultError("read the policy summary", policy.Code, policy.Error)
-	}
-	var b strings.Builder
-	b.WriteString("SWITCH AGENT CHANGES TO DIRECT\n" + AgentChangesDirectLead + "\n" + AgentChangesDirectEffects + "\n")
-	agents := EnrolledAgents(enrolled.Keys)
-	fmt.Fprintf(&b, "Enrolled agents: %d\n", len(agents))
-	for _, agent := range agents {
-		line := "  " + agent.Fingerprint
-		if agent.Label != "" {
-			line += "  " + termsafe.ResultLabel(agent.Label)
-		}
-		b.WriteString(termsafe.Line(line) + "\n")
-	}
-	keys := DefaultPolicyKeys(policy.Keys)
-	fmt.Fprintf(&b, "Keys following the node default: %d\n", len(keys))
-	for _, key := range keys {
-		b.WriteString(termsafe.Line("  "+key) + "\n")
-	}
-	b.WriteString("Switch agent changes to direct? [y/N]: ")
-	return b.String(), nil
-}
-
-// EnrolledAgents are the enrolled keys the agent registry holds.
-func EnrolledAgents(keys []protocol.EnrolledKeyInfo) []protocol.EnrolledKeyInfo {
-	var agents []protocol.EnrolledKeyInfo
-	for _, key := range keys {
-		if key.Role == string(auth.RoleAgent) {
-			agents = append(agents, key)
-		}
-	}
-	return agents
-}
-
-// DefaultPolicyKeys are the held keys that follow the node default policy.
-func DefaultPolicyKeys(keys []protocol.PolicyKeyStatusWire) []string {
-	var following []string
-	for _, key := range keys {
-		if key.Status == adminproto.PolicyKeyDefault {
-			following = append(following, key.Key)
-		}
-	}
-	return following
 }
 
 // lockSigner locks the signer with the request the screen's lock sends.

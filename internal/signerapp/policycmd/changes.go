@@ -31,7 +31,7 @@ const (
 const changesPage = 100
 
 // ChangesCommand is one apadmin changes command: the operator's review of
-// the policy changes enrolled agents filed. Every one reads or changes
+// the policy changes enrolled clients filed. Every one reads or changes
 // policy, so it runs on an unlocked signer, as the policy commands do.
 type ChangesCommand struct {
 	Verb   string
@@ -83,7 +83,7 @@ func (r OnlineRunner) RunChanges(ctx context.Context, command ChangesCommand, st
 }
 
 func runChanges(ctx context.Context, command ChangesCommand, streams Streams, backend onlineBackend) error {
-	// Much of a change is an agent's text: everything written about one is
+	// Much of a change is a client's text: everything written about one is
 	// escaped for a terminal.
 	out := escapedWriter{streams.Stdout}
 	switch command.Verb {
@@ -229,7 +229,7 @@ func approveChange(backend onlineBackend, command ChangesCommand, streams Stream
 	return nil
 }
 
-// rejectChange rejects a pending change; its agent reads the reason.
+// rejectChange rejects a pending change; its client reads the reason.
 func rejectChange(backend onlineBackend, command ChangesCommand, streams Streams) error {
 	var result protocol.RejectChangeResultMessage
 	if err := backend.roundTrip(protocol.RejectChangeMessage{

@@ -11,7 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
-// pendingAssetChange is a pending asset change of the builder agent's,
+// pendingAssetChange is a pending asset change of the builder client's,
 // whose observed unit is unit.
 func pendingAssetChange(id string, assetID uint64, unit string) protocol.ChangeSummaryWire {
 	change := pendingChange(id)

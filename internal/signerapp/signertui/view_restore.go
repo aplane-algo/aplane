@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/keyinput"
 )
 
@@ -179,28 +178,6 @@ func (m Model) restorePreviewFooter() string {
 		sb.WriteString(restorePreviewLabelLine(key, m.popupBodyWidth(restorePreviewPopupWidth)))
 		sb.WriteString("\n")
 	}
-	if key, ok := m.highlightedPreviewKey(); ok && key.DelegatesTo != "" {
-		sb.WriteString(warningStyle.Render(wrapPlainText("Given to agent "+terminalSafe(key.DelegatesTo), m.popupBodyWidth(restorePreviewPopupWidth))))
-		sb.WriteString("\n")
-	}
-	// An empty selection restores nothing here, where for the batch command
-	// it means every key.
-	given := 0
-	if selected := m.selectedRestoreAddresses(); len(selected) > 0 {
-		given = len(apadminapp.RestoreDelegations(m.restore.previewKeys, selected))
-	}
-	if given > 0 {
-		text := fmt.Sprintf("Gives %d selected key(s) to enrolled agents; agent_changes: %s", given, terminalSafe(m.restore.agentChanges))
-		if m.restore.agentChangesUnsaved {
-			text += ", " + m.unsavedModeText()
-			if m.signerState == signerRuntimeRecovery {
-				text += ", or leave these keys out"
-			}
-		}
-		sb.WriteString("\n")
-		sb.WriteString(warningStyle.Render(wrapPlainText(text, m.popupBodyWidth(restorePreviewPopupWidth))))
-		sb.WriteString("\n")
-	}
 
 	sb.WriteString("\n")
 	sb.WriteString(restoreActionButton(
@@ -216,17 +193,6 @@ func (m Model) restorePreviewFooter() string {
 		sb.WriteString("\n")
 	}
 	return sb.String()
-}
-
-// unsavedModeText says the agent_changes mode is not saved, and what the
-// operator does before the signer lets a restore or undo give keys to
-// agents: save it in Settings, or in recovery, which does not open Settings,
-// restart the daemon, whose mode is then the saved one.
-func (m Model) unsavedModeText() string {
-	if m.signerState == signerRuntimeRecovery {
-		return "not saved; restart the daemon to load the saved mode"
-	}
-	return "not saved; save it in Settings first"
 }
 
 // restoreActionButton renders one commit button. ready styles a button whose
@@ -473,10 +439,6 @@ func restorePreviewFlags(key RestoreKeyInfo) string {
 	}
 	if len(key.SourceTokens) > 0 || key.SourceTokensOmitted > 0 {
 		suffix += "  +tokens"
-	}
-	if key.DelegatesTo != "" {
-		// The restore gives the key to an enrolled agent; the footer names it.
-		suffix += "  agent"
 	}
 	return suffix
 }

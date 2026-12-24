@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -48,6 +49,10 @@ func (m Model) renderEnrolledClients() string {
 		lines = append(lines, "Waiting for approval (0)", "  none. Clients request enrollment with: enroll")
 	}
 	selectedLine := 0
+	selectedCursor := "> "
+	if m.clients.awaited != "" {
+		selectedCursor = "  "
+	}
 	pendingRole := roleHeadings(m.clients.pending, func(req protocol.PendingEnrollmentInfo) string { return req.Role })
 	for i, req := range m.clients.pending {
 		if heading, starts := pendingRole(i, "%s waiting for approval (%d)"); starts {
@@ -55,7 +60,7 @@ func (m Model) renderEnrolledClients() string {
 		}
 		cursor := "  "
 		if i == m.clients.selected {
-			cursor = "> "
+			cursor = selectedCursor
 			selectedLine = len(lines)
 		}
 		lines = append(lines, strings.TrimRight(clientRow(cursor, req.Fingerprint, req.Label, labelWidth), " "))
@@ -76,12 +81,17 @@ func (m Model) renderEnrolledClients() string {
 		}
 		cursor := "  "
 		if i+len(m.clients.pending) == m.clients.selected {
-			cursor = "> "
+			cursor = selectedCursor
 			selectedLine = len(lines)
 		}
 		line := clientRow(cursor, key.Fingerprint, key.Label, labelWidth)
-		if key.Connected {
-			line += "  " + warningStyle.Render(clientConnectedFlag)
+		deploy := ""
+		if key.MayDeploy {
+			deploy = clientMayDeployFlag
+		}
+		line += "  " + warningStyle.Render(padRight(deploy, len(clientMayDeployFlag)))
+		if key.Connected && m.clientsShowConnected() {
+			line += "  " + clientConnectedFlag
 		}
 		lines = append(lines, strings.TrimRight(line, " "))
 	}
@@ -91,7 +101,7 @@ func (m Model) renderEnrolledClients() string {
 		footer.WriteString("\n" + strings.Join(details, "\n") + "\n")
 	}
 	footer.WriteString("\n")
-	footer.WriteString(helpStyle.Render("a approve  x reject  r revoke  A revoke all  i import key file  esc back"))
+	footer.WriteString(helpStyle.Render("a approve  x reject  d may deploy  r revoke  A revoke all  i import  esc back"))
 	footer.WriteString("\n")
 	if m.clients.status != "" {
 		footer.WriteString("\n")
@@ -143,10 +153,11 @@ func roleHeadings[T any](rows []T, role func(T) string) func(i int, format strin
 
 // A fingerprint is compared by eye and approving acts on the selected row at
 // once, so rows keep it whole. The label gets the rest of the row after the
-// connected flag; selectedClientDetails shows it in full with everything else
-// that does not fit on a row.
+// flags; selectedClientDetails shows it in full with everything else that does
+// not fit on a row, which in a narrow window is the connected flag too.
 const (
 	clientFingerprintWidth = 50 // "SHA256:" + 43 base64 characters
+	clientMayDeployFlag    = "may deploy"
 	clientConnectedFlag    = "connected"
 	clientLabelMinWidth    = 8
 )
@@ -161,9 +172,25 @@ func (m Model) clientLabelWidth() int {
 	for _, key := range m.clients.keys {
 		longest = max(longest, len(strconv.QuoteToASCII(key.Label)))
 	}
-	const cursorAndGaps = 2 + 2 + 2
-	room := m.tableWidth() - cursorAndGaps - clientFingerprintWidth - len(clientConnectedFlag)
-	return min(longest, max(room, clientLabelMinWidth))
+	return min(longest, max(m.clientLabelRoom(), clientLabelMinWidth))
+}
+
+// clientsShowConnected reports whether the window has room on a row for the
+// connected flag.
+func (m Model) clientsShowConnected() bool {
+	return m.tableWidth() >= clientRowFixedWidth+clientLabelMinWidth+2+len(clientConnectedFlag)
+}
+
+// clientRowFixedWidth is a row's cursor, fingerprint, may deploy flag and the
+// gaps around its label.
+const clientRowFixedWidth = 2 + clientFingerprintWidth + 2 + 2 + len(clientMayDeployFlag)
+
+func (m Model) clientLabelRoom() int {
+	room := m.tableWidth() - clientRowFixedWidth
+	if m.clientsShowConnected() {
+		room -= 2 + len(clientConnectedFlag)
+	}
+	return room
 }
 
 // clientRow is one row of the list. The label is the client's own text, so
@@ -187,25 +214,26 @@ func (m Model) selectedClientDetails() []string {
 			lines = append(lines, termsafe.QuotedField(name("Label"), label, m.tableWidth()))
 		}
 	}
-	selected := m.clients.selected
-	if selected >= 0 && selected < len(m.clients.pending) {
-		req := m.clients.pending[selected]
+	if req, ok := m.selectedPendingRequest(); ok {
 		addLabel(req.Label)
 		lines = append(lines, field("Key type", req.KeyType))
-		if auth.Role(req.Role) == auth.RoleAgent {
-			lines = append(lines, field("Gives", givesText(req.GeneratedKeys, req.EnrollmentDelegation)))
-		} else {
-			lines = append(lines, field("Generated", generatedKeysText(req.GeneratedKeys)))
-		}
+		lines = append(lines, field("Generated", generatedKeysText(req.GeneratedKeys)))
 		if req.RemoteAddr != "" {
 			lines = append(lines, field("From", req.RemoteAddr))
 		}
 		return append(lines, field("Requested", time.Unix(req.RequestedAt, 0).Local().Format("2006-01-02 15:04")))
 	}
-	if index := selected - len(m.clients.pending); index >= 0 && index < len(m.clients.keys) {
-		key := m.clients.keys[index]
+	if key, ok := m.selectedEnrolledKey(); ok {
 		addLabel(key.Label)
 		lines = append(lines, field("Key type", key.KeyType))
+		deploy, connected := "not allowed", "no"
+		if key.MayDeploy {
+			deploy = "allowed"
+		}
+		if key.Connected {
+			connected = "yes"
+		}
+		lines = append(lines, field("Deploy", deploy), field("Connected", connected))
 	}
 	return lines
 }
@@ -236,6 +264,21 @@ func (m Model) renderRevokeClientConfirm() string {
 	sb.WriteString("\n\n")
 
 	sb.WriteString(buttonPair(m.clients.confirmFocus, "CANCEL", "REVOKE", buttonDanger))
+	return m.renderPopup(80, sb.String())
+}
+
+// renderDeployConfirm renders what letting a client key deploy allows, as
+// apadmin clients deploy on shows it.
+func (m Model) renderDeployConfirm() string {
+	width := m.popupBodyWidth(80)
+	var sb strings.Builder
+	sb.WriteString(warningStyle.Render("LET A CLIENT KEY DEPLOY") + "\n\n")
+	sb.WriteString(termsafe.Field("Key: ", m.clients.confirmKey, width) + "\n")
+	if m.clients.confirmLabel != "" {
+		sb.WriteString(termsafe.QuotedField("Label: ", m.clients.confirmLabel, width) + "\n")
+	}
+	sb.WriteString("\n" + wrapPlainText(apadminapp.MayDeployEffect, width) + "\n\n")
+	sb.WriteString(buttonPair(m.clients.confirmFocus, "CANCEL", "ALLOW", buttonDanger))
 	return m.renderPopup(80, sb.String())
 }
 

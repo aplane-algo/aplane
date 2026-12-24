@@ -4,12 +4,13 @@
 package enrollment
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,11 +27,10 @@ import (
 
 // auditRecorder records each enrollment event as "<event> <role> <fingerprint>".
 type auditRecorder struct {
-	events       []string
-	label        string
-	remoteAddr   string
-	agentChanges string
-	delegated    []adminproto.Delegation
+	events     []string
+	label      string
+	remoteAddr string
+	intentErr  error
 }
 
 func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, label, remoteAddr string) {
@@ -38,9 +38,9 @@ func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, 
 	a.label, a.remoteAddr = label, remoteAddr
 }
 
-func (a *auditRecorder) LogClientEnrolledContext(_ adminserver.SessionContext, fp string, role auth.Role, label, remoteAddr, agentChanges string, delegated []adminproto.Delegation) {
+func (a *auditRecorder) LogClientEnrolledContext(_ adminserver.SessionContext, fp string, role auth.Role, label, remoteAddr string) {
 	a.events = append(a.events, fmt.Sprintf("enrolled %s %s", role, fp))
-	a.label, a.remoteAddr, a.agentChanges, a.delegated = label, remoteAddr, agentChanges, delegated
+	a.label, a.remoteAddr = label, remoteAddr
 }
 
 func (a *auditRecorder) LogClientEnrollmentRejectedContext(_ adminserver.SessionContext, fp string, role auth.Role, label string) {
@@ -53,25 +53,59 @@ func (a *auditRecorder) LogClientKeyRevokedContext(_ adminserver.SessionContext,
 	a.label = label
 }
 
-// fakeRegistry answers each Registry method from its fields.
+func (a *auditRecorder) LogClientDeployIntentDurable(_ adminserver.SessionContext, fp, label string) error {
+	a.events = append(a.events, "deploy intent "+fp)
+	a.label = label
+	return a.intentErr
+}
+
+func (a *auditRecorder) LogClientDeployChangedContext(_ adminserver.SessionContext, fp, label string, mayDeploy bool) {
+	a.events = append(a.events, fmt.Sprintf("deploy %s %v", fp, mayDeploy))
+	a.label = label
+}
+
+// fakeRegistry answers each Registry method from its fields. deploy holds
+// the client keys and whether each may deploy.
 type fakeRegistry struct {
 	queue    func(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (bool, bool, error)
 	approve  func(fingerprint string, role auth.Role, shownLabel, label string) (enrollqueue.Entry, bool, bool, error)
 	reject   func(fingerprint string) (enrollqueue.Entry, bool, error)
 	revoke   func(fingerprint string) (productruntime.Enrollment, bool, error)
 	all      func() ([]productruntime.Enrollment, bool, error)
-	pending  []enrollqueue.Entry
-	approved int
+	imported func(key ssh.PublicKey, label string) (bool, bool, error)
+	deploy   map[string]bool
+	set      func(mayDeploy bool) (applied bool, err error)
 }
 
-func (r *fakeRegistry) PendingEnrollments() []enrollqueue.Entry { return r.pending }
+func (r *fakeRegistry) EnrolledKey(_ auth.Role, fingerprint string) (clientregistry.Entry, bool) {
+	mayDeploy, ok := r.deploy[fingerprint]
+	return clientregistry.Entry{Fingerprint: fingerprint, Label: "builder", MayDeploy: mayDeploy}, ok
+}
+
+func (r *fakeRegistry) DurableClient(fingerprint string) (clientregistry.Entry, error) {
+	entry, ok := r.EnrolledKey(auth.RoleClient, fingerprint)
+	if !ok {
+		return clientregistry.Entry{}, clientregistry.ErrNotEnrolled
+	}
+	return entry, nil
+}
+
+func (r *fakeRegistry) SetClientDeploy(fingerprint string, mayDeploy bool) (bool, error) {
+	if _, ok := r.deploy[fingerprint]; !ok {
+		return false, clientregistry.ErrNotEnrolled
+	}
+	applied, err := r.set(mayDeploy)
+	if applied {
+		r.deploy[fingerprint] = mayDeploy
+	}
+	return applied, err
+}
 
 func (r *fakeRegistry) QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (bool, bool, error) {
 	return r.queue(key, role, label, remoteAddr)
 }
 
 func (r *fakeRegistry) ApproveEnrollment(fingerprint string, role auth.Role, shownLabel, label string) (enrollqueue.Entry, bool, bool, error) {
-	r.approved++
 	return r.approve(fingerprint, role, shownLabel, label)
 }
 
@@ -79,8 +113,8 @@ func (r *fakeRegistry) RejectEnrollment(fingerprint string) (enrollqueue.Entry, 
 	return r.reject(fingerprint)
 }
 
-func (r *fakeRegistry) ImportClientKey(ssh.PublicKey, string) (bool, bool, error) {
-	return false, false, errors.New("not used")
+func (r *fakeRegistry) ImportClientKey(key ssh.PublicKey, label string) (bool, bool, error) {
+	return r.imported(key, label)
 }
 
 func (r *fakeRegistry) RevokeAuthorizedKey(fingerprint string) (productruntime.Enrollment, bool, error) {
@@ -150,7 +184,7 @@ func TestServiceRequestQueuesAuditsAndNotifies(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	svc := Service{
 		Registry: &fakeRegistry{queue: func(got ssh.PublicKey, role auth.Role, label, remoteAddr string) (bool, bool, error) {
-			if ssh.FingerprintSHA256(got) != ssh.FingerprintSHA256(key) || role != auth.RoleAgent || label != "builder" || remoteAddr != "10.0.0.1" {
+			if ssh.FingerprintSHA256(got) != ssh.FingerprintSHA256(key) || role != auth.RoleClient || label != "builder" || remoteAddr != "10.0.0.1" {
 				t.Fatalf("queue args = %s %q %q %q", ssh.FingerprintSHA256(got), role, label, remoteAddr)
 			}
 			return true, true, nil
@@ -159,16 +193,16 @@ func TestServiceRequestQueuesAuditsAndNotifies(t *testing.T) {
 		AuditLog: audit,
 		Now:      func() time.Time { return now },
 	}
-	pending, err := svc.Request(key, auth.RoleAgent, "builder", "10.0.0.1")
+	pending, err := svc.Request(key, auth.RoleClient, "builder", "10.0.0.1")
 	if err != nil || !pending {
 		t.Fatalf("Request() = %v, %v", pending, err)
 	}
 	fingerprint := ssh.FingerprintSHA256(key)
-	if len(audit.events) != 1 || audit.events[0] != "requested agent "+fingerprint || audit.label != "builder" || audit.remoteAddr != "10.0.0.1" {
+	if len(audit.events) != 1 || audit.events[0] != "requested client "+fingerprint || audit.label != "builder" || audit.remoteAddr != "10.0.0.1" {
 		t.Fatalf("audit = %+v", audit)
 	}
 	if len(notified) != 1 || notified[0].ID != RequestID(fingerprint) || notified[0].Fingerprint != fingerprint ||
-		notified[0].Role != auth.RoleAgent || !notified[0].RequestedAt.Equal(now) {
+		notified[0].Role != auth.RoleClient || !notified[0].RequestedAt.Equal(now) {
 		t.Fatalf("notified = %+v", notified)
 	}
 }
@@ -255,41 +289,217 @@ func TestServiceRequestAppliedNotDurableIsRecordedButRefused(t *testing.T) {
 // than its request's is refused as invalid, saying which role the request
 // asks for; a successful one is audited with its role.
 func TestServiceApproveChecksTheRole(t *testing.T) {
-	fp := ssh.FingerprintSHA256(testKey(t))
-	audit := &auditRecorder{}
-	entry := enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent, Label: "builder", RemoteAddr: "10.0.0.1:1"}
-	registry := &fakeRegistry{pending: []enrollqueue.Entry{entry}, approve: func(_ string, role auth.Role, _, _ string) (enrollqueue.Entry, bool, bool, error) {
-		if role != auth.RoleAgent {
-			return entry, false, false, fmt.Errorf("mismatch: %w", productruntime.ErrRoleMismatch)
-		}
-		return entry, true, true, nil
-	}}
-	svc := Service{Registry: registry, Keys: newKeyStore(t), MutationLock: &sync.Mutex{}, AuditLog: audit}
-	ctx := adminserver.SessionContext{}
-	approve := func(role auth.Role) (adminproto.ApproveEnrollmentResult, error) {
-		return svc.Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: role, ShownLabel: "builder", DelegationDigest: digestOf("review", fp)})
-	}
-
+	w := newApprovalWorld(t)
+	approve := func() (adminproto.ApproveEnrollmentResult, error) { return w.approve(auth.RoleClient) }
 	for _, role := range []auth.Role{"", "admin"} {
-		if _, err := approve(role); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+		if _, err := w.approve(role); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 			t.Fatalf("Approve(role %q) = %v, want an invalid request", role, err)
 		}
 	}
-	if registry.approved != 0 {
-		t.Fatal("an approval naming no known role reached the registry")
+	enroll := w.registry.approve
+	refuse := func(entry enrollqueue.Entry, err error) {
+		w.registry.approve = func(string, auth.Role, string, string) (enrollqueue.Entry, bool, bool, error) {
+			return entry, false, false, err
+		}
 	}
-	_, err := approve(auth.RoleClient)
-	if protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "as agent, not client") {
-		t.Fatalf("Approve(client) of an agent request = %v, want an invalid request naming both roles", err)
+	refuse(enrollqueue.Entry{Fingerprint: w.client, Role: "another", Label: "builder"}, productruntime.ErrRoleMismatch)
+	if _, err := approve(); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "as another, not client") {
+		t.Fatalf("Approve(client) of a request for another role = %v, want an invalid request naming both roles", err)
 	}
-	if len(audit.events) != 0 {
-		t.Fatalf("a refused approval was audited: %v", audit.events)
+	refuse(enrollqueue.Entry{}, enrollqueue.ErrNotPending)
+	if _, err := approve(); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "no enrollment request is waiting") {
+		t.Fatalf("Approve() with no waiting request = %v", err)
 	}
-	if result, err := approve(auth.RoleAgent); err != nil || result.Label != "builder" {
-		t.Fatalf("Approve(agent) = %+v, %v", result, err)
+	if len(w.audit.events) != 0 {
+		t.Fatalf("a refused approval was audited: %v", w.audit.events)
 	}
-	if len(audit.events) != 1 || audit.events[0] != "enrolled agent "+fp {
-		t.Fatalf("audit = %v", audit.events)
+	w.registry.approve = enroll
+	if result, err := approve(); err != nil || result.Label != "builder" {
+		t.Fatalf("Approve(client) = %+v, %v", result, err)
+	}
+	if len(w.audit.events) != 1 || w.audit.events[0] != "enrolled client "+w.client {
+		t.Fatalf("audit = %v", w.audit.events)
+	}
+}
+
+// fakeRetirer records each retirement and whether the lock was held, and
+// fails with err.
+type fakeRetirer struct {
+	lock   *recordingLock
+	events *[]string
+	err    error
+}
+
+func (r fakeRetirer) RetireChangesLocked(_ context.Context, principal string) error {
+	*r.events = append(*r.events, fmt.Sprintf("retire %s locked=%v", principal, r.lock.held))
+	return r.err
+}
+
+// approvalWorld is an enrollment service with a client's request waiting:
+// the registry enrolls it and records the order of what was done.
+type approvalWorld struct {
+	svc      Service
+	lock     *recordingLock
+	audit    *auditRecorder
+	registry *fakeRegistry
+	events   []string
+	client   string
+	key      ssh.PublicKey
+}
+
+func newApprovalWorld(t *testing.T) *approvalWorld {
+	t.Helper()
+	w := &approvalWorld{lock: &recordingLock{}, audit: &auditRecorder{}, key: testKey(t)}
+	w.client = ssh.FingerprintSHA256(w.key)
+	publish := func() { w.events = append(w.events, fmt.Sprintf("publish locked=%v", w.lock.held)) }
+	w.registry = &fakeRegistry{
+		approve: func(fp string, role auth.Role, _, _ string) (enrollqueue.Entry, bool, bool, error) {
+			publish()
+			return enrollqueue.Entry{Fingerprint: fp, Role: role, Label: "builder"}, true, true, nil
+		},
+		imported: func(ssh.PublicKey, string) (bool, bool, error) {
+			publish()
+			return true, false, nil
+		},
+	}
+	w.svc = Service{
+		Registry: w.registry, MutationLock: w.lock, AuditLog: w.audit,
+		Changes: fakeRetirer{lock: w.lock, events: &w.events},
+	}
+	return w
+}
+
+// approve approves the waiting request under the label it carries.
+func (w *approvalWorld) approve(role auth.Role) (adminproto.ApproveEnrollmentResult, error) {
+	return w.svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: w.client, Role: role, ShownLabel: "builder"})
+}
+
+// Enrolling a key, by approval or import, neither waits for the store mutation
+// lock nor touches the change queue: it gives no grant to deploy, so a queue
+// that cannot be read keeps no client out.
+func TestEnrollingLeavesTheChangeQueueAlone(t *testing.T) {
+	for name, enroll := range map[string]func(w *approvalWorld) error{
+		"approve": func(w *approvalWorld) error {
+			_, err := w.approve(auth.RoleClient)
+			return err
+		},
+		"import": func(w *approvalWorld) error {
+			_, err := w.svc.ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(w.key)), "builder")
+			return err
+		},
+	} {
+		w := newApprovalWorld(t)
+		w.svc.Changes = fakeRetirer{lock: w.lock, events: &w.events, err: errors.New("queue damaged")}
+		if err := enroll(w); err != nil || !slices.Equal(w.events, []string{"publish locked=false"}) {
+			t.Fatalf("%s: %v, did %v", name, err, w.events)
+		}
+	}
+}
+
+// deployCase is one SetDeploy call: whether the key may deploy before it,
+// what fails, and what must be done, in order, answered and audited.
+type deployCase struct {
+	name             string
+	before, ask      bool
+	intent, retire   error
+	set              error // with applied, what the registry's write answers
+	applied          bool
+	did, audited     []string
+	now              bool
+	wantErr          error
+	wantCode, notice string
+}
+
+// Letting a key deploy records the intent, ends the key's earlier changes and
+// publishes, in that order and under the store mutation lock, and any failure
+// before the last grants nothing. Stopping it publishes first, outside the
+// lock, and then ends its pending changes under it, unless the publish did not
+// apply.
+func TestSetDeployOrder(t *testing.T) {
+	const fp = "SHA256:abc"
+	const retired = "retire client:" + fp + " locked=true"
+	failed := errors.New("failed")
+	notDurable := fmt.Errorf("%w: failed", productruntime.ErrAppliedNotDurable)
+	for _, tc := range []deployCase{
+		{name: "on", ask: true, applied: true, now: true,
+			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp, "deploy " + fp + " true"}},
+		{name: "on, not durable", ask: true, applied: true, set: notDurable, now: true, wantErr: productruntime.ErrAppliedNotDurable, notice: "in effect but not yet saved for certain",
+			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp, "deploy " + fp + " true"}},
+		{name: "on, not written", ask: true, set: failed, wantErr: failed, notice: "was not allowed to deploy",
+			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp}},
+		{name: "on, no intent", ask: true, intent: failed, wantErr: failed, wantCode: protocol.ResultCodeAuditWriteFailed, notice: "was not allowed to deploy",
+			audited: []string{"deploy intent " + fp}},
+		{name: "on, earlier changes not ended", ask: true, retire: failed, wantErr: failed, notice: "was not allowed to deploy",
+			did: []string{retired}, audited: []string{"deploy intent " + fp}},
+		{name: "on already", before: true, ask: true, now: true},
+		{name: "off", before: true, applied: true,
+			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
+		{name: "off, not durable", before: true, applied: true, set: notDurable, wantErr: productruntime.ErrAppliedNotDurable, notice: "in effect but not yet saved for certain",
+			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
+		{name: "off, not written", before: true, set: failed, now: true, wantErr: failed, notice: "the key may still deploy; ",
+			did: []string{"publish false locked=false"}},
+		{name: "off, refused for now", set: failed, wantErr: failed, notice: "the key may not deploy now, but could again",
+			did: []string{"publish false locked=false"}},
+		{name: "off, changes not ended", before: true, applied: true, retire: failed, wantErr: failed, notice: "may no longer deploy, but its pending changes were not ended",
+			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
+		{name: "off already", did: []string{"publish false locked=false", retired}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lock := &recordingLock{}
+			var did, changed, warned []string
+			audit := &auditRecorder{intentErr: tc.intent}
+			registry := &fakeRegistry{deploy: map[string]bool{fp: tc.before}, set: func(mayDeploy bool) (bool, error) {
+				did = append(did, fmt.Sprintf("publish %v locked=%v", mayDeploy, lock.held))
+				return tc.applied, tc.set
+			}}
+			svc := Service{Registry: registry, MutationLock: lock, AuditLog: audit,
+				Changes: fakeRetirer{lock: lock, events: &did, err: tc.retire},
+				Changed: func(reason, fingerprint string) { changed = append(changed, reason+" "+fingerprint) },
+				Warnf:   func(format string, args ...any) { warned = append(warned, fmt.Sprintf(format, args...)) }}
+			now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, tc.ask)
+			if now != tc.now || !errors.Is(err, tc.wantErr) || lock.held {
+				t.Fatalf("SetDeploy() = %v, %v, lock held %v", now, err, lock.held)
+			}
+			if tc.wantErr != nil && !strings.Contains(err.Error(), tc.notice) {
+				t.Errorf("error = %q, want it to say %q", err, tc.notice)
+			}
+			if tc.wantCode != "" && protocol.CodeForError(err) != tc.wantCode {
+				t.Errorf("code = %q, want %q", protocol.CodeForError(err), tc.wantCode)
+			}
+			if !slices.Equal(did, tc.did) {
+				t.Errorf("did %q, want %q", did, tc.did)
+			}
+			if !slices.Equal(audit.events, tc.audited) || (len(audit.events) != 0 && audit.label != "builder") {
+				t.Errorf("audited %q for %q, want %q", audit.events, audit.label, tc.audited)
+			}
+			notEnded := "the pending changes of client:" + fp + " were not ended: failed"
+			if want := !tc.ask && tc.retire != nil; slices.Contains(warned, notEnded) != want {
+				t.Errorf("warned %q, of changes not ended %v", warned, want)
+			}
+			if want := tc.applied; (len(changed) == 1) != want || (want && changed[0] != protocol.EnrollmentChangeDeploy+" "+fp) {
+				t.Errorf("announced %q, applied %v", changed, want)
+			}
+		})
+	}
+}
+
+// Without an audit log no key is let deploy, and one is stopped all the same;
+// a key not enrolled is refused either way.
+func TestSetDeployWithoutAnAuditLogOrAKey(t *testing.T) {
+	const fp = "SHA256:abc"
+	registry := &fakeRegistry{deploy: map[string]bool{fp: false}, set: func(bool) (bool, error) { return true, nil }}
+	svc := Service{Registry: registry, MutationLock: &recordingLock{}}
+	if now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, true); now || protocol.CodeForError(err) != protocol.ResultCodeAuditUnavailable {
+		t.Fatalf("on without an audit log = %v, %v", now, err)
+	}
+	registry.deploy[fp] = true
+	if now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, false); now || err != nil {
+		t.Fatalf("off without an audit log = %v, %v", now, err)
+	}
+	for _, mayDeploy := range []bool{true, false} {
+		if now, err := svc.SetDeploy(adminserver.SessionContext{}, "SHA256:other", mayDeploy); now || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+			t.Fatalf("a key not enrolled = %v, %v", now, err)
+		}
 	}
 }
 
@@ -302,7 +512,7 @@ func TestServiceRevokeFlagsUnderTheLockThenCloses(t *testing.T) {
 	audit := &auditRecorder{}
 	svc := Service{
 		Registry: &fakeRegistry{revoke: func(string) (productruntime.Enrollment, bool, error) {
-			return productruntime.Enrollment{Role: auth.RoleAgent, Entry: clientregistry.Entry{Fingerprint: fp, Label: "builder"}}, true, nil
+			return productruntime.Enrollment{Role: auth.RoleClient, Entry: clientregistry.Entry{Fingerprint: fp, Label: "builder"}}, true, nil
 		}},
 		Connections:  conns,
 		MutationLock: lock,
@@ -315,7 +525,7 @@ func TestServiceRevokeFlagsUnderTheLockThenCloses(t *testing.T) {
 	if want := []string{"revoke " + fp + " locked=true", "close " + fp + " locked=false"}; strings.Join(conns.calls, "|") != strings.Join(want, "|") {
 		t.Fatalf("connection calls = %v, want %v", conns.calls, want)
 	}
-	if len(audit.events) != 1 || audit.events[0] != "revoked agent "+fp+" 2" || audit.label != "builder" {
+	if len(audit.events) != 1 || audit.events[0] != "revoked client "+fp+" 2" || audit.label != "builder" {
 		t.Fatalf("audit = %v", audit.events)
 	}
 	// With no SSH server running there is nothing to flag or close.
@@ -335,7 +545,7 @@ func TestServiceRevokeAllFlagsUnderTheLockThenCloses(t *testing.T) {
 		Registry: &fakeRegistry{all: func() ([]productruntime.Enrollment, bool, error) {
 			return []productruntime.Enrollment{
 				{Role: auth.RoleClient, Entry: clientregistry.Entry{Fingerprint: "SHA256:c"}},
-				{Role: auth.RoleAgent, Entry: clientregistry.Entry{Fingerprint: "SHA256:a"}},
+				{Role: auth.RoleClient, Entry: clientregistry.Entry{Fingerprint: "SHA256:a"}},
 			}, true, nil
 		}},
 		Connections:  conns,
@@ -349,7 +559,7 @@ func TestServiceRevokeAllFlagsUnderTheLockThenCloses(t *testing.T) {
 	if want := []string{"revoke all locked=true", "close all locked=false"}; strings.Join(conns.calls, "|") != strings.Join(want, "|") {
 		t.Fatalf("connection calls = %v, want %v", conns.calls, want)
 	}
-	if want := []string{"revoked client SHA256:c 0", "revoked agent SHA256:a 0"}; strings.Join(audit.events, "|") != strings.Join(want, "|") {
+	if want := []string{"revoked client SHA256:c 0", "revoked client SHA256:a 0"}; strings.Join(audit.events, "|") != strings.Join(want, "|") {
 		t.Fatalf("audit = %v, want %v", audit.events, want)
 	}
 }
@@ -359,58 +569,21 @@ func TestServiceRejectAuditsTheRequestsRole(t *testing.T) {
 	audit := &auditRecorder{}
 	svc := Service{
 		Registry: &fakeRegistry{reject: func(fp string) (enrollqueue.Entry, bool, error) {
-			return enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent}, true, nil
+			return enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleClient}, true, nil
 		}},
 		AuditLog: audit,
 	}
 	if err := svc.Reject(adminserver.SessionContext{}, "SHA256:a"); err != nil {
 		t.Fatal(err)
 	}
-	if len(audit.events) != 1 || audit.events[0] != "rejected agent SHA256:a" {
+	if len(audit.events) != 1 || audit.events[0] != "rejected client SHA256:a" {
 		t.Fatalf("audit = %v", audit.events)
 	}
 }
 
-// An approval publishes the registry under the store mutation lock: while a
-// store mutation holds it, such as a restore between deciding which enrolled
-// agents it gives keys to and minting, the approval waits.
-func TestApprovalPublishesUnderTheMutationLock(t *testing.T) {
-	fp := ssh.FingerprintSHA256(testKey(t))
-	var lock sync.Mutex
-	published := make(chan struct{}, 1)
-	registry := &fakeRegistry{pending: []enrollqueue.Entry{{Fingerprint: fp, Role: auth.RoleAgent}}, approve: func(string, auth.Role, string, string) (enrollqueue.Entry, bool, bool, error) {
-		if lock.TryLock() {
-			lock.Unlock()
-			t.Error("the registry was published without the mutation lock held")
-		}
-		published <- struct{}{}
-		return enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent}, true, true, nil
-	}}
-	svc := Service{Registry: registry, Keys: newKeyStore(t), MutationLock: &lock}
-
-	lock.Lock()
-	done := make(chan error, 1)
-	go func() {
-		_, err := svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: auth.RoleAgent, DelegationDigest: digestOf("review", fp)})
-		done <- err
-	}()
-	select {
-	case <-published:
-		t.Fatal("the approval published while a mutation held the lock")
-	case <-time.After(100 * time.Millisecond):
-	}
-	lock.Unlock()
-	if err := <-done; err != nil {
-		t.Fatalf("Approve() = %v", err)
-	}
-	<-published
-}
-
-// An approval shown another label than the request carries is refused in
-// either role, under its own code and with the request as it waits, before
-// anything is read for it or the key's earlier changes are ended. A key that
-// asks again after that check, before the registry is published, is caught
-// by the registry's own, and answered the same.
+// An approval the registry refuses for its label is answered under its own
+// code and with the request as it waits; the registry is passed the label
+// shown and the replacement.
 func TestServiceApproveRefusesAnotherLabel(t *testing.T) {
 	at := time.Unix(1790000000, 0)
 	for _, role := range auth.Roles() {
@@ -425,43 +598,23 @@ func TestServiceApproveRefusesAnotherLabel(t *testing.T) {
 		} {
 			t.Run(string(role)+" "+name, func(t *testing.T) {
 				w := newApprovalWorld(t)
-				now := enrollqueue.Entry{Fingerprint: w.agent, Role: role, Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}
-				req := adminproto.ApproveEnrollmentRequest{Fingerprint: w.agent, Role: role, ShownLabel: tc.shown, Label: "mine"}
-				if role == auth.RoleAgent {
-					req.DelegationDigest = digestOf("review", w.agent)
-				}
-				refused := func(what string) {
-					t.Helper()
-					result, err := w.svc.Approve(adminserver.SessionContext{}, req)
-					if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || !strings.Contains(err.Error(), tc.says) {
-						t.Fatalf("%s: Approve() = %v, want enrollment_label_changed saying %s", what, err, tc.says)
-					}
-					if want := (adminproto.WaitingEnrollment{Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}); result.Waiting == nil || *result.Waiting != want {
-						t.Fatalf("%s: the refusal reports %+v, want %+v", what, result.Waiting, want)
-					}
-					if len(w.audit.events) != 0 {
-						t.Fatalf("%s: a refused approval was audited: %v", what, w.audit.events)
-					}
-				}
-
-				w.registry.pending = []enrollqueue.Entry{now}
-				refused("before the check")
-				if w.registry.approved != 0 || len(w.events) != 0 {
-					t.Fatalf("the refused approval went on to %v", w.events)
-				}
-
-				before := now
-				before.Label = tc.shown
-				w.registry.pending = []enrollqueue.Entry{before}
+				now := enrollqueue.Entry{Fingerprint: w.client, Role: role, Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}
+				req := adminproto.ApproveEnrollmentRequest{Fingerprint: w.client, Role: role, ShownLabel: tc.shown, Label: "mine"}
 				w.registry.approve = func(_ string, _ auth.Role, shown, label string) (enrollqueue.Entry, bool, bool, error) {
 					if shown != tc.shown || label != "mine" {
 						t.Errorf("the registry was passed (%q, %q), want the label shown and the replacement", shown, label)
 					}
 					return now, false, false, productruntime.ErrLabelChanged
 				}
-				refused("after the check")
-				if w.registry.approved != 1 {
-					t.Fatal("the registry's own check was not reached")
+				result, err := w.svc.Approve(adminserver.SessionContext{}, req)
+				if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || !strings.Contains(err.Error(), tc.says) {
+					t.Fatalf("Approve() = %v, want enrollment_label_changed saying %s", err, tc.says)
+				}
+				if want := (adminproto.WaitingEnrollment{Label: tc.waits, RemoteAddr: "10.0.0.2:2", RequestedAt: at}); result.Waiting == nil || *result.Waiting != want {
+					t.Fatalf("the refusal reports %+v, want %+v", result.Waiting, want)
+				}
+				if len(w.audit.events) != 0 {
+					t.Fatalf("a refused approval was audited: %v", w.audit.events)
 				}
 			})
 		}

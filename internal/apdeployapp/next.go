@@ -29,8 +29,7 @@ const (
 	// deployment status's: an apply leaves nothing it can write itself.
 	NextApply NextCode = "apply"
 	// NextApplyAgain: run apply again later: the node was busy, or takes no
-	// more requests for now. Its limits are by the minute, and for direct
-	// changes by the hour.
+	// more requests for now. Its limits are by the minute.
 	NextApplyAgain NextCode = "apply_again"
 	// NextStatus: run deployment status, now after an apply, or again after a
 	// minute when a status could not read everything. It reads who authorizes
@@ -126,7 +125,7 @@ func nextFor(op Op) NextCode {
 			return NextStatus
 		}
 		return NextApplyAgain
-	case CodeNodeLocked, CodeNodeUnreadable, CodeNodeUnavailable, CodeNodeUnhealthy, CodeAgentRevoked,
+	case CodeNodeLocked, CodeNodeUnreadable, CodeNodeUnavailable, CodeNodeUnhealthy, CodeAgentRevoked, CodeDeployNotAllowed,
 		CodeKeyTypeUnavailable, CodeNetworkUnknown, CodeChangeFailed, CodeContractMismatch, CodeRekeyUnverifiable:
 		return NextNodeOperator
 	case CodeRekeyPending:

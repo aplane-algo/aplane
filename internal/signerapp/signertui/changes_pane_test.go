@@ -24,18 +24,18 @@ import (
 )
 
 const (
-	changeAgent   = "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	changeClient  = "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
 	changeOther   = "SHA256:Zbcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
 	changeKey     = "SGCU7MLRXQ4H227YCRTTT6MHL2N64WGJPHH3OTPID2CK4JNGJU6DITLIUQ"
 	changeDigest  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	changeDigest2 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 )
 
-// pendingChange is a pending change of the builder agent's, its time
+// pendingChange is a pending change of the builder client's, its time
 // counted from now.
 func pendingChange(id string, keys ...string) protocol.ChangeSummaryWire {
 	now := time.Now()
-	return protocol.ChangeSummaryWire{ID: id, Filer: "agent:" + changeAgent, FilerLabel: "builder", Kind: "policies",
+	return protocol.ChangeSummaryWire{ID: id, Filer: "client:" + changeClient, FilerLabel: "builder", Kind: "policies",
 		State: string(changequeue.StatePending), Keys: keys, ContentSHA256: changeDigest,
 		CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(changequeue.TTL - time.Hour), StateChangedAt: now.Add(-time.Hour)}
 }
@@ -85,9 +85,9 @@ func pressKeys(t *testing.T, m Model, keys ...string) (Model, tea.Cmd) {
 }
 
 // The key list's a opens the pane, which reads every page of the queue and
-// shows each agent's changes under a heading naming its whole fingerprint
+// shows each client's changes under a heading naming its whole fingerprint
 // and label: those still open first, a stale one marked, then the receipts.
-func TestChangesPaneListsEachAgentsChanges(t *testing.T) {
+func TestChangesPaneListsEachClientsChanges(t *testing.T) {
 	m, rec := withRecordingClient(sizedForTest(t, Model{viewState: ViewKeyList, connectionState: ConnectionConnected,
 		signerState: signerRuntimeUnlocked, keylist: keyListState{keys: []KeyInfo{{Address: changeKey, Label: "mine"}}}}, MinWidth, MinHeight))
 	if !strings.Contains(stripANSI(m.View()), "a: Changes") {
@@ -109,7 +109,7 @@ func TestChangesPaneListsEachAgentsChanges(t *testing.T) {
 	stale := pendingChange("chg-2000000000000002", policy.DefaultKey, changeKey)
 	stale.Stale = true
 	other := pendingChange("chg-4000000000000004", policy.DefaultKey)
-	other.Filer, other.FilerLabel = "agent:"+changeOther, ""
+	other.Filer, other.FilerLabel = "client:"+changeOther, ""
 	m, cmd = deliverChangesPage(t, m, ended.ID, ended, pendingChange("chg-1000000000000001", changeKey))
 	if sent := sentOne(t, rec, cmd, protocol.MsgTypeListChanges); sent["cursor"] != ended.ID {
 		t.Fatalf("the next page's read = %v", sent)
@@ -125,8 +125,8 @@ func TestChangesPaneListsEachAgentsChanges(t *testing.T) {
 		return slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, text) })
 	}
 	order := []int{
-		index(`Agent ` + changeAgent + `  "builder"`), index("chg-1000000000000001  pending  "), index("chg-2000000000000002  pending (stale)"),
-		index("chg-3000000000000003  rejected"), index("Agent " + changeOther), index("chg-4000000000000004  pending"),
+		index(`Client ` + changeClient + `  "builder"`), index("chg-1000000000000001  pending  "), index("chg-2000000000000002  pending (stale)"),
+		index("chg-3000000000000003  rejected"), index("Client " + changeOther), index("chg-4000000000000004  pending"),
 	}
 	for i, at := range order {
 		if at < 0 || (i > 0 && at <= order[i-1]) {
@@ -146,9 +146,9 @@ func TestChangesPaneListsEachAgentsChanges(t *testing.T) {
 	}
 }
 
-// Every agent-supplied string the pane draws is escaped: a label, a reason,
+// Every client-supplied string the pane draws is escaped: a label, a reason,
 // a key label.
-func TestChangesPaneEscapesAgentText(t *testing.T) {
+func TestChangesPaneEscapesClientText(t *testing.T) {
 	hostile := pendingChange("chg-1000000000000001", changeKey)
 	hostile.FilerLabel = "bu\u202eilder\x1b[2J"
 	hostile.Reason = "re\u202eason\x1b]0;x\a"
@@ -166,10 +166,10 @@ func TestChangesPaneEscapesAgentText(t *testing.T) {
 		}(),
 	} {
 		if strings.ContainsAny(view, "\u202e\a") || strings.Contains(view, "\x1b[2J") || strings.Contains(view, "\x1b]0;") {
-			t.Errorf("%s draws agent text raw:\n%s", name, stripANSI(view))
+			t.Errorf("%s draws client text raw:\n%s", name, stripANSI(view))
 		}
 		if !strings.Contains(stripANSI(view), `bu\u202eilder`) {
-			t.Errorf("%s does not show the agent's label escaped:\n%s", name, stripANSI(view))
+			t.Errorf("%s does not show the client's label escaped:\n%s", name, stripANSI(view))
 		}
 	}
 	list := stripANSI(m.renderViewContent())
@@ -631,7 +631,7 @@ func TestChangesViewsFitAtMinSize(t *testing.T) {
 		change.Reason = strings.Repeat("a long reason ", 20)
 		pending = append(pending, change)
 		change = pendingChange(fmt.Sprintf("chg-b%015d", i), changeKey, keyB, policy.DefaultKey)
-		change.Filer, change.FilerLabel = "agent:"+changeOther, long
+		change.Filer, change.FilerLabel = "client:"+changeOther, long
 		change.State, change.GenerationID = string(changequeue.StateFailed), "gen-1766000000-abcdef12"
 		change.DecidedBy, change.Reason = adminproto.ChangeDecidedByOperator, strings.Repeat("a long reason ", 20)
 		ended = append(ended, change)
@@ -745,7 +745,7 @@ func TestChangeReviewShowsADestinationWholeAndEscaped(t *testing.T) {
 	}
 }
 
-// An agent's description cannot put a row on the review that reads as one
+// A client's description cannot put a row on the review that reads as one
 // of its diff rows, at any window width: its text is quoted in ASCII, the
 // arrow escaped, and a row it wraps onto is marked as a continuation.
 func TestADescriptionCannotForgeADiffRow(t *testing.T) {
@@ -764,7 +764,7 @@ func TestADescriptionCannotForgeADiffRow(t *testing.T) {
 		for _, line := range m.changeReviewLines() {
 			text := strings.TrimSpace(line.text)
 			if strings.HasPrefix(text, "tightened /reject_close_remainder") || strings.Count(text, "\u2192") > 1 {
-				t.Fatalf("width %d: the agent's row is drawn: %q", width, line.text)
+				t.Fatalf("width %d: the client's row is drawn: %q", width, line.text)
 			}
 			described = described || strings.Contains(text, `false \u2192 true`)
 		}
@@ -799,26 +799,26 @@ func TestChangeReviewFollowsAQueueReadWhileItLoads(t *testing.T) {
 	}
 }
 
-// The selected change's details name its agent, whole, with its label: the
-// agent's heading scrolls away above a long list.
-func TestTheSelectedChangeNamesItsAgent(t *testing.T) {
+// The selected change's details name its client, whole, with its label: the
+// client's heading scrolls away above a long list.
+func TestTheSelectedChangeNamesItsClient(t *testing.T) {
 	var changes []protocol.ChangeSummaryWire
 	for i := range 16 {
 		changes = append(changes, pendingChange(fmt.Sprintf("chg-a%015d", i), changeKey))
 	}
 	for i := range 16 {
 		change := pendingChange(fmt.Sprintf("chg-b%015d", i), policy.DefaultKey, changeKey, changeKey)
-		change.Filer, change.FilerLabel = "agent:"+changeOther, strings.Repeat("a long label ", 6)
+		change.Filer, change.FilerLabel = "client:"+changeOther, strings.Repeat("a long label ", 6)
 		change.Reason = strings.Repeat("a long reason ", 20)
 		changes = append(changes, change)
 	}
 	m := changesModel(t, changes...)
 	m.changes.selected = 28
 	view := requireFits(t, m, MinWidth, MinHeight)
-	if strings.Contains(view, "Agent "+changeOther) {
+	if strings.Contains(view, "Client "+changeOther) {
 		t.Fatalf("the heading is still in view, so this proves nothing:\n%s", view)
 	}
-	for _, want := range []string{"Agent:      " + changeOther, `"a long label a long label`} {
+	for _, want := range []string{"Client:     " + changeOther, `"a long label a long label`} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q missing from:\n%s", want, view)
 		}
@@ -829,7 +829,7 @@ func TestTheSelectedChangeNamesItsAgent(t *testing.T) {
 // ended, as apadmin changes list prints it, so they are no taller than
 // those of a change no one decided: in the smallest window, standalone
 // under a signer's alert, the tallest receipt, a policies change of a
-// labelled agent naming three keys with a long reason, still leaves its
+// labelled client naming three keys with a long reason, still leaves its
 // reason and the pane's answer to a key on screen. A decider apadmin does
 // not know names no one, and a pending change has no end to name one on.
 func TestTheDetailsSayWhoDecided(t *testing.T) {
@@ -854,7 +854,7 @@ func TestTheDetailsSayWhoDecided(t *testing.T) {
 	}
 	heights := map[int]bool{}
 	for decidedBy, decided := range map[string]string{"": "", adminproto.ChangeDecidedByOperator: ", decided by the operator",
-		adminproto.ChangeDecidedByAgent: ", decided by its agent (direct)", "someone": ""} {
+		"someone": ""} {
 		rejected := pendingChange("chg-2000000000000002", changeKey, keyB, policy.DefaultKey)
 		rejected.State, rejected.DecidedBy = string(changequeue.StateRejected), decidedBy
 		rejected.Reason, rejected.FilerLabel = strings.Repeat("a long reason ", 20), long

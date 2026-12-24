@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -161,11 +160,7 @@ func (s Service) PreviewRestore(req adminproto.PreviewRestoreRequest) adminproto
 		if previewErr != nil {
 			return previewErr
 		}
-		if err := preview.MarkLabelHolders(active, masterKey); err != nil {
-			return err
-		}
-		preview.MarkDelegations(active, masterKey, s.Runtime.CommittedFingerprints(auth.RoleAgent))
-		return nil
+		return preview.MarkLabelHolders(active, masterKey)
 	})
 	if err != nil {
 		// As for a restore, only an attempt that read the archive with the
@@ -186,13 +181,11 @@ func (s Service) PreviewRestore(req adminproto.PreviewRestoreRequest) adminproto
 	limiter.RecordSuccess(archivePath)
 	skipped, omitted := projectSkippedEntries(preview.Skipped)
 	return adminproto.RestorePreviewResult{
-		ArchivePath:         preview.ArchivePath,
-		ArchiveCreatedAt:    preview.CreatedAtUnix,
-		AgentChanges:        string(ir.Config().AgentChanges()),
-		AgentChangesUnsaved: ir.Config().IsUnsaved(adminproto.AdminSettingAgentChanges),
-		Keys:                projectRestoreKeyInfos(preview.Keys),
-		Skipped:             skipped,
-		SkippedOmitted:      omitted,
+		ArchivePath:      preview.ArchivePath,
+		ArchiveCreatedAt: preview.CreatedAtUnix,
+		Keys:             projectRestoreKeyInfos(preview.Keys),
+		Skipped:          skipped,
+		SkippedOmitted:   omitted,
 	}
 }
 
@@ -213,7 +206,6 @@ func projectRestoreKeyInfos(items []backup.RestoreKeyInfo) []adminproto.RestoreK
 			HasPolicy:     item.HasPolicy,
 			Label:         item.Label,
 			LabelHeldBy:   item.LabelHeldBy, LabelHeldByOmitted: item.LabelHeldByOmitted,
-			DelegatesTo: item.DelegatesTo,
 		}
 		if len(item.SourceTokens) <= names {
 			out[i].SourceTokens = item.SourceTokens

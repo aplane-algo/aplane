@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -259,72 +258,7 @@ func (r *restoreRun) loadAndCommit(masterKey *crypto.Keyring) error {
 	if len(labelConflicts) > 0 {
 		return restoreFailure(protocol.ErrCodeLabelInUse, "%s", describeLabelConflicts(labelConflicts))
 	}
-	// Under the store mutation lock, which an enrollment approval and an
-	// agent_changes update also take, so the agents and the mode checked
-	// here are the ones in effect when the generation is minted. Every
-	// outcome from here on names the keys: refused, given, or perhaps given
-	// when the commit's outcome is unknown.
-	delegated := projectDelegations(backup.RestoreDelegations(current, masterKey, classification.Pending, ir.CommittedFingerprints(auth.RoleAgent)))
-	result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
-	cfg := ir.Config()
-	mode := string(cfg.AgentChanges())
-	if err := checkDelegations(req.DelegationDigest, mode, delegated); err != nil {
-		return err
-	}
-	if len(delegated) > 0 && cfg.IsUnsaved(adminproto.AdminSettingAgentChanges) {
-		return delegationUnsaved("restore", len(delegated), mode, ir.IsRecovery())
-	}
 	return r.commit(current, set, classification, masterKey)
-}
-
-// delegationUnsaved refuses a restore or rollback that gives keys to
-// enrolled agents while the agent_changes mode is in effect but not saved,
-// whatever digest it sends: a restart would load the saved mode, not the
-// one the operator confirmed, as an agent's enrollment approval is refused
-// for (agent_changes_unsaved). It says what to do first: save the mode in
-// Settings, or in recovery, where apadmin does not open Settings, restart
-// the daemon, whose mode is then the saved one.
-func delegationUnsaved(what string, given int, mode string, recovery bool) error {
-	first := "save it by setting agent_changes again in Settings, then " + what + " again"
-	if recovery {
-		first = "in recovery, restart the daemon, which starts under the saved mode, then " + what + " again"
-		if what == "restore" {
-			first += ", or leave these keys out of the selection if the repair does not need them"
-		}
-	}
-	return restoreFailure(protocol.ResultCodeAgentChangesUnsaved,
-		"%s refused: it gives %d key(s) to enrolled agents, and the node's agent_changes mode (%s) is in effect but not saved, so a restart would put them under the saved mode instead; %s",
-		what, given, mode, first)
-}
-
-// checkDelegations refuses a restore whose keys given to enrolled agents,
-// with the agent_changes mode, are not the ones the request's digest
-// confirmed; an omitted digest confirms that it gives none.
-func checkDelegations(confirmed, agentChanges string, delegated []adminproto.Delegation) error {
-	if adminproto.DelegationDigest(agentChanges, delegated) == confirmed {
-		return nil
-	}
-	switch {
-	case confirmed == "":
-		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
-			"restore refused: it gives %d key(s) to enrolled agents, %s to %s first, with agent_changes %s; confirm them with the delegation digest from a preview of the same selection",
-			len(delegated), delegated[0].Selector, delegated[0].Fingerprint, agentChanges)
-	case len(delegated) == 0:
-		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
-			"restore refused: it no longer gives any key to an enrolled agent, unlike the preview its delegation digest confirmed; preview it again")
-	default:
-		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
-			"restore refused: the %d key(s) it gives to enrolled agents, or agent_changes (now %s), differ from the preview its delegation digest confirmed; preview it again",
-			len(delegated), agentChanges)
-	}
-}
-
-func projectDelegations(delegated []backup.Delegation) []adminproto.Delegation {
-	out := make([]adminproto.Delegation, len(delegated))
-	for i, delegation := range delegated {
-		out[i] = adminproto.Delegation{Selector: delegation.Selector, Fingerprint: delegation.Fingerprint}
-	}
-	return out
 }
 
 // recoveryRefusal explains a recovery restore refused for destination damage

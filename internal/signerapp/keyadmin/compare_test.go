@@ -4,9 +4,7 @@
 package keyadmin
 
 import (
-	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"maps"
 	"os"
@@ -19,6 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
@@ -32,22 +31,38 @@ import (
 	"github.com/aplane-algo/aplane/internal/templatespec"
 	"github.com/aplane-algo/aplane/internal/templatestore"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
-// otherAgentContext is a request from a second enrolled agent.
-func otherAgentContext() context.Context {
-	return auth.ContextWithIdentity(context.Background(),
-		auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:"+strings.Repeat("B", 42)+"A", "", &auth.Revocation{}))
-}
+const clientTestFingerprint = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
-// clientContext is a request from an enrolled client key.
+// clientContext is a request from an enrolled client key's live connection.
 func clientContext() context.Context {
 	return auth.ContextWithIdentity(context.Background(),
-		auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:"+strings.Repeat("C", 42)+"A", "", &auth.Revocation{}))
+		auth.NewEnrolledKeyIdentity(auth.RoleClient, clientTestFingerprint, "", &auth.Revocation{}))
+}
+
+// otherClientContext is a request from a second enrolled client.
+func otherClientContext() context.Context {
+	return auth.ContextWithIdentity(context.Background(),
+		auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:"+strings.Repeat("B", 42)+"A", "", &auth.Revocation{}))
+}
+
+func clientProvenance(label string) keys.Provenance {
+	return keys.Provenance{GeneratedBy: auth.RoleClient.PrincipalID(clientTestFingerprint), Label: label}
+}
+
+// cosignedSelectorRequest is a bounded plain-host account whose cosigner is
+// named by selector, a reference name or a Witness Key ID.
+func cosignedSelectorRequest(selector string) map[string]string {
+	return map[string]string{
+		boundary.ParameterSpendEffects:   "pay",
+		boundary.ParameterRecipientScope: boundary.RecipientScopeAny,
+		boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
+		cosignerrefs.ParamCosignerName:   selector,
+	}
 }
 
 // generateAs generates a key for ctx's caller, recording its principal.
@@ -131,7 +146,7 @@ func cosignedKeyregRequest(selector string) map[string]string {
 
 func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 	ir, service, publicKey := setupPlainHost(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	// Addresses sort one way as text and the other as bytes: a base32 digit
 	// stands for more than a letter, and comes before it.
 	twoTargets := generalParams(boundary.RekeyOnlyThese)
@@ -160,7 +175,7 @@ func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 		}
 		before := ir.KeyIndexSnapshot()
 
-		got, err := service.CompareGenerateKey(ctx, tc.keyType, tc.params, label, address)
+		got, err := service.CompareGenerateKey(tc.keyType, tc.params, label, address)
 		requireComparison(t, tc.name, got, err, Comparison{Result: ComparisonMatch})
 
 		after := ir.KeyIndexSnapshot()
@@ -182,22 +197,22 @@ func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 // the parameter that chose it.
 func TestCompareGenerateKeyNamesEachDifference(t *testing.T) {
 	ir, service, publicKey := setupPlainHost(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	held := cosignedSelectorRequest(cosignerKeyID(t, publicKey))
 	address := generateAs(t, service, ctx, plainHostKeyType, held, "treasury")
 
-	got, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "treasury", address)
+	got, err := service.CompareGenerateKey("native.ed25519", nil, "treasury", address)
 	requireComparison(t, "another key type", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{{Fact: FactKeyType}}})
 
 	otherKey, _ := importPrepareReference(t, ir, "other-cosigner", 0x64)
-	got, err = service.CompareGenerateKey(ctx, plainHostKeyType, cosignedSelectorRequest(cosignerKeyID(t, otherKey)), "treasury", address)
+	got, err = service.CompareGenerateKey(plainHostKeyType, cosignedSelectorRequest(cosignerKeyID(t, otherKey)), "treasury", address)
 	requireComparison(t, "another cosigner", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{
 		{Fact: FactParameter, Name: hostmeta.CosignerPublicKeyParameter},
 	}})
 
 	refused := cosignedSelectorRequest(cosignerKeyID(t, publicKey))
 	refused[boundary.ParameterRekeyAuthority] = boundary.RekeyRefused
-	got, err = service.CompareGenerateKey(ctx, plainHostKeyType, refused, "treasury", address)
+	got, err = service.CompareGenerateKey(plainHostKeyType, refused, "treasury", address)
 	requireComparison(t, "another rekey authority", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{
 		{Fact: FactDefinition},
 		{Fact: FactParameter, Name: boundary.ParameterRekeyAuthority},
@@ -208,7 +223,7 @@ func TestCompareGenerateKeyNamesEachDifference(t *testing.T) {
 	validator := generateAs(t, service, ctx, plainHostKeyType, keyreg, "validator")
 	unlimited := maps.Clone(keyreg)
 	delete(unlimited, boundary.ParameterKeyregMaxFee)
-	got, err = service.CompareGenerateKey(ctx, plainHostKeyType, unlimited, "validator", validator)
+	got, err = service.CompareGenerateKey(plainHostKeyType, unlimited, "validator", validator)
 	requireComparison(t, "no keyreg ceiling", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{
 		{Fact: FactDefinition},
 		{Fact: FactParameter, Name: boundary.ParameterKeyregMaxFee},
@@ -276,34 +291,21 @@ func TestCompareHeldDecidesFromTheRecord(t *testing.T) {
 	}
 }
 
-// An agent compares only the keys it generated: an unknown address is not
-// found, and a client's or another agent's key, or one that records no
-// generator, is forbidden. Any other caller compares any key.
-func TestCompareGenerateKeyComparesOnlyTheCallersOwnKeys(t *testing.T) {
+// A client compares any key the node holds, whoever generated it, since every
+// client lists and signs with every key; an unknown address is not found.
+func TestCompareGenerateKeyComparesAnyHeldKey(t *testing.T) {
 	ir, service, _ := setupPlainHost(t)
-	ctx := agentContext()
-	mine := generateAs(t, service, ctx, "native.ed25519", nil, "mine")
-	clients := generateAs(t, service, clientContext(), "native.ed25519", nil, "clients")
-	theirs := generateAs(t, service, otherAgentContext(), "native.ed25519", nil, "theirs")
-	operators := plantKeyWithoutProvenance(t, ir)
-
-	for _, tc := range []struct {
-		name    string
-		address string
-		want    ErrorKind
-	}{
-		{"an unknown address", compareAddress(9), ErrorNotFound},
-		{"a client's key", clients, ErrorForbidden},
-		{"another agent's key", theirs, ErrorForbidden},
-		{"a key that records no generator", operators, ErrorForbidden},
+	for name, address := range map[string]string{
+		"a client's key":                  generateAs(t, service, clientContext(), "native.ed25519", nil, "mine"),
+		"another client's key":            generateAs(t, service, otherClientContext(), "native.ed25519", nil, "theirs"),
+		"a key that records no generator": plantKeyWithoutProvenance(t, ir),
 	} {
-		if _, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "probe", tc.address); err == nil || err.Kind != tc.want {
-			t.Errorf("%s: CompareGenerateKey() = %#v, want %s", tc.name, err, tc.want)
-		}
+		got, err := service.CompareGenerateKey("native.ed25519", nil, "probe", address)
+		requireComparison(t, name, got, err, Comparison{Result: ComparisonMatch})
 	}
-	admin := auth.ContextWithIdentity(context.Background(), auth.NewProductIdentity("ipc-passphrase"))
-	got, err := service.CompareGenerateKey(admin, "native.ed25519", nil, "mine", mine)
-	requireComparison(t, "the product admin", got, err, Comparison{Result: ComparisonMatch})
+	if _, err := service.CompareGenerateKey("native.ed25519", nil, "probe", compareAddress(9)); err == nil || err.Kind != ErrorNotFound {
+		t.Errorf("CompareGenerateKey(an unknown address) = %#v, want not_found", err)
+	}
 }
 
 // The compared key's own label passes the label check, and only that key's:
@@ -311,37 +313,34 @@ func TestCompareGenerateKeyComparesOnlyTheCallersOwnKeys(t *testing.T) {
 // compares nothing, still refuses the held label.
 func TestCompareGenerateKeyPassesOnlyTheComparedKeysLabel(t *testing.T) {
 	_, service, _ := setupPlainHost(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	address := generateAs(t, service, ctx, "native.ed25519", nil, "treasury")
 	generateAs(t, service, ctx, "native.ed25519", nil, "hot")
 
 	for _, label := range []string{"treasury", "fresh"} {
-		got, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, label, address)
+		got, err := service.CompareGenerateKey("native.ed25519", nil, label, address)
 		requireComparison(t, "label "+label, got, err, Comparison{Result: ComparisonMatch})
 	}
-	if _, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "hot", address); err == nil || err.Kind != ErrorLabelInUse {
+	if _, err := service.CompareGenerateKey("native.ed25519", nil, "hot", address); err == nil || err.Kind != ErrorLabelInUse {
 		t.Fatalf("CompareGenerateKey(another key's label) = %#v, want label_in_use", err)
 	}
-	if _, err := service.PrepareGenerateKey(ctx, "native.ed25519", nil, "treasury"); err == nil || err.Kind != ErrorLabelInUse {
+	if _, err := service.PrepareGenerateKey("native.ed25519", nil, "treasury"); err == nil || err.Kind != ErrorLabelInUse {
 		t.Fatalf("PrepareGenerateKey(a held label) = %#v, want label_in_use", err)
 	}
 }
 
 // A comparison runs every check preparation runs, so a request generation
-// would refuse is refused rather than compared: the agent rules, and a
+// would refuse is refused rather than compared, such as one that breaks a
 // restriction the operator set after the key was made.
 func TestCompareGenerateKeyRunsPreparationsChecks(t *testing.T) {
 	ir, service, publicKey := setupPlainHost(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	params := cosignedSelectorRequest(cosignerKeyID(t, publicKey))
 	address := generateAs(t, service, ctx, plainHostKeyType, params, "treasury")
 
-	if _, err := service.CompareGenerateKey(ctx, plainHostKeyType, params, "", address); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "needs a label") {
-		t.Fatalf("CompareGenerateKey(no label) = %#v, want the agent rules' refusal", err)
-	}
 	ir.Config().SetGenerationRequirements(true, false)
 	t.Cleanup(func() { ir.Config().SetGenerationRequirements(false, false) })
-	if _, err := service.CompareGenerateKey(ctx, plainHostKeyType, params, "treasury", address); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "require_contained") {
+	if _, err := service.CompareGenerateKey(plainHostKeyType, params, "treasury", address); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "require_contained") {
 		t.Fatalf("CompareGenerateKey(under require_contained) = %#v, want preparation's refusal", err)
 	}
 }
@@ -410,12 +409,12 @@ func TestCompareGenerateKeyComparesAGenericKeysParameters(t *testing.T) {
 	}
 	service := Service{Runtime: ir}
 	wireGenericGenerator(t, &service)
-	ctx := agentContext()
+	ctx := clientContext()
 	root := hostmeta.RekeyListRootParameter
 	held := map[string]string{"owner": compareAddress(1), root: compareAddress(2)}
 	address := generateAs(t, service, ctx, rootedGenericKeyType, held, "escrow")
 
-	got, cmpErr := service.CompareGenerateKey(ctx, rootedGenericKeyType, held, "escrow", address)
+	got, cmpErr := service.CompareGenerateKey(rootedGenericKeyType, held, "escrow", address)
 	requireComparison(t, "the request that made the key", got, cmpErr, Comparison{Result: ComparisonMatch})
 	for _, tc := range []struct {
 		name   string
@@ -426,7 +425,7 @@ func TestCompareGenerateKeyComparesAGenericKeysParameters(t *testing.T) {
 	} {
 		request := maps.Clone(held)
 		request[tc.change] = compareAddress(3)
-		got, cmpErr := service.CompareGenerateKey(ctx, rootedGenericKeyType, request, "escrow", address)
+		got, cmpErr := service.CompareGenerateKey(rootedGenericKeyType, request, "escrow", address)
 		requireComparison(t, tc.name, got, cmpErr, Comparison{Result: ComparisonDiffers, Differences: []Difference{{Fact: FactParameter, Name: tc.change}}})
 	}
 }
@@ -437,11 +436,11 @@ func TestCompareGenerateKeyComparesAGenericKeysParameters(t *testing.T) {
 // preparation runs the generator's own check of the network.
 func TestCompareGenerateKeyRefusesARotatingRequestGenerationRefuses(t *testing.T) {
 	_, service := setupRotatingHolder(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	network := map[string]string{rotatingkey.RotatingNetworkParameter: "testnet"}
 	address := generateAs(t, service, ctx, rotatingTestKeyType, network, "rot")
 
-	got, err := service.CompareGenerateKey(ctx, rotatingTestKeyType, network, "rot", address)
+	got, err := service.CompareGenerateKey(rotatingTestKeyType, network, "rot", address)
 	requireComparison(t, "the request that made the key", got, err, Comparison{Result: ComparisonUnverifiable, Differences: []Difference{
 		{Fact: FactParameter, Name: rotatingkey.RotatingNetworkParameter},
 	}})
@@ -453,13 +452,13 @@ func TestCompareGenerateKeyRefusesARotatingRequestGenerationRefuses(t *testing.T
 		{"an unknown network", map[string]string{rotatingkey.RotatingNetworkParameter: "nowhere"}},
 		{"another parameter", map[string]string{rotatingkey.RotatingNetworkParameter: "testnet", "extra": "1"}},
 	} {
-		if _, err := service.GenerateKey(ctx, rotatingTestKeyType, tc.params, agentProvenance("refused")); err == nil || err.Kind != ErrorInvalidInput {
+		if _, err := service.GenerateKey(ctx, rotatingTestKeyType, tc.params, clientProvenance("refused")); err == nil || err.Kind != ErrorInvalidInput {
 			t.Fatalf("%s: GenerateKey() = %#v, want generation's refusal", tc.name, err)
 		}
-		if _, err := service.PrepareGenerateKey(ctx, rotatingTestKeyType, tc.params, "refused"); err == nil || err.Kind != ErrorInvalidInput {
+		if _, err := service.PrepareGenerateKey(rotatingTestKeyType, tc.params, "refused"); err == nil || err.Kind != ErrorInvalidInput {
 			t.Errorf("%s: PrepareGenerateKey() = %#v, want generation's refusal", tc.name, err)
 		}
-		if _, err := service.CompareGenerateKey(ctx, rotatingTestKeyType, tc.params, "rot", address); err == nil || err.Kind != ErrorInvalidInput {
+		if _, err := service.CompareGenerateKey(rotatingTestKeyType, tc.params, "rot", address); err == nil || err.Kind != ErrorInvalidInput {
 			t.Errorf("%s: CompareGenerateKey() = %#v, want generation's refusal", tc.name, err)
 		}
 	}
@@ -474,13 +473,13 @@ func TestPrepareGenerateKeyResolvesAConfiguredRotatingNetwork(t *testing.T) {
 	service.Networks = func() apconfig.GenesisHashNetworkResolver {
 		return mustNetworks(map[string]string{rotatingTestGenesis: "testnet", localGenesis: "localnet"})
 	}
-	ctx := agentContext()
+	ctx := clientContext()
 	request := map[string]string{rotatingkey.RotatingNetworkParameter: "localnet"}
-	prepared, err := service.PrepareGenerateKey(ctx, rotatingTestKeyType, request, "local")
+	prepared, err := service.PrepareGenerateKey(rotatingTestKeyType, request, "local")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey(localnet) = %#v, want it prepared", err)
 	}
-	generated, genErr := service.GenerateKey(ctx, rotatingTestKeyType, request, agentProvenance("local"))
+	generated, genErr := service.GenerateKey(ctx, rotatingTestKeyType, request, clientProvenance("local"))
 	if genErr != nil {
 		t.Fatalf("GenerateKey(localnet) = %#v", genErr)
 	}
@@ -499,11 +498,11 @@ func TestPrepareGenerateKeyRefusesAKeyTypeWithNoGenerator(t *testing.T) {
 	if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled}); err != nil {
 		t.Fatal(err)
 	}
-	ctx := agentContext()
-	if _, err := service.GenerateKey(ctx, keyType, nil, agentProvenance("refused")); err == nil {
+	ctx := clientContext()
+	if _, err := service.GenerateKey(ctx, keyType, nil, clientProvenance("refused")); err == nil {
 		t.Fatal("GenerateKey() succeeded, want generation's refusal")
 	}
-	if _, err := service.PrepareGenerateKey(ctx, keyType, nil, "refused"); err == nil || err.Kind != ErrorInvalidInput {
+	if _, err := service.PrepareGenerateKey(keyType, nil, "refused"); err == nil || err.Kind != ErrorInvalidInput {
 		t.Fatalf("PrepareGenerateKey() = %#v, want bad_request", err)
 	}
 }
@@ -569,8 +568,8 @@ func reloadsFail(ir *productruntime.Runtime, fail bool) {
 // index still lists and the store no longer holds is not found, one the
 // store holds and the index does not list is compared, and a key deleted
 // and made again under the same selector (a generic LogicSig's address is
-// its program's hash) is compared as the store records it, its generator and
-// its key type included.
+// its program's hash) is compared as the store records it, its key type
+// included.
 func TestCompareGenerateKeyAnswersFromTheStore(t *testing.T) {
 	ir := setupProductRuntime(t)
 	first := installGenericTemplate(t, ir, "compare-first")
@@ -578,7 +577,7 @@ func TestCompareGenerateKeyAnswersFromTheStore(t *testing.T) {
 	service := Service{Runtime: ir}
 	wireGenericGenerator(t, &service)
 	admin := auth.ContextWithIdentity(context.Background(), auth.NewProductIdentity("ipc-passphrase"))
-	mine, theirs := agentContext(), otherAgentContext()
+	mine, theirs := clientContext(), otherClientContext()
 	params := map[string]string{"owner": compareAddress(1)}
 	address := generateAs(t, service, mine, first, params, "escrow")
 	native := generateAs(t, service, mine, "native.ed25519", nil, "hot")
@@ -602,11 +601,11 @@ func TestCompareGenerateKeyAnswersFromTheStore(t *testing.T) {
 	if _, listed := ir.KeyIndexSnapshot().KeyMetadata[native]; !listed {
 		t.Fatal("the index no longer lists the deleted key; the reload did not fail")
 	}
-	if _, err := service.CompareGenerateKey(mine, "native.ed25519", nil, "hot", native); err == nil || err.Kind != ErrorNotFound {
+	if _, err := service.CompareGenerateKey("native.ed25519", nil, "hot", native); err == nil || err.Kind != ErrorNotFound {
 		t.Errorf("CompareGenerateKey(a key the index lists and the store no longer holds) = %#v, want not_found", err)
 	}
 	fresh := generateUnpublished(mine, "native.ed25519", nil, "fresh")
-	got, err := service.CompareGenerateKey(mine, "native.ed25519", nil, "fresh", fresh)
+	got, err := service.CompareGenerateKey("native.ed25519", nil, "fresh", fresh)
 	requireComparison(t, "a key the store holds and the index does not list", got, err, Comparison{Result: ComparisonMatch})
 
 	deleteKey(address)
@@ -616,23 +615,20 @@ func TestCompareGenerateKeyAnswersFromTheStore(t *testing.T) {
 	if served := ir.KeyIndexSnapshot().KeyMetadata[address]; served.GeneratedBy != auth.IdentityFromContext(mine).ID {
 		t.Fatalf("the index serves the key as generated by %q; the reload did not fail", served.GeneratedBy)
 	}
-	if _, err := service.CompareGenerateKey(mine, first, params, "escrow", address); err == nil || err.Kind != ErrorForbidden {
-		t.Errorf("CompareGenerateKey(a key the store records as another agent's) = %#v, want forbidden", err)
-	}
-	got, err = service.CompareGenerateKey(theirs, first, params, "theirs", address)
-	requireComparison(t, "the agent the store records", got, err, Comparison{Result: ComparisonMatch})
+	got, err = service.CompareGenerateKey(first, params, "theirs", address)
+	requireComparison(t, "a key made again under the same selector", got, err, Comparison{Result: ComparisonMatch})
 
 	deleteKey(address)
 	if again := generateUnpublished(mine, second, params, "escrow"); again != address {
 		t.Fatalf("the second key type made %s, not %s", again, address)
 	}
-	got, err = service.CompareGenerateKey(mine, first, params, "escrow", address)
+	got, err = service.CompareGenerateKey(first, params, "escrow", address)
 	requireComparison(t, "a key the store records under another key type", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{{Fact: FactKeyType}}})
 }
 
 // An entry in the keys directory that does not read leaves the store
-// defective, and what it records unknown, so a comparison refuses as an
-// agent's enrollment approval does, whichever key it names: a damaged key
+// defective, and what it records unknown, so a comparison refuses,
+// whichever key it names: a damaged key
 // file, and an entry that is no aplane key at all.
 func TestCompareGenerateKeyRefusesAStoreThatDoesNotRead(t *testing.T) {
 	for _, tc := range []struct {
@@ -656,12 +652,12 @@ func TestCompareGenerateKeyRefusesAStoreThatDoesNotRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ir, service, _ := setupPlainHost(t)
-			ctx := agentContext()
+			ctx := clientContext()
 			mine := generateAs(t, service, ctx, "native.ed25519", nil, "mine")
 			other := generateAs(t, service, ctx, "native.ed25519", nil, "other")
 			tc.damage(t, ir, other)
 			for _, address := range []string{mine, other, compareAddress(9)} {
-				if _, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "mine", address); err == nil || err.Kind != ErrorInternal || !strings.Contains(err.Message, "do not read") {
+				if _, err := service.CompareGenerateKey("native.ed25519", nil, "mine", address); err == nil || err.Kind != ErrorInternal || !strings.Contains(err.Message, "do not read") {
 					t.Errorf("CompareGenerateKey(%s) = %#v, want the store's damage refused", address, err)
 				}
 			}
@@ -684,7 +680,7 @@ func TestStoredKeysAnswersALockedSignerAsLocked(t *testing.T) {
 // signer in recovery is refused, not run on what the write left.
 func TestCompareGenerateKeyRunsUnderTheMutationLock(t *testing.T) {
 	ir, service, _ := setupPlainHost(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	address := generateAs(t, service, ctx, "native.ed25519", nil, "treasury")
 	var mu sync.Mutex
 	service.MutationLock = &mu
@@ -692,7 +688,7 @@ func TestCompareGenerateKeyRunsUnderTheMutationLock(t *testing.T) {
 	done := make(chan *Error, 1)
 	mu.Lock() // a key write holds the lock
 	go func() {
-		_, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "treasury", address)
+		_, err := service.CompareGenerateKey("native.ed25519", nil, "treasury", address)
 		done <- err
 	}()
 	time.Sleep(50 * time.Millisecond) // let the comparison queue on the lock
@@ -703,43 +699,17 @@ func TestCompareGenerateKeyRunsUnderTheMutationLock(t *testing.T) {
 	}
 
 	ir.Lock()
-	if _, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "treasury", address); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
+	if _, err := service.CompareGenerateKey("native.ed25519", nil, "treasury", address); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
 		t.Fatalf("CompareGenerateKey() on a locked signer = %#v, want the locked refusal", err)
 	}
 }
 
-// The agent rules on the resolved request hold for a comparison as for
-// generation: an agent names no cosigner for a key type that takes none,
-// and the account must embed the cosigner the agent named.
-func TestCompareGenerateKeyAppliesTheAgentRulesToTheResolvedRequest(t *testing.T) {
-	_, service, publicKey := setupPlainHost(t)
-	keyID := cosignerKeyID(t, publicKey)
-	ctx := agentContext()
-	native := generateAs(t, service, ctx, "native.ed25519", nil, "hot")
-	cosigned := generateAs(t, service, ctx, plainHostKeyType, cosignedSelectorRequest(keyID), "treasury")
-
-	if _, err := service.CompareGenerateKey(ctx, "native.ed25519", cosignedSelectorRequest(keyID), "hot", native); err == nil || !strings.Contains(err.Message, "takes no cosigner") {
-		t.Errorf("CompareGenerateKey(a cosigner for a key type that takes none) = %#v, want the agent rule's refusal", err)
-	}
-	const keyType = "test.compare-swap.v1"
-	base := lsigprovider.Get(plainHostKeyType)
-	lsigprovider.RegisterIfAbsent(swappingProvider{
-		LSigProvider: base, resolver: base.(lsigprovider.InstanceResolver), keyType: keyType,
-		swapTo: hex.EncodeToString(bytes.Repeat([]byte{0x77}, falcon1024family.PublicKeySize)),
-	})
-	t.Cleanup(func() { lsigprovider.Unregister(keyType) })
-	if _, err := service.CompareGenerateKey(ctx, keyType, cosignedSelectorRequest(keyID), "treasury", cosigned); err == nil || !strings.Contains(err.Message, "would not embed cosigner "+keyID) {
-		t.Errorf("CompareGenerateKey(a swapped cosigner) = %#v, want the agent rule's refusal", err)
-	}
-}
-
 // The address names a key in the canonical form the node names its keys
-// by: an Algorand address on a signer, a Witness Key ID on a cosigner, where
-// an agent compares the witness keys it generated. Any other form is
+// by: an Algorand address on a signer, a Witness Key ID on a cosigner. Any other form is
 // refused before anything is read.
 func TestCompareGenerateKeyTakesTheNodesKeySelector(t *testing.T) {
 	_, service, _ := setupPlainHost(t)
-	ctx := agentContext()
+	ctx := clientContext()
 	address := generateAs(t, service, ctx, "native.ed25519", nil, "hot")
 	cosigner := setupProductRuntimeWithRole(t, noderole.RoleCosigner)
 	witnessService := Service{Runtime: cosigner}
@@ -753,15 +723,15 @@ func TestCompareGenerateKeyTakesTheNodesKeySelector(t *testing.T) {
 	padded[len(padded)-1] = base32Alphabet[strings.IndexByte(base32Alphabet, padded[len(padded)-1])^1]
 
 	for _, bad := range []string{"", "not-an-address", strings.ToLower(address), " " + address + " ", string(tampered), string(padded), id} {
-		if _, err := service.CompareGenerateKey(ctx, "native.ed25519", nil, "hot", bad); err == nil || err.Kind != ErrorInvalidInput {
+		if _, err := service.CompareGenerateKey("native.ed25519", nil, "hot", bad); err == nil || err.Kind != ErrorInvalidInput {
 			t.Errorf("CompareGenerateKey(address %q) on a signer = %#v, want bad_request", bad, err)
 		}
 	}
 	for _, bad := range []string{"", address, strings.ToLower(id), " " + id} {
-		if _, err := witnessService.CompareGenerateKey(ctx, witness.Falcon1024V1, nil, "witness", bad); err == nil || err.Kind != ErrorInvalidInput {
+		if _, err := witnessService.CompareGenerateKey(witness.Falcon1024V1, nil, "witness", bad); err == nil || err.Kind != ErrorInvalidInput {
 			t.Errorf("CompareGenerateKey(address %q) on a cosigner = %#v, want bad_request", bad, err)
 		}
 	}
-	got, err := witnessService.CompareGenerateKey(ctx, witness.Falcon1024V1, nil, "witness", id)
+	got, err := witnessService.CompareGenerateKey(witness.Falcon1024V1, nil, "witness", id)
 	requireComparison(t, "a witness key on a cosigner", got, err, Comparison{Result: ComparisonMatch})
 }

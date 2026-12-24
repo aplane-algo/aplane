@@ -32,7 +32,7 @@ func (fs *Signer) restServiceWithSigningAudit(signingAudit signingAudit) signerr
 			},
 			Policy:      signerAdminServices{signer: fs}.adminApp(),
 			Chain:       signerChain{signer: fs},
-			Budgets:     &fs.agentBudgets,
+			Budgets:     &fs.clientBudgets,
 			StoreHealth: &fs.storeHealth,
 			Warnf:       logWarnf,
 			ReportInvalidCosignerReferences: func(invalid []cosignerrefs.InvalidRecord) {

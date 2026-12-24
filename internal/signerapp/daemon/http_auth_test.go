@@ -204,10 +204,10 @@ func TestProductAuthenticatorChecksTheConnectionsRoleAndFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 	fingerprint := ssh.FingerprintSHA256(key)
-	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "builder", ""); err != nil {
+	if _, _, err := ir.QueueEnrollment(key, auth.RoleClient, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, "builder", ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
 	authenticator := newProductAuthenticator(&productruntime.NodeFailState{}, ir)
@@ -218,19 +218,19 @@ func TestProductAuthenticatorChecksTheConnectionsRoleAndFlag(t *testing.T) {
 	}
 
 	flag := &auth.Revocation{}
-	r := request(auth.RoleAgent, flag)
+	r := request(auth.RoleClient, flag)
 	identity, err := authenticator.Authenticate(r.Context(), r)
-	if err != nil || identity.ID != auth.RoleAgent.PrincipalID(fingerprint) || identity.Role != auth.RoleAgent ||
+	if err != nil || identity.ID != auth.RoleClient.PrincipalID(fingerprint) || identity.Role != auth.RoleClient ||
 		identity.Label != "builder" || identity.Revocation != flag || identity.SessionKeys != sessionKeys {
-		t.Fatalf("Authenticate() as agent = (%#v, %v), want the agent principal carrying the connection's flag and keys", identity, err)
+		t.Fatalf("Authenticate() = (%#v, %v), want the client principal carrying the connection's flag and keys", identity, err)
 	}
-	r = request(auth.RoleClient, &auth.Revocation{})
+	r = request("another", &auth.Revocation{})
 	if identity, err := authenticator.Authenticate(r.Context(), r); identity != nil || !errors.Is(err, auth.ErrInvalidCredentials) {
-		t.Fatalf("Authenticate() of an agent key on a client connection = (%#v, %v), want invalid credentials", identity, err)
+		t.Fatalf("Authenticate() of a client key on a connection bound to another role = (%#v, %v), want invalid credentials", identity, err)
 	}
 
 	flag.Revoke()
-	r = request(auth.RoleAgent, flag)
+	r = request(auth.RoleClient, flag)
 	if identity, err := authenticator.Authenticate(r.Context(), r); identity != nil || !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Fatalf("Authenticate() on a flagged connection of an enrolled key = (%#v, %v), want invalid credentials", identity, err)
 	}

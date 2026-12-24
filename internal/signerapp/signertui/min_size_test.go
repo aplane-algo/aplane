@@ -168,7 +168,7 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 			RemoteAddr: "192.168.100.250:51234", RequestedAt: requestedAt,
 		}},
 		keys: []protocol.EnrolledKeyInfo{
-			{Fingerprint: fingerprint, Label: "a-very-long-label-on-ops", KeyType: "ssh-rsa", Connected: true},
+			{Fingerprint: fingerprint, Label: "a-very-long-label-on-ops", KeyType: "ssh-rsa", MayDeploy: true, Connected: true},
 			{Fingerprint: fingerprint, KeyType: "ssh-ed25519"},
 		},
 	}
@@ -177,7 +177,7 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 	hint := uint64(1234567)
 	filed := time.Now()
 	changes := changesState{loaded: true, changes: []protocol.ChangeSummaryWire{{
-		ID: "chg-0123456789abcdef", Filer: "agent:" + fingerprint, FilerLabel: "a-very-long-label-of-an-agent-that-files-changes",
+		ID: "chg-0123456789abcdef", Filer: "client:" + fingerprint, FilerLabel: "a-very-long-label-of-a-client-that-files-changes",
 		State: "pending", Stale: true, Keys: []string{policy.DefaultKey, address, address}, CreatedAt: filed, ExpiresAt: filed.Add(7 * 24 * time.Hour),
 	}}}
 	tests := []struct {
@@ -186,11 +186,11 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 		want  []string
 	}{
 		{"pending client selected", Model{viewState: ViewEnrolledClients, clients: clients}, []string{
-			"> " + fingerprint, "  connected", "a-very-long-label-from-a-laptop", "192.168.100.250:51234",
+			"> " + fingerprint, "  may deploy", "a-very-long-label-from-a-laptop", "192.168.100.250:51234",
 			time.Unix(requestedAt, 0).Local().Format("2006-01-02 15:04"),
 		}},
 		{"enrolled client selected", Model{viewState: ViewEnrolledClients, clients: enrolledSelected}, []string{
-			"> " + fingerprint, "  connected", "a-very-long-label-on-ops", "ssh-rsa",
+			"> " + fingerprint, "  may deploy", "a-very-long-label-on-ops", "ssh-rsa", "Deploy:    allowed", "Connected: yes",
 		}},
 		{"restore flags", Model{viewState: ViewRestorePreview, restore: restoreState{previewKeys: []RestoreKeyInfo{
 			{Address: address, KeyType: "native.ed25519"},
@@ -203,8 +203,8 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 			previewKeys:    []RestoreKeyInfo{{Address: address, KeyType: longType, AlreadyExists: true}},
 			previewSkipped: []RestoreSkipped{{Selector: address, Reason: "failed to parse backup credential: an unknown field"}},
 		}}, []string{"wide.v1]  exists", "skipped: failed to parse"}},
-		{"agent changes", Model{viewState: ViewChanges, changes: changes, keylist: keyListState{keys: []KeyInfo{{Address: address, Label: "treasury"}}}}, []string{
-			"Agent " + fingerprint, `"a-very-long-label-of-an-agent-that-files-changes"`, "> " + "    chg-0123456789abcdef  pending (stale)",
+		{"client changes", Model{viewState: ViewChanges, changes: changes, keylist: keyListState{keys: []KeyInfo{{Address: address, Label: "treasury"}}}}, []string{
+			"Client " + fingerprint, `"a-very-long-label-of-a-client-that-files-changes"`, "> " + "    chg-0123456789abcdef  pending (stale)",
 			"node default +2", "expires in 6d 23h", "Key:        " + address, `            "treasury"`, "            and 1 more",
 		}},
 		{"cosigner references", Model{viewState: ViewCosignerReferences, cosigner: cosignerState{loaded: true, references: []CosignerReferenceInfo{
@@ -514,7 +514,7 @@ func TestSettingsShowTheWholeHostKeyAtMinSize(t *testing.T) {
 	for _, role := range []string{"signer", "cosigner"} {
 		for _, standalone := range []bool{false, true} {
 			m := Model{viewState: ViewAdminPanel, standalone: standalone, admin: adminPanelState{editingRow: -1, settings: &AdminSettings{
-				NodeRole: role, PassphraseMethod: "none", SSHPort: 1127, SSHFingerprint: hostKey, AgentChanges: "review", Theme: "auto",
+				NodeRole: role, PassphraseMethod: "none", SSHPort: 1127, SSHFingerprint: hostKey, Theme: "auto",
 			}}}
 			row := slices.IndexFunc(m.adminRows(), func(r adminRow) bool { return r.label == "SSH host key" })
 			if row < 0 {

@@ -2350,8 +2350,9 @@ of its own changes, the deployment file with its plan, apply and status, the
 
 ### Boundary
 
-`apdeploy` reaches a node only over SSH, with its own key enrolled there in the
-agent role (`auth.RoleAgent`, principal `agent:SHA256:<fingerprint>`). It is
+`apdeploy` reaches a node only over SSH, with its own key enrolled there as
+a client that may deploy (`auth.RoleClient`, principal `client:SHA256:<fingerprint>`;
+[May Deploy](ARCH_SECURITY.md#may-deploy)). It is
 never an admin: it speaks neither IPC nor the admin protocol, and links no
 store package. Of `internal/signerapp` it links only the offline policy
 checks, as `appolicy` does. It shares nothing with `apshell`: not its data
@@ -2456,8 +2457,8 @@ apdeploy --version
 | Command | What it does |
 |---|---|
 | `init` | Makes the credential directory and key, or reports the key there, writes `id_ed25519.pub`, and prints the key's fingerprint and public key |
-| `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left. For a node with no pinned host key it first connects once under the agent's key and shows the key: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. See **Host keys** |
-| `nodes` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
+| `enroll` | Asks the node to enroll the agent's key as a client (`RequestEnrollment` with `auth.RoleClient`, the `enroll` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later, and then lets the key deploy (`apadmin clients deploy on`). The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left. For a node with no pinned host key it first connects once under the agent's key and shows the key: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. See **Host keys** |
+| `nodes` | Reads each node's `/status`, or one node's, over its own connection: the node's role and its state. `/status` answers any enrolled key, so `ok` does not say the key may deploy there |
 | `keys`, `keytypes`, `references` | `list_keys`, `list_keytypes` and `list_references` for a person (`Agent.Keys`, `KeyTypes`, `References`, which the tools call): a table of each key's selector, label, type and generator; each type with the parameters it takes; each reference's name, type and Witness Key ID. `--json` prints the tool's result |
 | `change list` | `list_changes` (`Agent.Changes`): a page of this agent's changes on NODE, newest first, a line each with its ID, state, filing time and subject, and a stale mark or the operator's reason under it. A page that is not the last ends with the command for the next, `--cursor` set; `--json` prints the tool's result |
 | `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is an endpoint alias, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
@@ -2485,8 +2486,7 @@ code, and the other nodes are still read:
 
 | Code | Meaning |
 |---|---|
-| `ok` | The node answered and holds the key in the agent role |
-| `not_agent` | The node answered but holds the key in another role |
+| `ok` | The node answered and holds the key |
 | `not_enrolled` | The node refused the key: its enrollment is pending, rejected or revoked, which the node does not tell apart |
 | `host_key_unknown` | The endpoint's `known_hosts` file pins no host key for the node |
 | `host_key_mismatch` | The node's host key is not the one pinned |
@@ -2494,9 +2494,9 @@ code, and the other nodes are still read:
 
 ```text
 $ apdeploy nodes
-NODE              STATUS        NODE ROLE  STATE     AGENT ROLE  CHANGES
-finance-cosigner  not_enrolled  -          -         -           -
-finance-signer    ok            signer     unlocked  agent       review
+NODE              STATUS        NODE ROLE  STATE
+finance-cosigner  not_enrolled  -          -
+finance-signer    ok            signer     unlocked
 finance-cosigner: the node refuses this agent's key: its enrollment is pending, rejected or revoked
 ```
 
@@ -2627,8 +2627,7 @@ or one the file does not declare, is refused, and so is text that begins with
 `@` at such a position and is no reference. Anywhere else the string stays
 as written, except in a generation parameter that takes no address, where the
 plan refuses it (`reference_untyped`). A literal cosigner is a Witness Key ID,
-since a node refuses an agent that names a reference or gives the raw
-`cosigner_public_key`.
+since a reference's name can stand for another key on another node.
 
 **Order.** A key follows the keys its generation parameters name. A cycle is
 refused with its label path, and where a key on it is a rekey's target, with
@@ -2693,7 +2692,7 @@ a status and a code (`apdeployapp.OpCode`, a closed set):
   included; once they are spent, what it did not answer is `node_slow`, to be
   planned again later. It is `unavailable` when it
   lists a key by anything but a selector of its role, more changes than the 144
-  it keeps for one agent, or pages of changes that do not advance. An interrupt
+  it keeps for one client, or pages of changes that do not advance. An interrupt
   ends the plan with an error.
 - **Held keys.** A key under the label is this agent's, matches the pin, and is
   compared by the node itself (`POST /admin/generate/compare`); `match` alone
@@ -2850,10 +2849,8 @@ the writes that plan allows, node by node, each node's withdrawals first and
 the rest in the plan's order, and leaves what remains to the next round. The
 run ends with the first plan that allows none, and that plan is its result. So
 every write follows from what the nodes hold, no state is kept between runs,
-and a run after any failure goes on from where the nodes stand. Under
-`agent_changes: direct` one run does the whole deployment; under `review` it
-ends when only changes to review are left, and is run again once the operators
-decided.
+and a run after any failure goes on from where the nodes stand. A run ends when
+only changes to review are left, and is run again once the operators decided.
 
 | Write | For | Route |
 |---|---|---|
@@ -2900,7 +2897,7 @@ decided.
   | `bad_request`, `forbidden`, `not_found`, `label_in_use`, `reference_in_use` | `blocked node_refused` | No | Go on |
   | `policy_invalid` | `blocked policy_invalid` | No | Go on |
   | `change_conflict` | `blocked change_conflict` | No | Go on |
-  | `policy_snapshot_changed`, `agent_changes_changed`, `no_change`, `asset_in_set` | `blocked node_unsettled` | Once | Go on |
+  | `policy_snapshot_changed`, `no_change`, `asset_in_set` | `blocked node_unsettled` | Once | Go on |
   | `change_not_pending` | `blocked node_unsettled` | No | Go on |
   | `unavailable` | `blocked node_unavailable` | Once | Go on |
   | No answer | `blocked node_unavailable` | Once | Stop |
@@ -2909,6 +2906,7 @@ decided.
   | `internal`, `cache_refresh` | `blocked node_unhealthy` | No | Stop |
   | `locked` | `blocked node_locked` | No | Stop |
   | `unauthorized` | `blocked agent_revoked` | No | Stop |
+  | `deploy_not_allowed` | `blocked deploy_not_allowed` | No | Stop |
   | Any other | `blocked node_refused` | No | Stop |
 
   Once a refusal that stops the node stands, the run writes nothing more to
@@ -2930,7 +2928,7 @@ decided.
   no more requests, and the next step is `apply_again`. A run makes at most
   five rounds for each key, reference, asset and node of the file, and one more
   that only reads; it withdraws or files again at most 16 open changes of a
-  node, as many as a node holds for one agent. An interrupt ends the run
+  node, as many as a node holds for one client. An interrupt ends the run
   with an error and exit 1, after printing every write that was sent; the one
   under way is `unknown`. A second apply with the same credential directory is
   refused (`ErrApplyRunning`).
@@ -3048,7 +3046,7 @@ whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
 - **What only a person does has no tool**: `init`, `enroll` and adding or
   removing an endpoint, and with them trusting a host key. No tool prompts, but in
   `apdeploy chat` those that write on a node [ask the person first](#apdeploy-chat). Nothing
-  approves a change or makes a rekey: a node gives an agent no route for either.
+  approves a change or makes a rekey: a node gives a client no route for either.
 - **Whoever calls a tool may be following somebody else's text.** Node text is in
   the fields that name it as such, `detail`, `reason`, labels and documents, and
   the instructions and the manual call it data. A node's answer is read to 8 MiB
@@ -3423,7 +3421,7 @@ interaction packages in [Main packages](#main-packages).
 | `cmd/apdeploy/main.go` | apdeploy's command line: flags, the host-key prompt, rendering |
 | `internal/apdeployapp/credentials.go` | The agent's credential directory: `Init`, `Open` and their refusals |
 | `internal/apdeployapp/nodes.go`, `pins.go` | The endpoints as nodes, and their pinned host keys |
-| `internal/apdeployapp/enroll.go` | Enrollment in the agent role, which pins a host key on first use |
+| `internal/apdeployapp/enroll.go` | Enrollment as a client, which pins a host key on first use |
 | `internal/apdeployapp/status.go` | Node status and the connection to a node's API |
 | `internal/deployment/deployment.go`, `bundle.go` | The deployment file, and the deployment with its policy and boundary files: validation, references, order, expansion |
 | `internal/apdeployapp/workspace.go`, `workspace_files.go`, `workspace_place.go` | The confined reads of a deployment's files; an assistant's bundles; where a workspace may be |

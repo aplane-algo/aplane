@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/authz"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/fsutil"
@@ -128,16 +127,16 @@ func failCosignersSync(t *testing.T, name string, once bool) {
 	t.Cleanup(func() { fsutil.TestHook = nil })
 }
 
-// An agent proposes a reference under a name the node does not use, for a
+// A client proposes a reference under a name the node does not use, for a
 // key it holds under no other name. The same envelope already under the
 // name, or the ID under another, is no change; anything else under the
 // name, an entry that is not a valid reference included, is
 // reference_in_use. A name not in canonical form or over 64 characters,
 // and an envelope whose ID does not derive from its key, are bad requests;
-// a cosigner node refuses the kind, and the same agent's second change to a
+// a cosigner node refuses the kind, and the same client's second change to a
 // name conflicts. The open change carries its key; its filing does not.
 func TestAReferenceFilingNeedsAnUnusedName(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	if imported := importAsOperator(t, server, "lab", 0xab); !imported.Success {
 		t.Fatalf("import = %+v", imported)
 	}
@@ -159,34 +158,34 @@ func TestAReferenceFilingNeedsAnUnusedName(t *testing.T) {
 		"65 characters":     {referenceProposal(strings.Repeat("a", 65), 0xcd), http.StatusBadRequest, signerapi.ErrCodeBadRequest},
 		"a forged ID":       {forged, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
 	} {
-		w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", tc.req)
+		w := serveAs(server, deployer, http.MethodPost, "/changes", tc.req)
 		if reply := decodeRouteReply[signerapi.ErrorResponse](t, w); w.Code != tc.status || reply.Code != tc.code {
 			t.Errorf("%s: %d %+v, want %d %s", name, w.Code, reply, tc.status, tc.code)
 		}
 	}
 
-	filed := fileAs(t, server, agent, referenceProposal("ops", 0xcd), http.StatusCreated)
+	filed := fileAs(t, server, deployer, referenceProposal("ops", 0xcd), http.StatusCreated)
 	envelope := witnessEnvelope(0xcd)
 	if filed.Kind != signerapi.ChangeKindReference || filed.Reference == nil || filed.Reference.Name != "ops" ||
 		filed.Reference.WitnessKeyID != envelope.WitnessKeyID || filed.Reference.PublicKeyHex != "" || len(filed.Selectors) != 0 {
 		t.Fatalf("filed = %+v %+v", filed, filed.Reference)
 	}
-	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)).Change
+	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)).Change
 	if got.Reference == nil || got.Reference.PublicKeyHex != envelope.PublicKeyHex || got.Reference.KeyType != witness.Ed25519V1 {
 		t.Fatalf("the open change = %+v", got.Reference)
 	}
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("ops", 0xee))
+	w := serveAs(server, deployer, http.MethodPost, "/changes", referenceProposal("ops", 0xee))
 	if reply := decodeRouteReply[signerapi.ErrorResponse](t, w); w.Code != http.StatusConflict || reply.Code != signerapi.ErrCodeChangeConflict {
 		t.Fatalf("a second change to the name = %d %+v", w.Code, reply)
 	}
-	fileAs(t, server, agent, referenceProposal(strings.Repeat("b", 64), 0x12), http.StatusCreated)
+	fileAs(t, server, deployer, referenceProposal(strings.Repeat("b", 64), 0x12), http.StatusCreated)
 
 	cosigner, cleanup := setupTestNode(t, noderole.RoleCosigner, policytest.MustDocument(noderole.RoleCosigner, policy.DefaultKey,
 		`{"transfer_policy": {"routes": [{"id": "any", "networks": ["*"], "sources": ["*"], "assets": ["*"], "destinations": ["*"]}]}}`))
 	t.Cleanup(cleanup)
 	cosigner.authorizer = authz.NewProductSingleAuthorizer()
-	cosignerAgent := enrollTestAgent(t, cosigner, "builder")
-	w = serveAs(cosigner, cosignerAgent, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("ops", 0xcd))
+	cosignerClient := enrollTestDeployer(t, cosigner, "builder")
+	w = serveAs(cosigner, cosignerClient, http.MethodPost, "/changes", referenceProposal("ops", 0xcd))
 	if reply := decodeRouteReply[signerapi.ErrorResponse](t, w); w.Code != http.StatusForbidden || reply.Code != signerapi.ErrCodeForbidden {
 		t.Fatalf("a filing on a cosigner node = %d %+v", w.Code, reply)
 	}
@@ -198,15 +197,15 @@ func TestAReferenceFilingNeedsAnUnusedName(t *testing.T) {
 // mints no generation; it stales no policy or asset change, which are
 // approved after it.
 func TestAReferenceApprovalIsStaleWhenTheNameWasTaken(t *testing.T) {
-	server, _, agent, _ := assetTestSigner(t)
+	server, _, deployer, _ := assetTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	policies := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
-	asset := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
-	taken := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
-	moved := fileAs(t, server, agent, referenceProposal("dup", 0x11), http.StatusCreated)
-	free := fileAs(t, server, agent, referenceProposal("lab", 0xcd), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	policies := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	asset := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
+	taken := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
+	moved := fileAs(t, server, deployer, referenceProposal("dup", 0x11), http.StatusCreated)
+	free := fileAs(t, server, deployer, referenceProposal("lab", 0xcd), http.StatusCreated)
 	for name, b := range map[string]byte{"ops": 0xee, "elsewhere": 0x11} {
 		if imported := importAsOperator(t, server, name, b); !imported.Success {
 			t.Fatalf("import %s = %+v", name, imported)
@@ -231,10 +230,10 @@ func TestAReferenceApprovalIsStaleWhenTheNameWasTaken(t *testing.T) {
 	if referenceHolds(t, server, "lab") != witnessEnvelope(0xcd).WitnessKeyID {
 		t.Fatal("the approval did not import the reference")
 	}
-	receipt := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+free.ID, nil)).Change
+	receipt := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+free.ID, nil)).Change
 	if receipt.State != signerapi.ChangeStateApplied || receipt.GenerationID != "" || receipt.Reference == nil ||
 		receipt.Reference.Name != "lab" || receipt.Reference.PublicKeyHex != "" {
-		t.Fatalf("the agent's receipt = %+v %+v", receipt, receipt.Reference)
+		t.Fatalf("the client's receipt = %+v %+v", receipt, receipt.Reference)
 	}
 	for _, change := range []signerapi.Change{policies, asset} {
 		if got := changeRecord(t, server, change.ID); got.State != changequeue.StatePending {
@@ -250,8 +249,8 @@ func TestAReferenceApprovalIsStaleWhenTheNameWasTaken(t *testing.T) {
 // says why the queue's writes are refused, not as a damaged queue to
 // discard; the queue still holds what the file holds.
 func TestALoadWhoseSyncFailsIsLogged(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
-	filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	server, _, deployer := routeTestSigner(t)
+	filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	logs := &syncBuffer{}
 	appLogger.SetOutput(logs)
 	t.Cleanup(func() { appLogger.SetOutput(os.Stderr) })
@@ -278,20 +277,20 @@ func TestALoadWhoseSyncFailsIsLogged(t *testing.T) {
 // stays held, any resolution, such as the operator's import of another
 // name.
 func TestAReleaseNotWrittenSaysWhatEndsIt(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	policies := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
-	reference := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	policies := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	reference := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	app := server.adminServices().adminApp()
 	t.Cleanup(func() { fsutil.TestHook = nil })
 	for _, tc := range []struct {
 		change signerapi.Change
 		hint   string
 	}{
-		{policies, "until the next approval, agent filing or unlock records it failed"},
-		{reference, "its name held, until the next approval, agent filing, cosigner reference import or removal, unlock or restart records it failed"},
+		{policies, "until the next approval, client filing or unlock records it failed"},
+		{reference, "its name held, until the next approval, client filing, cosigner reference import or removal, unlock or restart records it failed"},
 	} {
 		fail := false
 		fsutil.TestHook = func(op fsutil.HookOp, path string) error {
@@ -346,10 +345,10 @@ func TestAReferenceNameIsHeldUntilItsReceiptIsDurable(t *testing.T) {
 		"released": {audit: true, code: protocol.ResultCodeAuditWriteFailed, state: changequeue.StatePending},
 	} {
 		t.Run(name, func(t *testing.T) {
-			server, _, agent := routeTestSigner(t)
+			server, _, deployer := routeTestSigner(t)
 			useTestAuditLog(t, server)
-			second := enrollTestAgent(t, server, "second")
-			filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+			second := enrollTestDeployer(t, server, "second")
+			filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 			fault := tc.fault
 			fault.install(t)
 			app := server.adminServices().adminApp()
@@ -378,13 +377,13 @@ func TestAReferenceNameIsHeldUntilItsReceiptIsDurable(t *testing.T) {
 			if other := importAsOperator(t, server, "lab", 0xcd); !other.Success {
 				t.Fatalf("the operator's import of another name = %+v", other)
 			}
-			for who, fingerprint := range map[string]string{"its agent": agent, "another agent": second} {
-				w := serveAs(server, fingerprint, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("ops", 0xee))
+			for who, fingerprint := range map[string]string{"its client": deployer, "another client": second} {
+				w := serveAs(server, fingerprint, http.MethodPost, "/changes", referenceProposal("ops", 0xee))
 				if w.Code < 400 {
 					t.Errorf("%s's change to the held name was filed: %s", who, w.Body.String())
 				}
 			}
-			w := serveAs(server, second, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("zz", 0xee))
+			w := serveAs(server, second, http.MethodPost, "/changes", referenceProposal("zz", 0xee))
 			if reply := decodeRouteReply[signerapi.ErrorResponse](t, w); w.Code != http.StatusServiceUnavailable || reply.Code != signerapi.ErrCodeUnavailable {
 				t.Fatalf("a filing while the queue is not durable = %d %+v", w.Code, reply)
 			}
@@ -413,10 +412,10 @@ func TestAReferenceNameIsHeldUntilItsReceiptIsDurable(t *testing.T) {
 // the second one's write. It waits, pending, until the first is resolved;
 // the name then holds the first one's reference, and the second is stale.
 func TestASecondApprovalWaitsForTheNameHold(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	other := enrollTestAgent(t, server, "other")
-	first := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	other := enrollTestDeployer(t, server, "other")
+	first := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	second := fileAs(t, server, other, referenceProposal("ops", 0xab), http.StatusCreated)
 	failCosignersSync(t, "ops", false)
 
@@ -461,12 +460,12 @@ func hookTrace(t *testing.T) *[]string {
 // so an absence it read, a removal not yet synced included, is durable
 // before the change is applying and its outcome is read from the file.
 func TestReferenceApprovalSyncsTheLibraryFirst(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	if imported := importAsOperator(t, server, "lab", 0xcd); !imported.Success {
 		t.Fatalf("import = %+v", imported)
 	}
-	filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	trace := hookTrace(t)
 	if result := approve(server, filed); !result.Success {
 		t.Fatalf("approval = %+v", result)
@@ -483,9 +482,9 @@ func TestReferenceApprovalSyncsTheLibraryFirst(t *testing.T) {
 // the receipt never records a reference a crash could take away with its
 // directory.
 func TestTheFirstImportSyncsTheProductDir(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	trace := hookTrace(t)
 	if result := approve(server, filed); !result.Success {
 		t.Fatalf("approval = %+v", result)
@@ -505,13 +504,13 @@ func TestTheFirstImportSyncsTheProductDir(t *testing.T) {
 // nothing failed, and another key or an entry that is not a valid
 // reference unknown. Every name is then free.
 func TestStartupResolvesInterruptedReferenceImports(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	ir := server.productRuntime()
 	names := []string{"present", "absent", "other", "invalid"}
 	ids := map[string]string{}
 	for i, name := range names {
-		ids[name] = fileAs(t, server, agent, referenceProposal(name, byte(0x10+i)), http.StatusCreated).ID
+		ids[name] = fileAs(t, server, deployer, referenceProposal(name, byte(0x10+i)), http.StatusCreated).ID
 	}
 	if _, err := ir.UpdateChanges(time.Now(), func(q *changequeue.Queue) (*changequeue.Queue, error) {
 		for _, name := range names {
@@ -560,10 +559,10 @@ func TestStartupResolvesInterruptedReferenceImports(t *testing.T) {
 // On a node with no reference directory, an interrupted reference change
 // failed: no import created it.
 func TestStartupFailsAReferenceChangeWithNoLibrary(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	ir := server.productRuntime()
-	id := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated).ID
+	id := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated).ID
 	if _, err := ir.UpdateChanges(time.Now(), func(q *changequeue.Queue) (*changequeue.Queue, error) {
 		next, _, err := q.Reserve(id, "operator", "", time.Now())
 		return next, err
@@ -587,18 +586,18 @@ func TestStartupFailsAReferenceChangeWithNoLibrary(t *testing.T) {
 // will be read from.
 func TestALateReferenceImportResolvesAfterTheSync(t *testing.T) {
 	t.Run("once", func(t *testing.T) {
-		server, _, agent := routeTestSigner(t)
+		server, _, deployer := routeTestSigner(t)
 		useTestAuditLog(t, server)
-		filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+		filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 		failCosignersSync(t, "ops", true)
 		if result := approve(server, filed); !result.Success || result.Change.State != string(changequeue.StateApplied) {
 			t.Fatalf("approval = %+v", result)
 		}
 	})
 	t.Run("always", func(t *testing.T) {
-		server, _, agent := routeTestSigner(t)
+		server, _, deployer := routeTestSigner(t)
 		useTestAuditLog(t, server)
-		filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+		filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 		failCosignersSync(t, "ops", false)
 		if result := approve(server, filed); result.Code != protocol.ResultCodeReferenceImportUncertain || result.Change.State != string(changequeue.StateApplying) {
 			t.Fatalf("approval = %+v", result)
@@ -613,9 +612,9 @@ func TestALateReferenceImportResolvesAfterTheSync(t *testing.T) {
 		}
 	})
 	t.Run("a receipt not written", func(t *testing.T) {
-		server, _, agent := routeTestSigner(t)
+		server, _, deployer := routeTestSigner(t)
 		useTestAuditLog(t, server)
-		filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+		filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 		imported := false
 		fsutil.TestHook = func(op fsutil.HookOp, path string) error {
 			switch base := filepath.Base(path); {
@@ -643,9 +642,9 @@ func TestALateReferenceImportResolvesAfterTheSync(t *testing.T) {
 		}
 	})
 	t.Run("then the operator's import", func(t *testing.T) {
-		server, _, agent := routeTestSigner(t)
+		server, _, deployer := routeTestSigner(t)
 		useTestAuditLog(t, server)
-		filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+		filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 		failCosignersSync(t, "ops", false)
 		if result := approve(server, filed); result.Code != protocol.ResultCodeReferenceImportUncertain {
 			t.Fatalf("approval = %+v", result)
@@ -667,12 +666,12 @@ func TestALateReferenceImportResolvesAfterTheSync(t *testing.T) {
 // the node cannot read fail the review, the filing and the approval, which
 // leaves the change pending.
 func TestAReferenceReviewShowsWhatTheNameHolds(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	app := server.adminServices().adminApp()
-	free := fileAs(t, server, agent, referenceProposal("free", 0x01), http.StatusCreated)
-	taken := fileAs(t, server, agent, referenceProposal("taken", 0x02), http.StatusCreated)
-	invalid := fileAs(t, server, agent, referenceProposal("bad", 0x03), http.StatusCreated)
-	elsewhere := fileAs(t, server, agent, referenceProposal("dup", 0x04), http.StatusCreated)
+	free := fileAs(t, server, deployer, referenceProposal("free", 0x01), http.StatusCreated)
+	taken := fileAs(t, server, deployer, referenceProposal("taken", 0x02), http.StatusCreated)
+	invalid := fileAs(t, server, deployer, referenceProposal("bad", 0x03), http.StatusCreated)
+	elsewhere := fileAs(t, server, deployer, referenceProposal("dup", 0x04), http.StatusCreated)
 	for name, b := range map[string]byte{"taken": 0xee, "other": 0x04} {
 		if imported := importAsOperator(t, server, name, b); !imported.Success {
 			t.Fatalf("import %s = %+v", name, imported)
@@ -715,7 +714,7 @@ func TestAReferenceReviewShowsWhatTheNameHolds(t *testing.T) {
 	if review := app.ReviewChange(adminproto.ChangeReviewRequest{ID: free.ID}); review.Success || review.Code != protocol.ResultCodePolicyUnavailable {
 		t.Fatalf("the review of an unreadable library = %+v", review)
 	}
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("new", 0x05))
+	w := serveAs(server, deployer, http.MethodPost, "/changes", referenceProposal("new", 0x05))
 	if reply := decodeRouteReply[signerapi.ErrorResponse](t, w); w.Code != http.StatusServiceUnavailable || reply.Code != signerapi.ErrCodeUnavailable {
 		t.Fatalf("a filing against an unreadable library = %d %+v", w.Code, reply)
 	}
@@ -736,9 +735,9 @@ func TestAReferenceReviewShowsWhatTheNameHolds(t *testing.T) {
 // refused, or a request that cannot ask, imports nothing and leaves the
 // change pending; one allowed imports it.
 func TestAReferenceApprovalAsksCosignersManageOfItsRecord(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	app := server.adminServices().adminApp()
 	path := server.productRuntime().KeyPaths().ChangeQueuePath()
 
@@ -764,7 +763,7 @@ func TestAReferenceApprovalAsksCosignersManageOfItsRecord(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { fsutil.TestHook = nil })
-	if w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("zz", 0xee)); w.Code < 400 || good == nil {
+	if w := serveAs(server, deployer, http.MethodPost, "/changes", referenceProposal("zz", 0xee)); w.Code < 400 || good == nil {
 		t.Fatalf("the faulted filing = %d %s", w.Code, w.Body.String())
 	}
 	if err := os.WriteFile(path, good, 0o600); err != nil {
@@ -805,9 +804,9 @@ func TestAReferenceApprovalAsksCosignersManageOfItsRecord(t *testing.T) {
 // (change_queue_unavailable), and stays pending; once the queue is
 // durable it is approved.
 func TestAPendingReferenceApprovalIsNotHeldByItself(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	filed := fileAs(t, server, agent, referenceProposal("ops", 0xab), http.StatusCreated)
+	filed := fileAs(t, server, deployer, referenceProposal("ops", 0xab), http.StatusCreated)
 	queueDir, failing := filepath.Dir(server.productRuntime().KeyPaths().ChangeQueuePath()), true
 	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
 		if failing && op == fsutil.OpDirSync && path == queueDir {
@@ -816,7 +815,7 @@ func TestAPendingReferenceApprovalIsNotHeldByItself(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { fsutil.TestHook = nil })
-	if w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", referenceProposal("zz", 0xee)); w.Code < 400 {
+	if w := serveAs(server, deployer, http.MethodPost, "/changes", referenceProposal("zz", 0xee)); w.Code < 400 {
 		t.Fatalf("the late filing = %d", w.Code)
 	}
 	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeChangeQueueUnavailable {

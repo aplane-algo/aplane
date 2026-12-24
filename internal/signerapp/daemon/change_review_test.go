@@ -9,13 +9,17 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
@@ -49,19 +53,19 @@ func currentOperationID(t *testing.T, server *Signer) string {
 	return operationID
 }
 
-// The operator lists an agent's change with the agent's label, reviews it
+// The operator lists a client's change with the client's label, reviews it
 // against the policy governing its key, reads its document, and approves it
 // by its content digest: the change is committed under its own operation ID,
 // its summary names the operator as the decider, which it named no one
-// before, the agent reads it as applied, and every step is audited.
+// before, the client reads it as applied, and every step is audited.
 func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	auditPath := useTestAuditLog(t, server)
 	app := server.adminServices().adminApp()
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
 	tighter := keyDocument(mine, `{"max_fee_microalgos":"5000"}`)
-	filed := fileAs(t, server, agent, proposal(base, "r1", tighter), http.StatusCreated)
+	filed := fileAs(t, server, deployer, proposal(base, "r1", tighter), http.StatusCreated)
 
 	list := app.ListChanges(adminproto.ListChangesRequest{})
 	if !list.Success || len(list.Changes) != 1 || list.Changes[0].ID != filed.ID || list.Changes[0].FilerLabel != "builder" ||
@@ -97,9 +101,9 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 	if doc := app.GetPolicyDocumentAt(adminproto.GetPolicyDocumentRequest{Key: mine}); !doc.Success || doc.Document != tighter.Document {
 		t.Fatalf("the key's policy = %+v", doc)
 	}
-	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)).Change
+	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)).Change
 	if got.State != signerapi.ChangeStateApplied || got.GenerationID != approved.GenerationID || got.Policies != nil {
-		t.Fatalf("the agent reads %+v", got)
+		t.Fatalf("the client reads %+v", got)
 	}
 	again := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"}, nil)
 	if again.Success || again.Code != protocol.ResultCodeChangeNotPending {
@@ -122,26 +126,26 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 	}
 }
 
-// A rejection ends a change with the operator's reason, which its agent
+// A rejection ends a change with the operator's reason, which its client
 // reads, naming the operator as the decider. An approval of a change whose
 // base moved marks it stale instead, decided by no one, and changes nothing.
 func TestRejectionAndAStaleApproval(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	app := server.adminServices().adminApp()
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	first := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
-	second := fileAs(t, server, agent, proposal(base, "", signerapi.PolicyChangeDocument{Selector: policy.DefaultKey,
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	first := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	second := fileAs(t, server, deployer, proposal(base, "", signerapi.PolicyChangeDocument{Selector: policy.DefaultKey,
 		Document: policytest.MustDocument(noderole.RoleSigner, policy.DefaultKey, `{"max_fee_microalgos":"7000"}`)}), http.StatusCreated)
 
 	rejected := app.RejectChange(context.Background(), adminproto.RejectChangeRequest{ID: first.ID, Reason: "keep the fee ceiling", Principal: "operator"})
 	if !rejected.Success || rejected.Change.State != string(changequeue.StateRejected) || rejected.Change.DecidedBy != adminproto.ChangeDecidedByOperator {
 		t.Fatalf("reject = %+v", rejected)
 	}
-	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+first.ID, nil)).Change
+	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+first.ID, nil)).Change
 	if got.State != signerapi.ChangeStateRejected || got.Reason != "keep the fee ceiling" {
-		t.Fatalf("the agent reads %+v", got)
+		t.Fatalf("the client reads %+v", got)
 	}
 
 	if applied := app.ApplyPolicy(adminproto.ApplyPolicyRequest{
@@ -167,10 +171,10 @@ func TestRejectionAndAStaleApproval(t *testing.T) {
 // Without an audit log no change is approved: the approval is refused
 // before the change is reserved, and the change stays pending.
 func TestApprovalNeedsTheAuditLog(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	server, _, deployer := routeTestSigner(t)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	before := currentOperationID(t, server)
 
 	server.auditLog = nil
@@ -190,14 +194,14 @@ func TestApprovalNeedsTheAuditLog(t *testing.T) {
 // store's lineage before the next approval: one whose commit landed reads
 // as applied with its generation, and one whose commit never ran as failed.
 func TestAnInterruptedApprovalIsResolvedFromTheLineage(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	app := server.adminServices().adminApp()
 	ir := server.productRuntime()
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	landed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
-	never := fileAs(t, server, agent, proposal(base, "", signerapi.PolicyChangeDocument{Selector: policy.DefaultKey,
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	landed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	never := fileAs(t, server, deployer, proposal(base, "", signerapi.PolicyChangeDocument{Selector: policy.DefaultKey,
 		Document: policytest.MustDocument(noderole.RoleSigner, policy.DefaultKey, `{"max_fee_microalgos":"7000"}`)}), http.StatusCreated)
 
 	active, err := ir.ActivePaths()
@@ -241,9 +245,9 @@ func TestAnInterruptedApprovalIsResolvedFromTheLineage(t *testing.T) {
 	}
 }
 
-// enrollTestAgentKey enrolls a fresh key as an agent and returns the key,
+// enrollTestDeployerKey enrolls a fresh key as a client that may deploy and returns the key,
 // so a test can ask to enroll it again.
-func enrollTestAgentKey(t *testing.T, server *Signer, label string) ssh.PublicKey {
+func enrollTestDeployerKey(t *testing.T, server *Signer, label string) ssh.PublicKey {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -254,103 +258,158 @@ func enrollTestAgentKey(t *testing.T, server *Signer, label string) ssh.PublicKe
 		t.Fatal(err)
 	}
 	ir := server.productRuntime()
-	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, label, ""); err != nil {
+	if _, _, err := ir.QueueEnrollment(key, auth.RoleClient, label, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleAgent, label, ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleClient, label, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ir.SetClientDeploy(ssh.FingerprintSHA256(key), true); err != nil {
 		t.Fatal(err)
 	}
 	return key
 }
 
-// Revoking an agent ends its pending changes, audited as the operator's.
-func TestRevokingAnAgentRetiresItsChanges(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+// Revoking a client ends its pending changes, audited as the operator's.
+func TestRevokingAClientRetiresItsChanges(t *testing.T) {
+	server, _, deployer := routeTestSigner(t)
 	auditPath := useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 
-	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, agent); err != nil {
+	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, deployer); err != nil {
 		t.Fatal(err)
 	}
 	q, _ := server.productRuntime().Changes(time.Now())
 	if rec, _ := q.Lookup(filed.ID); rec.State != changequeue.StateRevoked || rec.Policies != nil {
-		t.Fatalf("the revoked agent's change = %+v", rec)
+		t.Fatalf("the revoked client's change = %+v", rec)
 	}
 	if entries := auditEntries(t, auditPath, "CHANGE_REVOKED"); len(entries) != 1 || entries[0]["change_id"] != filed.ID {
 		t.Fatalf("audit = %+v", entries)
 	}
 }
 
-// A key whose earlier changes outlived its revocation finds them ended
-// before it is enrolled again; until then no approval applies them.
-func TestEnrollingAKeyAgainRetiresItsEarlierChanges(t *testing.T) {
-	server, _, _ := routeTestSigner(t)
-	useTestAuditLog(t, server)
-	ir := server.productRuntime()
-	key := enrollTestAgentKey(t, server, "again")
-	agent := ssh.FingerprintSHA256(key)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
-
-	// The registry drops the key, and its changes' retirement is lost.
-	if _, _, err := ir.RevokeAuthorizedKey(agent); err != nil {
-		t.Fatal(err)
+// A change filed before its key was revoked, or before the grant was taken
+// away, is never approved, whatever is enrolled, imported or granted after,
+// and also when ending it then failed: enrolling the key leaves the change as
+// it is and gives no grant, so its approval is refused, and the next grant ends
+// it first, or is refused.
+func TestAChangeFiledBeforeARevocationIsNeverApproved(t *testing.T) {
+	enrolls := map[string]func(server *Signer, key ssh.PublicKey) error{
+		"approval": func(server *Signer, key ssh.PublicKey) error {
+			if _, _, err := server.productRuntime().QueueEnrollment(key, auth.RoleClient, "again", ""); err != nil {
+				return err
+			}
+			_, err := server.enrollmentService().Approve(adminserver.SessionContext{},
+				adminproto.ApproveEnrollmentRequest{Fingerprint: ssh.FingerprintSHA256(key), Role: auth.RoleClient, ShownLabel: "again"})
+			return err
+		},
+		"import": func(server *Signer, key ssh.PublicKey) error {
+			_, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(key)), "again")
+			return err
+		},
 	}
-	approval := server.adminServices().adminApp().ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256}, nil)
-	if approval.Success || approval.Code != protocol.ResultCodeChangeFilerNotEnrolled {
-		t.Fatalf("approval of an unenrolled agent's change = %+v", approval)
-	}
-
-	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "again", ""); err != nil {
-		t.Fatal(err)
-	}
-	confirmed := agentDigest("review", agent, mine)
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, ShownLabel: "again", DelegationDigest: confirmed}); err != nil {
-		t.Fatal(err)
-	}
-	q, _ := ir.Changes(time.Now())
-	if rec, _ := q.Lookup(filed.ID); rec.State != changequeue.StateRevoked {
-		t.Fatalf("the change after enrolling its key again = %+v", rec)
+	for enrolled, enroll := range enrolls {
+		for _, offFirst := range []bool{false, true} {
+			for _, endingFails := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, off first %v, ending fails %v", enrolled, offFirst, endingFails), func(t *testing.T) {
+					testEarlierChangeNeverApproved(t, enroll, offFirst, endingFails)
+				})
+			}
+		}
 	}
 }
 
-// An enrollment approval retried after its first attempt enrolled the key,
-// but could not clear the request, retires nothing: the changes the agent
-// filed once enrolled stay pending.
-func TestRetiringForAnEnrolledKeyEndsNothing(t *testing.T) {
+func testEarlierChangeNeverApproved(t *testing.T, enroll func(server *Signer, key ssh.PublicKey) error, offFirst, endingFails bool) {
+	server, _, _ := routeTestSigner(t)
+	useTestAuditLog(t, server)
+	key := enrollTestDeployerKey(t, server, "again")
+	deployer := ssh.FingerprintSHA256(key)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	state := changequeue.StateRevoked
+	refused := func(when, code string) {
+		t.Helper()
+		if !endingFails {
+			code = protocol.ResultCodeChangeNotPending
+		}
+		if result := approve(server, filed); result.Success || result.Code != code {
+			t.Fatalf("%s, the approval = %+v, want %s", when, result, code)
+		}
+		if rec := changeRecord(t, server, filed.ID); rec.State != state {
+			t.Fatalf("%s, the change is %s, want %s", when, rec.State, state)
+		}
+	}
+	if endingFails {
+		state = changequeue.StatePending
+		failRenameAfter(t, filepath.Base(server.adminServices().adminApp().Deps.KeyPaths().ChangeQueuePath()), 0)
+	}
+
+	if offFirst {
+		if err := setDeploy(server, deployer, false); (err != nil) != endingFails {
+			t.Fatalf("taking the grant away = %v", err)
+		}
+		refused("without the grant", protocol.ResultCodeDeployNotAllowed)
+	}
+	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, deployer); err != nil {
+		t.Fatal(err)
+	}
+	refused("revoked", protocol.ResultCodeChangeFilerNotEnrolled)
+	if err := enroll(server, key); err != nil {
+		t.Fatal(err)
+	}
+	refused("enrolled again", protocol.ResultCodeDeployNotAllowed)
+	if endingFails {
+		if err := setDeploy(server, deployer, true); err == nil || !strings.Contains(err.Error(), "was not allowed to deploy") {
+			t.Fatalf("the grant while the change cannot be ended = %v", err)
+		}
+		refused("once the grant is refused", protocol.ResultCodeDeployNotAllowed)
+	}
+
+	fsutil.TestHook = nil
+	if err := setDeploy(server, deployer, true); err != nil {
+		t.Fatal(err)
+	}
+	endingFails, state = false, changequeue.StateRevoked
+	refused("let deploy again", "")
+}
+
+// A key let deploy again before its revocation, or the grant's removal, gets to
+// ending its changes loses none: the grant ended those it filed before, and
+// the ones it filed since stay pending.
+func TestRetiringForAKeyThatMayDeployEndsNothing(t *testing.T) {
 	server, _, _ := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	ir := server.productRuntime()
-	key := enrollTestAgentKey(t, server, "enrolled")
-	agent := ssh.FingerprintSHA256(key)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	key := enrollTestDeployerKey(t, server, "enrolled")
+	deployer := ssh.FingerprintSHA256(key)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 
 	server.storeMutationLock.Lock()
-	err := server.adminServices().adminApp().RetireUnenrolledChangesLocked(context.Background(), auth.RoleAgent.PrincipalID(agent))
+	err := server.adminServices().adminApp().RetireChangesLocked(context.Background(), auth.RoleClient.PrincipalID(deployer))
 	server.storeMutationLock.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
 	q, _ := ir.Changes(time.Now())
 	if rec, _ := q.Lookup(filed.ID); rec.State != changequeue.StatePending {
-		t.Fatalf("an enrolled agent's change after a retirement = %+v", rec)
+		t.Fatalf("an enrolled client's change after a retirement = %+v", rec)
 	}
 }
 
 // An unlock resolves a change an interrupted approval left applying: the
 // reconcile it runs reads the lineage with the keyring it opened.
 func TestUnlockResolvesAnInterruptedApproval(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	ir := server.productRuntime()
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	active, err := ir.ActivePaths()
 	if err != nil {
 		t.Fatal(err)

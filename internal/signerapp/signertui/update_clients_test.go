@@ -4,11 +4,13 @@
 package tui
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -24,6 +26,7 @@ func TestEnrollmentChangedRefreshesClientsScreenOnly(t *testing.T) {
 	}{
 		{"enrolled clients", func(m Model) Model { m.viewState = ViewEnrolledClients; return m }, true},
 		{"revoke confirm", func(m Model) Model { m.viewState = ViewRevokeClientConfirm; return m }, true},
+		{"deploy confirm", func(m Model) Model { m.viewState = ViewDeployConfirm; return m }, true},
 		{"import key", func(m Model) Model { m.viewState = ViewImportClientKey; return m }, true},
 		{"request popup over enrolled clients", func(m Model) Model {
 			m.viewState = ViewEnrolledClients
@@ -97,6 +100,166 @@ func TestKeyListCShortcutOpensEnrolledClients(t *testing.T) {
 	next, _ = admin.handleAdminPanelKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
 	if next.(Model).viewState != ViewAdminPanel {
 		t.Fatalf("settings still binds c: view = %v", next.(Model).viewState)
+	}
+}
+
+// d on an enrolled key lets it deploy only once a dialog that says what that
+// allows is answered yes, and opens on CANCEL; on a key that may deploy it stops
+// it at once. The screen says how each went.
+func TestDeployKeyConfirmsOnlyTurningOn(t *testing.T) {
+	const fingerprint = "SHA256:RealRealRealRealRealRealRealRealRealReal123"
+	clients := func(mayDeploy bool) (Model, func(tea.Cmd) string) {
+		ipc, written := wireClient(t)
+		m := sizedForTest(t, Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, adminClient: ipc, clients: clientsState{
+			keys: []protocol.EnrolledKeyInfo{{Fingerprint: fingerprint, Label: "ops\u202elaptop", KeyType: "ssh-ed25519", MayDeploy: mayDeploy}},
+		}}, MinWidth, MinHeight)
+		return m, written
+	}
+	requireSent := func(written func(tea.Cmd) string, cmd tea.Cmd, mayDeploy bool) {
+		t.Helper()
+		var sent protocol.SetClientDeployMessage
+		if err := json.Unmarshal([]byte(written(cmd)), &sent); err != nil || sent.Fingerprint != fingerprint || sent.MayDeploy != mayDeploy {
+			t.Fatalf("sent %+v, %v; want %v", sent, err, mayDeploy)
+		}
+	}
+	yes := []func(m Model) (tea.Model, tea.Cmd){
+		func(m Model) (tea.Model, tea.Cmd) { return m.handleDeployConfirmKeys(runes("y")) },
+		func(m Model) (tea.Model, tea.Cmd) {
+			next, _ := m.handleDeployConfirmKeys(tea.KeyMsg{Type: tea.KeyTab})
+			return next.(Model).handleDeployConfirmKeys(tea.KeyMsg{Type: tea.KeyEnter})
+		},
+	}
+	for _, confirm := range yes {
+		m, written := clients(false)
+		next, cmd := m.handleEnrolledClientsKeys(runes("d"))
+		m = next.(Model)
+		if m.viewState != ViewDeployConfirm || cmd != nil {
+			t.Fatalf("d opened %v, sent %v", m.viewState, cmd != nil)
+		}
+		view := requireFits(t, m, MinWidth, MinHeight)
+		flat := strings.Join(strings.Fields(strings.ReplaceAll(view, "║", " ")), " ")
+		for _, want := range []string{"Key: " + fingerprint, `Label: "ops\u202elaptop"`, apadminapp.MayDeployEffect, "> CANCEL"} {
+			if !strings.Contains(flat, want) {
+				t.Fatalf("the dialog lacks %q:\n%s", want, view)
+			}
+		}
+		for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyEsc}, runes("n")} {
+			if next, cmd := m.handleDeployConfirmKeys(key); cmd != nil || next.(Model).viewState != ViewEnrolledClients {
+				t.Fatalf("%s on CANCEL: view %v, sent %v", key, next.(Model).viewState, cmd != nil)
+			}
+		}
+		next, cmd = confirm(m)
+		if next.(Model).viewState != ViewEnrolledClients || cmd == nil {
+			t.Fatal("a yes did not send it")
+		}
+		requireSent(written, cmd, true)
+	}
+
+	m, written := clients(true)
+	next, cmd := m.handleEnrolledClientsKeys(runes("d"))
+	if next.(Model).viewState != ViewEnrolledClients || cmd == nil {
+		t.Fatalf("d on a key that may deploy opened %v", next.(Model).viewState)
+	}
+	requireSent(written, cmd, false)
+
+	for want, msg := range map[string]SetClientDeployResultMsg{
+		"Client key " + fingerprint + " may deploy.":                    {Success: true, Fingerprint: fingerprint, MayDeploy: true},
+		"Client key " + fingerprint + " may not deploy.":                {Success: true, Fingerprint: fingerprint},
+		"Client key " + fingerprint + " may deploy now: disk full":      {Error: "disk full", Fingerprint: fingerprint, MayDeploy: true},
+		"Client key " + fingerprint + " may not deploy now: not synced": {Error: "not synced", Fingerprint: fingerprint},
+	} {
+		next, cmd := m.Update(msg)
+		if got := next.(Model); got.clients.status != want || cmd == nil {
+			t.Errorf("status = %q, want %q", got.clients.status, want)
+		}
+		requireFits(t, next.(Model), MinWidth, MinHeight)
+	}
+}
+
+// An answer that comes once the operator left the screen is shown on the
+// status bar, the outcome first; the screen is not loaded for it.
+func TestDeployAnswerOffTheScreenIsShown(t *testing.T) {
+	m := sizedForTest(t, approvalTestModel(ViewKeyList), MinWidth, MinHeight)
+	next, _ := m.Update(SetClientDeployResultMsg{Error: "the key may still deploy; repair the cause and try again", Fingerprint: "SHA256:RealRealRealRealRealRealRealRealRealReal123", MayDeploy: true})
+	got := next.(Model)
+	if got.viewState != ViewKeyList || got.clients.status != "" || got.clients.keysListID != "" {
+		t.Fatalf("view %v, clients %+v", got.viewState, got.clients)
+	}
+	if view := requireFits(t, got, MinWidth, MinHeight); !strings.Contains(view, "may deploy now") {
+		t.Fatalf("the answer is not shown:\n%s", view)
+	}
+}
+
+// The cursor stays on its key while the lists change under it, so d, r, a and x
+// act on the key the operator chose. A key an approval moves to the enrolled
+// keys keeps the cursor, and one that is gone leaves no row selected until the
+// cursor moves.
+func TestClientsCursorFollowsItsKey(t *testing.T) {
+	key := func(name string) protocol.EnrolledKeyInfo {
+		return protocol.EnrolledKeyInfo{Fingerprint: "SHA256:" + name, Role: "client", MayDeploy: true}
+	}
+	request := func(name string) protocol.PendingEnrollmentInfo {
+		return protocol.PendingEnrollmentInfo{Fingerprint: "SHA256:" + name, Role: "client"}
+	}
+	keys := func(names ...string) EnrolledKeysListMsg {
+		var msg EnrolledKeysListMsg
+		for _, name := range names {
+			msg.Keys = append(msg.Keys, key(name))
+		}
+		return msg
+	}
+	pending := func(names ...string) PendingEnrollmentsListMsg {
+		var msg PendingEnrollmentsListMsg
+		for _, name := range names {
+			msg.Requests = append(msg.Requests, request(name))
+		}
+		return msg
+	}
+	m := sizedForTest(t, Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected}, MinWidth, MinHeight)
+	press := func(k string) string {
+		t.Helper()
+		ipc, written := wireClient(t)
+		m.adminClient = ipc
+		next, cmd := m.handleEnrolledClientsKeys(runes(k))
+		m = next.(Model)
+		if cmd == nil {
+			return ""
+		}
+		return written(cmd)
+	}
+	m = updateModel(t, updateModel(t, m, keys("A", "B", "C")), pending())
+	press("j")
+	m = updateModel(t, m, pending("new"))
+	if sent := press("d"); !strings.Contains(sent, `"SHA256:B"`) {
+		t.Fatalf("d after a request arrived sent %q, want it for B", sent)
+	}
+	m = updateModel(t, m, keys("B", "C"))
+	if press("r"); m.viewState != ViewRevokeClientConfirm || m.clients.confirmKey != "SHA256:B" {
+		t.Fatalf("r opened %v for %q, want B", m.viewState, m.clients.confirmKey)
+	}
+	m.viewState = ViewEnrolledClients
+
+	// B is revoked elsewhere: no key acts until the cursor moves.
+	m = updateModel(t, m, keys("C"))
+	view := requireFits(t, m, MinWidth, MinHeight)
+	if strings.Contains(view, "> SHA256") || strings.Contains(view, "Deploy:") {
+		t.Fatalf("a row is selected though its key is gone:\n%s", view)
+	}
+	for _, k := range []string{"d", "r", "a", "x"} {
+		if sent := press(k); sent != "" || m.viewState != ViewEnrolledClients || m.enrollmentApproval.request != nil {
+			t.Fatalf("%s acted with no row selected: sent %q, view %v", k, sent, m.viewState)
+		}
+	}
+	press("j")
+	if sent := press("d"); !strings.Contains(sent, `"SHA256:C"`) {
+		t.Fatalf("d once the cursor moved sent %q, want it for C", sent)
+	}
+
+	// An approval moves the request to the enrolled keys, one list at a time.
+	press("k")
+	m = updateModel(t, updateModel(t, m, pending()), keys("C", "new"))
+	if press("r"); m.clients.confirmKey != "SHA256:new" {
+		t.Fatalf("after the approval r is for %q, want the approved key", m.clients.confirmKey)
 	}
 }
 

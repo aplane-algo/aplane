@@ -18,9 +18,9 @@ import (
 // yet durable, its outcome is read from the name's file alone, so the
 // operator's import and removal leave a held name alone.
 
-// heldNameMessage is the refusal of a write to a name an agent's change
+// heldNameMessage is the refusal of a write to a name a client's change
 // holds.
-const heldNameMessage = "an agent's approved change to this name is still being recorded; retry shortly"
+const heldNameMessage = "a client's approved change to this name is still being recorded; retry shortly"
 
 // ListCosignerReferences lists the node's cosigner references and every
 // entry of the reference directory that is not a valid one.

@@ -54,7 +54,7 @@ type DeploymentStatusRequest struct {
 // people who run it.
 type DeploymentStatus struct {
 	State DeploymentState `json:"state"`
-	// Agent is the agent, as its nodes name it: agent:SHA256:<fingerprint>.
+	// Agent is the agent, as its nodes name it: client:SHA256:<fingerprint>.
 	Agent string `json:"agent"`
 	Plan  Plan   `json:"plan"`
 	// OpenChanges is how many changes of the agent's an operator can still

@@ -1,7 +1,7 @@
 # Connection Revocation Machine-Checkable Model
 
-> Status: TLC checked with `Keys = {k1, k2, k3}` and the client and agent
-> roles under key symmetry; the recorded positive run generated 23,124
+> Status: TLC checked with `Keys = {k1, k2, k3}` and the client role
+> and a second role under key symmetry; the recorded positive run generated 23,124
 > distinct reachable states at depth 18 with no counterexamples, and the
 > deep run (`connection_revocation_deep.cfg`, four keys) 250,265 distinct
 > states at depth 22. Three expected-failure negative controls must keep
@@ -50,7 +50,7 @@ that holds its key.
   `Server.RevokeConnectionsForFingerprint`: it sets the flag of every
   tracked connection of the key under the store mutation lock and then
   `sshConnsMu`; under the same hold, after the flags, it retires the revoked
-  agents' pending changes (`change_queue.tla`'s `RevokePass`); closing the
+  keys' pending changes (`change_queue.tla`'s `RetirePass`); closing the
   connections follows outside the lock.
   `RevokeAll` and `FlagAll` are `RevokeAllAuthorizedKeys`,
   `Service.RevokeAll` and `Server.RevokeAllConnections`; revoke-all runs no
@@ -58,9 +58,10 @@ that holds its key.
 - `Admit` is `keyadmin.Service.lockAdmittedMutation`: a store mutation
   (generation, deletion) is admitted only on a connection whose flag is not
   set, checked under the store mutation lock. It also stands for
-  `admin.Service.admitAgentLocked`, which admits an agent's change-queue
+  `admin.Service.admitClientLocked`, which admits a client's change-queue
   mutation (filing, withdrawal) under the same lock on the same flag, and
-  besides requires the signer unlocked and the key still enrolled. A mutation admitted before a
+  besides requires the signer unlocked and out of recovery, and the key still
+  enrolled and allowed to deploy. A mutation admitted before a
   flag pass therefore commits before the revocation is answered, and one
   after it is refused, even when the key has been enrolled again since: the
   flag is never cleared (`auth.Revocation`). A client's deletion
@@ -101,7 +102,8 @@ keep the load-bearing guards load-bearing:
 
 Validated by mutation: re-checking at `Track` that the key is enrolled in
 any role rather than the connection's (the key is revoked as a client and
-enrolled as an agent while a client connection's handshake is in flight)
+enrolled in the second role while a client connection's handshake is in
+flight)
 violates CR2 at depth 6; running the flag pass before the registry publish
 violates CR2 at depth 4, since a connection tracked between the two
 survives; and a flag pass or revoke-all pass that flags nothing violates
@@ -171,8 +173,8 @@ harness asserts those expectations.
   (`TestRevokedConnectionIsRefusedAtMutationAdmission`), and
   `internal/signerapp/daemon/http_auth_test.go`
   (`TestProductAuthenticatorChecksTheConnectionsRoleAndFlag`). End to end,
-  `test/integration/agent_generation_test.go`
-  (`TestRevokedAgentsPausedGenerationFails`) pauses an agent's generation
+  `test/integration/client_generation_test.go`
+  (`TestRevokedClientsPausedGenerationFails`) pauses a client's generation
   before admission, revokes its key or every key, re-enrolls it, and
   finishes the request: it never completes, and a fresh generation takes
   its label. The pause is in the request body, so the connection's end

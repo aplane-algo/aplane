@@ -1,0 +1,16 @@
+{
+  "change": {
+    "id": "chg-5c1d2e3f4a5b6c7d",
+    "request_id": "deploy-7f3a-0001",
+    "kind": "policies",
+    "state": "rejected",
+    "selectors": [
+      "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM"
+    ],
+    "content_sha256": "cad27f0edadddf5be77cf717dc4d35f24a2b137530d54f344bef9bdcfc83f4bc",
+    "created_at": "2026-12-18T12:00:00Z",
+    "expires_at": "2026-12-25T12:00:00Z",
+    "state_changed_at": "2026-12-19T09:30:00Z",
+    "reason": "keep the fee ceiling at 2000"
+  }
+}

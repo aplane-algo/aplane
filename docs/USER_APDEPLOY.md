@@ -9,19 +9,17 @@ on LocalNet. [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md) is the
 reference for every field, status and code; it is written to an assistant, but
 it is the same tool. `apdeploy` is experimental.
 
-`apdeploy` works at each node in the agent role. An agent is a delegate acting
-for the node's operator. Its authority is delegated and bounded: it reads
-public inventory, generates keys under the agent rules and files changes.
-Every change it files waits for the operator's review, unless the operator
-sets the node to take an agent's changes directly. It never signs or
-administers. A person or a program may hold the role.
+`apdeploy` works at each node as an enrolled client, with an SSH key of its
+own. It reads public inventory, generates keys and files changes. Every change
+it files waits for the node's operator to approve it. It asks for no signature
+and administers nothing.
 
 Three kinds of people take part. One person may be all of them.
 
 | Who | Does |
 |---|---|
 | You, with `apdeploy` | Write the files, plan, apply, read the status |
-| A node's operator, with `apadmin` | Enrolls your agent key, reviews your changes, approves signings |
+| A node's operator, with `apadmin` | Enrolls your agent key and lets it deploy, reviews your changes, approves signings |
 | An account's holder, with `apshell` | Funds, rekeys and spends |
 
 Placeholders are in capitals, such as `TREASURY_ADDRESS` or `CHANGE_ID`.
@@ -94,36 +92,32 @@ apadmin clients list
 ```
 
 The operator compares the whole fingerprint with the one `init` printed, and
-reads what approving gives the agent: on a new node, no key. `list` prints the
-arguments to approve with:
+approves it with the line `list` prints. An enrolled key may not deploy until
+the operator lets it, which `apadmin` asks to confirm:
 
 ```bash
-apadmin clients approve AGENT_FINGERPRINT --role agent --shown-label='LABEL' --delegation-digest DIGEST
+apadmin clients approve AGENT_FINGERPRINT --shown-label='LABEL'
+apadmin clients deploy on AGENT_FINGERPRINT
 ```
 
-### Status, review and direct
+### Status
 
 ```bash
 apdeploy nodes
 ```
 
 ```text
-NODE              STATUS  NODE ROLE  STATE     AGENT ROLE  CHANGES
-finance-cosigner  ok      cosigner   unlocked  agent       review
-finance-signer    ok      signer     unlocked  agent       review
+NODE              STATUS  NODE ROLE  STATE
+finance-cosigner  ok      cosigner   unlocked
+finance-signer    ok      signer     unlocked
 ```
 
-`CHANGES` says how your changes take effect on the node:
+`ok` says the node holds your key, not that it may deploy there: a plan says
+`deploy_not_allowed` for a node whose operator has not let it.
 
-- `review`, the default: each change waits until the operator approves it in
-  `apadmin`. Keys you generate exist at once.
-- `direct`: the node applies a change as soon as you file it, with nobody's
-  review. The operator sets this in `apadmin`'s Settings screen, or with
-  `apadmin settings set agent_changes direct`, which asks on the terminal
-  first.
-
-Keep a cosigner on `review`. Its policy is the only thing that stops what it
-signs, so a second person should read every change to it.
+Each change you file waits until the node's operator approves it in `apadmin`.
+Keys you generate exist at once. A cosigner's policy is the only thing that
+stops what it signs, so a second person should read every change to it.
 
 ### Reading a node
 
@@ -953,10 +947,11 @@ account, and never deletes a key. It never approves its own changes, and it is
 no admin: it reaches a node only over SSH with its agent key. People do the
 rest, as the status says.
 
-While a node enrolls the agent, it can propose policies for the keys it made.
-When the work is over, each operator revokes it:
+While a node lets the agent's key deploy, it can propose changes there.
+When the work is over, each operator takes that away, or revokes the key:
 
 ```bash
+apadmin clients deploy off AGENT_FINGERPRINT
 apadmin clients revoke AGENT_FINGERPRINT
 ```
 

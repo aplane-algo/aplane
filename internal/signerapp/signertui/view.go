@@ -452,6 +452,8 @@ func (m Model) renderViewContent() string {
 		content = m.renderEnrolledClients()
 	case ViewRevokeClientConfirm:
 		content = m.renderRevokeClientConfirm()
+	case ViewDeployConfirm:
+		content = m.renderDeployConfirm()
 	case ViewImportClientKey:
 		content = m.renderImportClientKey()
 	case ViewLockConfirm:
@@ -462,8 +464,6 @@ func (m Model) renderViewContent() string {
 		content = m.renderDisplaceConfirm()
 	case ViewAdminPanel:
 		content = m.renderAdminPanel()
-	case ViewAgentChangesConfirm:
-		content = m.renderAgentChangesConfirm()
 	case ViewAutoApproveConfirm:
 		content = m.renderAutoApproveConfirm()
 	case ViewChanges:
@@ -500,10 +500,6 @@ func (m Model) renderViewContent() string {
 		content = m.renderBackupDeleteConfirm()
 	case ViewBackupUndoConfirm:
 		content = m.renderBackupUndoConfirm()
-	case ViewRollbackDelegationConfirm:
-		content = m.renderRollbackDelegationConfirm()
-	case ViewAgentEnrollmentConfirm:
-		content = m.renderAgentEnrollmentConfirm()
 	case ViewBackupExport:
 		content = m.renderBackupExport()
 	case ViewBackupImport:

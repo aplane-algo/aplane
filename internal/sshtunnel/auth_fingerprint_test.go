@@ -439,7 +439,7 @@ func TestRequiredIdentityFileEnrollsOnlyTheFilesKey(t *testing.T) {
 	missing := filepath.Join(dir, "missing_id")
 	client := NewClient(host, port, missing, known)
 	client.RequireIdentityFile()
-	if result, err := client.RequestEnrollment(ctx, auth.RoleAgent, ""); !errors.Is(err, ErrNoIdentityKey) {
+	if result, err := client.RequestEnrollment(ctx, auth.RoleClient, ""); !errors.Is(err, ErrNoIdentityKey) {
 		t.Fatalf("RequestEnrollment() = %+v, %v; want ErrNoIdentityKey", result, err)
 	}
 	if err := client.ConnectWithKey(ctx); !errors.Is(err, ErrNoIdentityKey) {
@@ -457,7 +457,7 @@ func TestRequiredIdentityFileEnrollsOnlyTheFilesKey(t *testing.T) {
 	_, public, identity := generateClientIdentityFile(t, dir)
 	client = NewClient(host, port, identity, known)
 	client.RequireIdentityFile()
-	result, err := client.RequestEnrollment(ctx, auth.RoleAgent, "builder")
+	result, err := client.RequestEnrollment(ctx, auth.RoleClient, "builder")
 	if err != nil || !result.Pending || result.Fingerprint != ssh.FingerprintSHA256(public) {
 		t.Fatalf("RequestEnrollment() = %+v, %v; want a pending request for the file's key", result, err)
 	}

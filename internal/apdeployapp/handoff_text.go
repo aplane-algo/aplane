@@ -43,7 +43,7 @@ func stepNotes(steps []HumanStep, agent string) []string {
 		}
 	}
 	return append(notes,
-		termsafe.Line(agent)+" generated these keys. While a node enrolls it, it can propose their policies, or set them where agent changes are direct. Revoke it on each node when provisioning is over.",
+		termsafe.Line(agent)+" generated these keys. While a node enrolls it, it can propose changes for its operator to approve. Revoke it on each node when provisioning is over.",
 		"apdeploy does not see access tokens, balances, or whether the accounts can spend.")
 }
 

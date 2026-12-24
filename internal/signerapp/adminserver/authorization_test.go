@@ -146,6 +146,12 @@ func TestAdminHandlersWithoutBoundRuntimeReturnProtocolError(t *testing.T) {
 			},
 		},
 		{
+			name: "set client deploy",
+			handle: func(session *Session) {
+				session.HandleSetClientDeploy(&protocol.SetClientDeployMessage{BaseMessage: protocol.BaseMessage{ID: "request-1"}, Fingerprint: "SHA256:x", MayDeploy: true})
+			},
+		},
+		{
 			name: "revoke all enrolled keys",
 			handle: func(session *Session) {
 				session.HandleRevokeAllEnrolledKeys(&protocol.RevokeAllEnrolledKeysMessage{BaseMessage: protocol.BaseMessage{ID: "request-1"}})

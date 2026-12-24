@@ -75,6 +75,11 @@ const (
 	// Nothing was deleted; it can succeed once an operator prunes the archive.
 	ErrCodeDeletedArchiveFull = "deleted_archive_full"
 
+	// ErrCodeDeployNotAllowed refuses a request to a deployment route from a
+	// client key the operator has not allowed to deploy on this node. The
+	// message names the key; the operator allows it in apadmin.
+	ErrCodeDeployNotAllowed = "deploy_not_allowed"
+
 	// ErrCodePolicySnapshotChanged refuses a policy read that named a
 	// snapshot the node has moved on from: its policy, ASA set or network
 	// mapping changed. Read the context again.
@@ -97,11 +102,11 @@ const (
 	ErrCodeNoChange = "no_change"
 
 	// ErrCodeChangeConflict refuses a filing whose request ID was used for
-	// other content, or that names a key one of the agent's pending changes
+	// other content, or that names a key one of the client's pending changes
 	// names: withdraw that one first.
 	ErrCodeChangeConflict = "change_conflict"
 
-	// ErrCodeChangeQueueFull refuses a filing over the agent's or the
+	// ErrCodeChangeQueueFull refuses a filing over the client's or the
 	// node's limit of open changes. Retry after some are reviewed.
 	ErrCodeChangeQueueFull = "change_queue_full"
 
@@ -113,9 +118,4 @@ const (
 	// already uses, for another key or for an entry that is not a valid
 	// reference.
 	ErrCodeReferenceInUse = "reference_in_use"
-
-	// ErrCodeAgentChangesChanged refuses an asset filing during which the
-	// node's agent_changes mode changed, either way; nothing was filed.
-	// Read /status and submit again.
-	ErrCodeAgentChangesChanged = "agent_changes_changed"
 )

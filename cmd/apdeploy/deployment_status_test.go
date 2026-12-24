@@ -85,8 +85,8 @@ func addressOf(t *testing.T, node *fakenode.Node, label string) string {
 func TestDeploymentStatus(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, control, urls := fakeNodes(t, dir)
-	vault.SetDirect(true)
-	control.SetDirect(true)
+	vault.ApproveAtOnce(true)
+	control.ApproveAtOnce(true)
 	file := planWorkspace(t, statusDeployment)
 	resolved := filepath.Join(filepath.Dir(file), "deployment.resolved.yaml")
 	writes := func() int { return len(vault.Writes()) + len(control.Writes()) }
@@ -178,8 +178,8 @@ func TestDeploymentStatus(t *testing.T) {
 func TestDeploymentStatusRefusesAResolvedPath(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, control, _ := fakeNodes(t, dir)
-	vault.SetDirect(true)
-	control.SetDirect(true)
+	vault.ApproveAtOnce(true)
+	control.ApproveAtOnce(true)
 	file := planWorkspace(t, planDeployment)
 	workspace := filepath.Dir(file)
 	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitOK {
@@ -217,7 +217,7 @@ func TestDeploymentStatusExitCodes(t *testing.T) {
 		t.Fatalf("a locked node = %+v", got)
 	}
 	vault.SetLocked(false)
-	vault.AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
+	vault.AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
 	if got := runApdeploy(t, "", "-d", dir, "status", file); got.code != exitFailed || !strings.HasPrefix(got.stdout, "CONFLICT") || strings.Contains(got.stdout, "Run apply, for") {
 		t.Fatalf("a conflict = %+v", got)
 	}
@@ -232,9 +232,9 @@ func TestRenderDeploymentStatus(t *testing.T) {
 	padding := strings.Repeat(" ", 200) + "Forged row"
 	digest := strings.Repeat("ab", 32)
 	status := apdeployapp.DeploymentStatus{
-		State: apdeployapp.StatePending, Agent: "agent:" + hostile, OpenChanges: 1,
+		State: apdeployapp.StatePending, Agent: "client:" + hostile, OpenChanges: 1,
 		Plan: apdeployapp.Plan{
-			Nodes: []apdeployapp.NodeSummary{{Name: "vault", Endpoint: "v", URL: "ssh://v:22", Role: "signer", Read: apdeployapp.NodeOK, AgentChanges: hostile, DefaultSHA256: hostile}},
+			Nodes: []apdeployapp.NodeSummary{{Name: "vault", Endpoint: "v", URL: "ssh://v:22", Role: "signer", Read: apdeployapp.NodeOK, DefaultSHA256: hostile}},
 			Ops:   []apdeployapp.Op{{ID: "rekey:mainnet/@vault.a", Node: "vault", Kind: apdeployapp.OpRekey, Status: apdeployapp.StatusWaiting, Code: apdeployapp.CodeRekeyPending}},
 		},
 		Handoff: []apdeployapp.NodeHandoff{{Node: "vault", HostKeys: []string{"SHA256:k"}, Keys: []apdeployapp.KeyHandoff{

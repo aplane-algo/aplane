@@ -332,7 +332,6 @@ func TestProtocolKeyTypeListsCarryDeprecation(t *testing.T) {
 func TestProtocolChangeSummaryCarriesWhoDecided(t *testing.T) {
 	for decidedBy, want := range map[string]string{
 		adminproto.ChangeDecidedByOperator: `"decided_by":"operator"`,
-		adminproto.ChangeDecidedByAgent:    `"decided_by":"agent"`,
 		"":                                 "",
 	} {
 		wire, err := json.Marshal(protocolChangeSummary(adminproto.ChangeSummary{ID: "chg-1", DecidedBy: decidedBy}))

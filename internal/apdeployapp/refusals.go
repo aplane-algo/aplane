@@ -45,7 +45,6 @@ var refusals = map[string]refusal{
 
 	// The node moved on since it was read. Nothing was written.
 	signerapi.ErrCodePolicySnapshotChanged: {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
-	signerapi.ErrCodeAgentChangesChanged:   {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
 	signerapi.ErrCodeNoChange:              {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
 	signerapi.ErrCodeAssetInSet:            {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
 
@@ -60,6 +59,8 @@ var refusals = map[string]refusal{
 	signerapi.ErrCodeInternal:     {status: StatusBlocked, code: CodeNodeUnhealthy, stop: true},
 	signerapi.ErrCodeLocked:       {status: StatusBlocked, code: CodeNodeLocked, stop: true},
 	signerapi.ErrCodeUnauthorized: {status: StatusBlocked, code: CodeAgentRevoked, stop: true},
+	// The operator took the grant to deploy away while the run wrote.
+	signerapi.ErrCodeDeployNotAllowed: {status: StatusBlocked, code: CodeDeployNotAllowed, stop: true},
 
 	signerapi.ErrCodeCosignerRequired:         unexpectedRefusal,
 	signerapi.ErrCodeRekeyTargetNotListed:     unexpectedRefusal,

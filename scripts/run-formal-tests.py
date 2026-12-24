@@ -12,6 +12,13 @@ mismatch fails the build with instructions, so a spec edit that changes the
 state space must consciously update the recorded metrics (and the roadmap
 table that mirrors them). This also catches accidental state-space explosions.
 
+An entry whose count is not reproducible here says ``"completion_only": true``
+and records neither: it must complete without a counterexample, and its count
+is not checked. That is for a configuration under both SYMMETRY and VIEW,
+where the count depends on the order of exploration, too large to record on
+the one worker the runner uses. A negative control always records its
+counterexample.
+
 Usage:
   scripts/run-formal-tests.py                # docs/formal/metrics.json
   scripts/run-formal-tests.py --deep         # docs/formal/metrics_deep.json
@@ -65,6 +72,17 @@ def find_jar() -> Path:
         "Error: tla2tools.jar not found. "
         "Set TLA2TOOLS_JAR=/path/to/tla2tools.jar."
     )
+
+
+def check_entry(entry: dict) -> str | None:
+    """Return what is wrong with a completion_only entry, or None."""
+    if not entry.get("completion_only"):
+        return None
+    if "expected_invariant_violation" in entry:
+        return "completion_only is not for a negative control"
+    if "distinct_states" in entry or "depth" in entry:
+        return "completion_only records no distinct_states or depth"
+    return None
 
 
 def run_entry(jar: Path, entry: dict) -> list[str]:
@@ -128,6 +146,8 @@ def run_entry(jar: Path, entry: dict) -> list[str]:
         sys.stdout.write(output)
         problems.append(f"{label}: TLC did not complete cleanly (see output above)")
         return problems
+    if entry.get("completion_only"):
+        return problems
 
     summary = SUMMARY_RE.search(output)
     depth = DEPTH_RE.search(output)
@@ -182,6 +202,9 @@ if __name__ == "__main__":
     metrics_name = "metrics_deep.json" if args.deep else "metrics.json"
     metrics_path = FORMAL_DIR / metrics_name
     entries = json.loads(metrics_path.read_text())
+    for entry in entries:
+        if problem := check_entry(entry):
+            sys.exit(f"{metrics_name}: {entry.get('cfg', entry['spec'])}: {problem}")
     selected = shard_entries(entries, *args.shard) if args.shard else entries
     jar = find_jar()
     failures: list[str] = []

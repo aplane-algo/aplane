@@ -73,6 +73,9 @@ jobs:
       - name: Test the race test split
         run: python3 -I scripts/test-run-race-tests.py
 
+      - name: Test the formal runner's checks
+        run: python3 -I scripts/test-run-formal-tests.py
+
   zerosignal:
     name: ZeroSignal Plugin
     runs-on: ubuntu-latest

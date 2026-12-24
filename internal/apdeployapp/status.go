@@ -8,20 +8,17 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // NodeStatusCode is how a node's status read ended.
 type NodeStatusCode string
 
 const (
-	// NodeOK: the node answered, and holds the agent's key in the agent role.
+	// NodeOK: the node answered, and holds the agent's key.
 	NodeOK NodeStatusCode = "ok"
-	// NodeNotAgent: the node answered, but holds the agent's key in another
-	// role (Role), one apdeploy cannot work in.
-	NodeNotAgent NodeStatusCode = "not_agent"
 	// NodeNotEnrolled: the node refused the agent's key. Its enrollment may
 	// be pending, rejected or revoked; the node does not say which.
 	NodeNotEnrolled NodeStatusCode = "not_enrolled"
@@ -35,8 +32,8 @@ const (
 )
 
 // NodeStatus is one node's status as the agent sees it. The fields after
-// Detail come from the node's /status, read when Code is NodeOK or
-// NodeNotAgent; they and Detail are the node's text.
+// Detail come from the node's /status, read when Code is
+// NodeOK; they and Detail are the node's text.
 type NodeStatus struct {
 	Node string         `json:"node"`
 	Code NodeStatusCode `json:"code"`
@@ -45,11 +42,6 @@ type NodeStatus struct {
 
 	NodeRole string `json:"node_role,omitempty"`
 	State    string `json:"state,omitempty"`
-	// Role is the role the node holds the agent's key in.
-	Role string `json:"role,omitempty"`
-	// AgentChanges is how the agent's changes take effect there: "review"
-	// (its operator approves each) or "direct".
-	AgentChanges string `json:"agent_changes,omitempty"`
 }
 
 // StatusRequest names the node to read, or none for every node.
@@ -99,16 +91,16 @@ func (a *Agent) nodeStatus(ctx context.Context, node Node) NodeStatus {
 		status.Code, status.Detail = nodeErrorCode(err), err.Error()
 		return status
 	}
-	status.NodeRole, status.State, status.Role, status.AgentChanges = answer.NodeRole, answer.State, answer.Role, answer.AgentChanges
+	status.NodeRole, status.State = answer.NodeRole, answer.State
 	status.Code = NodeOK
-	if answer.Role != string(auth.RoleAgent) {
-		status.Code = NodeNotAgent
-	}
 	return status
 }
 
 func nodeErrorCode(err error) NodeStatusCode {
+	var status *signerclient.HTTPStatusError
 	switch {
+	case errors.As(err, &status) && status.Code == signerapi.ErrCodeDeployNotAllowed:
+		return NodeDeployNotAllowed
 	case errors.Is(err, sshtunnel.ErrKeyNotEnrolled):
 		return NodeNotEnrolled
 	case errors.Is(err, sshtunnel.ErrHostKeyMismatch):

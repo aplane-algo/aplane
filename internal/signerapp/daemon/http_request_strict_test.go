@@ -280,7 +280,7 @@ func fillEveryField(t *testing.T, v reflect.Value) {
 }
 
 // The request fixtures pin the request shapes of the SDKs (signerapi) and of
-// the agent routes (agentapi); each decodes strictly.
+// the deployment routes (deployapi); each decodes strictly.
 func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 	fixtures := map[string]func() any{
 		"signerapi/group_sign_request_mixed.json":            func() any { return &signerapi.GroupSignRequest{} },
@@ -292,15 +292,15 @@ func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 		"signerapi/rotating_prepare_request.json":            func() any { return &signerapi.RotatingPrepareRequest{} },
 		"signerapi/rotating_sign_request.json":               func() any { return &signerapi.RotatingSignRequest{} },
 		"signerapi/admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
-		"agentapi/account_authorizers_request.json":          func() any { return &signerapi.AccountAuthorizersRequest{} },
-		"agentapi/admin_generate_compare_request.json":       func() any { return &signerapi.AdminGenerateCompareRequest{} },
-		"agentapi/asset_lookup_request.json":                 func() any { return &signerapi.AssetLookupRequest{} },
-		"agentapi/change_file_request.json":                  func() any { return &signerapi.FileChangeRequest{} },
-		"agentapi/change_file_request_asset.json":            func() any { return &signerapi.FileChangeRequest{} },
-		"agentapi/change_file_request_reference.json":        func() any { return &signerapi.FileChangeRequest{} },
+		"deployapi/account_authorizers_request.json":         func() any { return &signerapi.AccountAuthorizersRequest{} },
+		"deployapi/admin_generate_compare_request.json":      func() any { return &signerapi.AdminGenerateCompareRequest{} },
+		"deployapi/asset_lookup_request.json":                func() any { return &signerapi.AssetLookupRequest{} },
+		"deployapi/change_file_request.json":                 func() any { return &signerapi.FileChangeRequest{} },
+		"deployapi/change_file_request_asset.json":           func() any { return &signerapi.FileChangeRequest{} },
+		"deployapi/change_file_request_reference.json":       func() any { return &signerapi.FileChangeRequest{} },
 	}
 	contracts := filepath.Join("..", "..", "..", "test", "contracts")
-	for _, suite := range []string{"signerapi", "agentapi"} {
+	for _, suite := range []string{"signerapi", "deployapi"} {
 		entries, err := os.ReadDir(filepath.Join(contracts, suite))
 		if err != nil {
 			t.Fatal(err)
@@ -454,7 +454,7 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 			return err
 		},
 		func() error {
-			_, err := client.AccountAuthorizers(ctx, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: "HELD", Accounts: []string{"ACCT"}})
+			_, err := client.AccountAuthorizers(ctx, signerapi.AccountAuthorizersRequest{Network: "testnet", Accounts: []string{"ACCT"}})
 			return err
 		},
 		func() error {

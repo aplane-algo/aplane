@@ -119,12 +119,8 @@ const MaxAuthorizerAccounts = 16
 // /accounts/authorizers.
 type AccountAuthorizersRequest struct {
 	Network string `json:"network"`
-	// Key names a key the caller generated, as the node names its keys. It
-	// admits the caller, as it does for a key's policy read; it does not
-	// scope the accounts: an agent with one key may read any account's
-	// authorizer, which is public chain data.
-	Key string `json:"key"`
-	// Accounts are 1 to MaxAuthorizerAccounts distinct Algorand addresses.
+	// Accounts are 1 to MaxAuthorizerAccounts distinct Algorand addresses,
+	// any account's: an authorizer is public chain data.
 	Accounts []string `json:"accounts"`
 }
 
@@ -133,8 +129,6 @@ func (r AccountAuthorizersRequest) Validate() error {
 	switch {
 	case r.Network == "":
 		return errors.New("network is required")
-	case r.Key == "":
-		return errors.New("key is required")
 	case len(r.Accounts) == 0 || len(r.Accounts) > MaxAuthorizerAccounts:
 		return fmt.Errorf("accounts must name 1 to %d addresses", MaxAuthorizerAccounts)
 	}

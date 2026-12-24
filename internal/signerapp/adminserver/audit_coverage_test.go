@@ -116,6 +116,7 @@ var auditedByService = map[string]string{
 	protocol.MsgTypeUpdateAdminSetting:    "signerapp/admin",
 	protocol.MsgTypeChangeStorePass:       "signerapp/storeadmin",
 	protocol.MsgTypeRevokeEnrolledKey:     "signerapp/enrollment",
+	protocol.MsgTypeSetClientDeploy:       "signerapp/enrollment",
 	protocol.MsgTypeRevokeAllEnrolledKeys: "signerapp/enrollment",
 	protocol.MsgTypeApproveEnrollment:     "signerapp/enrollment",
 	protocol.MsgTypeRejectEnrollment:      "signerapp/enrollment",
@@ -165,7 +166,7 @@ var unaudited = map[string]bool{
 	protocol.MsgTypeListChanges:            true,
 	protocol.MsgTypeGetChangeReview:        true,
 	protocol.MsgTypeGetChangeDocument:      true,
-	protocol.MsgTypeListDeploymentAgents:   true,
+	protocol.MsgTypeListDeploymentClients:  true,
 	protocol.MsgTypeInspectDeployment:      true,
 }
 

@@ -48,11 +48,11 @@ func TestReferenceDigestCoversEveryField(t *testing.T) {
 	}
 	// A retry files the same content, so it replays; another key under
 	// the request ID is a conflict.
-	q, rec := mustFile(t, &Queue{}, referenceFiling(agentA, "req-1", "ops", 0xab), t0)
-	if got, found, err := q.Replay(referenceFiling(agentA, "req-1", "ops", 0xab)); err != nil || !found || got.ID != rec.ID {
+	q, rec := mustFile(t, &Queue{}, referenceFiling(clientA, "req-1", "ops", 0xab), t0)
+	if got, found, err := q.Replay(referenceFiling(clientA, "req-1", "ops", 0xab)); err != nil || !found || got.ID != rec.ID {
 		t.Fatalf("replay: %+v found=%v err=%v", got, found, err)
 	}
-	if _, _, err := q.Replay(referenceFiling(agentA, "req-1", "ops", 0xcd)); !errors.Is(err, ErrRequestConflict) {
+	if _, _, err := q.Replay(referenceFiling(clientA, "req-1", "ops", 0xcd)); !errors.Is(err, ErrRequestConflict) {
 		t.Fatalf("another key: err = %v", err)
 	}
 }
@@ -62,7 +62,7 @@ func TestReferenceDigestCoversEveryField(t *testing.T) {
 // nothing of another kind; a filer's second pending change to a name is a
 // conflict, another filer's is not.
 func TestReferenceFilingsAreChecked(t *testing.T) {
-	q, _ := mustFile(t, &Queue{}, referenceFiling(agentA, "", strings.Repeat("a", MaxReferenceNameLength), 0xab), t0)
+	q, _ := mustFile(t, &Queue{}, referenceFiling(clientA, "", strings.Repeat("a", MaxReferenceNameLength), 0xab), t0)
 	for name, mutate := range map[string]func(*Filing){
 		"upper case":     func(f *Filing) { f.Reference.Name = "Ops" },
 		"spaces":         func(f *Filing) { f.Reference.Name = " ops" },
@@ -76,30 +76,30 @@ func TestReferenceFilingsAreChecked(t *testing.T) {
 		"no id":          func(f *Filing) { f.Reference.WitnessKeyID = "" },
 		"not a key":      func(f *Filing) { f.Reference.WitnessKeyID, f.Reference.PublicKeyHex = "", "abcd" },
 		"no reference":   func(f *Filing) { f.Reference = nil },
-		"an asset too":   func(f *Filing) { f.Asset = assetFiling(agentA, "", 7).Asset },
-		"documents too":  func(f *Filing) { f.Policies = filing(agentA, "", "KEYA").Policies },
+		"an asset too":   func(f *Filing) { f.Asset = assetFiling(clientA, "", 7).Asset },
+		"documents too":  func(f *Filing) { f.Policies = filing(clientA, "", "KEYA").Policies },
 		"another kind":   func(f *Filing) { f.Kind = KindAsset },
 		"policies kind":  func(f *Filing) { f.Kind = KindPolicies },
 	} {
-		f := referenceFiling(agentB, "", "ops", 0xab)
+		f := referenceFiling(clientB, "", "ops", 0xab)
 		mutate(&f)
 		if _, _, err := q.File(f, t0); !errors.Is(err, ErrInvalidFiling) {
 			t.Errorf("%s: err = %v, want ErrInvalidFiling", name, err)
 		}
 	}
-	q, _ = mustFile(t, q, referenceFiling(agentA, "", "ops", 0xab), t0)
-	if _, _, err := q.File(referenceFiling(agentA, "", "ops", 0xcd), t0); !errors.Is(err, ErrTargetConflict) {
+	q, _ = mustFile(t, q, referenceFiling(clientA, "", "ops", 0xab), t0)
+	if _, _, err := q.File(referenceFiling(clientA, "", "ops", 0xcd), t0); !errors.Is(err, ErrTargetConflict) {
 		t.Fatalf("a second change to the name: err = %v", err)
 	}
-	mustFile(t, q, referenceFiling(agentB, "", "ops", 0xcd), t0)
-	mustFile(t, q, referenceFiling(agentA, "", "ops2", 0xab), t0)
+	mustFile(t, q, referenceFiling(clientB, "", "ops", 0xcd), t0)
+	mustFile(t, q, referenceFiling(clientA, "", "ops2", 0xab), t0)
 }
 
 // A reference mints no generation: it is reserved and applied with none,
 // and the other kinds still need theirs. A loaded record holds the same.
 func TestOnlyReferencesReserveWithoutAGeneration(t *testing.T) {
-	q, ref := mustFile(t, &Queue{}, referenceFiling(agentA, "", "ops", 0xab), t0)
-	q, policies := mustFile(t, q, filing(agentA, "", "KEYA"), t0)
+	q, ref := mustFile(t, &Queue{}, referenceFiling(clientA, "", "ops", 0xab), t0)
+	q, policies := mustFile(t, q, filing(clientA, "", "KEYA"), t0)
 	if _, _, err := q.Reserve(ref.ID, "operator", "gen-1", t0); err == nil {
 		t.Fatal("a reference reserved with a generation")
 	}
@@ -139,8 +139,8 @@ func TestOnlyReferencesReserveWithoutAGeneration(t *testing.T) {
 // A loaded receipt keeps its reference's target and no key: a key type, a
 // canonical Witness Key ID, and no public key.
 func TestALoadedReferenceReceiptIsChecked(t *testing.T) {
-	q, rec := mustFile(t, &Queue{}, referenceFiling(agentA, "", "ops", 0xab), t0)
-	q, _, err := q.Withdraw(rec.ID, agentA, t0)
+	q, rec := mustFile(t, &Queue{}, referenceFiling(clientA, "", "ops", 0xab), t0)
+	q, _, err := q.Withdraw(rec.ID, clientA, t0)
 	if err != nil {
 		t.Fatal(err)
 	}

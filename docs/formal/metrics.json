@@ -137,247 +137,173 @@
   },
   {
     "spec": "change_queue",
-    "distinct_states": 17852207,
-    "depth": 26
+    "distinct_states": 13561720,
+    "depth": 24
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_reserve",
     "expected_invariant_violation": "CQ2_CommitFollowsDurableReservationAndIntent",
-    "distinct_states": 300,
+    "distinct_states": 355,
     "depth": 4
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_base",
     "expected_invariant_violation": "CQ3_CommitOnFiledBase",
-    "distinct_states": 15574,
+    "distinct_states": 23951,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_assetbase",
     "expected_invariant_violation": "CQ3_CommitOnFiledBase",
-    "distinct_states": 10382,
+    "distinct_states": 15517,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_filer",
-    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersEnrollment",
-    "distinct_states": 398,
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
+    "distinct_states": 479,
     "depth": 4
   },
   {
     "spec": "change_queue",
-    "cfg": "change_queue_negative_reenroll",
-    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersEnrollment",
-    "distinct_states": 2425,
+    "cfg": "change_queue_negative_approvalgrant",
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
+    "distinct_states": 484,
+    "depth": 4
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_grant",
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
+    "distinct_states": 3298,
+    "depth": 5
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_filinggrant",
+    "expected_invariant_violation": "CQ13_FiledOnlyUnderTheGrant",
+    "distinct_states": 244,
+    "depth": 3
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_enrollgrant",
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersGrant",
+    "distinct_states": 3339,
     "depth": 5
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_resolve",
     "expected_invariant_violation": "CQ5_FailedOnlyIfCommitDidNotLand",
-    "distinct_states": 94755,
+    "distinct_states": 155413,
     "depth": 8
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_uncertain",
     "expected_invariant_violation": "CQ4_AppliedOnlyIfLineageHoldsOp",
-    "distinct_states": 31726,
+    "distinct_states": 50451,
     "depth": 7
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_release",
     "expected_invariant_violation": "CQ1_OneGenerationPerOperation",
-    "distinct_states": 256455,
+    "distinct_states": 427180,
     "depth": 9
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_replay",
     "expected_invariant_violation": "CQ8_AnsweredFilingIsDurable",
-    "distinct_states": 102,
+    "distinct_states": 112,
     "depth": 3
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_assetpolicy",
     "expected_invariant_violation": "CQ10_PolicyBaseFixesASASet",
-    "distinct_states": 2015,
+    "distinct_states": 2664,
     "depth": 5
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_refs",
-    "distinct_states": 2771528,
-    "depth": 23
+    "distinct_states": 3204312,
+    "depth": 24
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_refbase",
     "expected_invariant_violation": "CQ3_CommitOnFiledBase",
-    "distinct_states": 9581,
+    "distinct_states": 15344,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_hold",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 31412,
+    "distinct_states": 54075,
     "depth": 7
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_approvalhold",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 465986,
+    "distinct_states": 999429,
     "depth": 11
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_refreserve",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 31501,
+    "distinct_states": 55172,
     "depth": 7
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_refsync",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 8582,
+    "distinct_states": 13300,
     "depth": 6
   },
   {
     "spec": "change_queue",
     "cfg": "change_queue_negative_loadsync",
     "expected_invariant_violation": "CQ9_ReferenceReceiptMatchesImport",
-    "distinct_states": 396252,
+    "distinct_states": 806367,
     "depth": 10
   },
   {
     "spec": "change_queue",
-    "cfg": "change_queue_direct",
-    "distinct_states": 641842,
-    "depth": 22
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_direct_gen2",
-    "distinct_states": 206766,
-    "depth": 19
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_negative_modeentry",
-    "expected_invariant_violation": "CQ11_DirectOnlyUnderDirectMode",
-    "distinct_states": 3358,
-    "depth": 5
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_negative_modeupgrade",
-    "expected_invariant_violation": "CQ11_DirectOnlyUnderDirectMode",
-    "distinct_states": 776,
-    "depth": 4
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_negative_modelock",
-    "expected_invariant_violation": "CQ11_DirectOnlyUnderDirectMode",
-    "distinct_states": 9564,
-    "depth": 6
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_negative_directrelease",
-    "expected_invariant_violation": "CQ12_DirectChangesNeverWaitForReview",
-    "distinct_states": 3157,
-    "depth": 5
-  },
-  {
-    "spec": "change_queue",
     "cfg": "change_queue_negative_admitlocked",
-    "expected_invariant_violation": "CQ13_ReservedOnlyWhileUnlocked",
-    "distinct_states": 1274,
+    "expected_invariant_violation": "CQ11_ReservedOnlyWhileUnlocked",
+    "distinct_states": 372,
     "depth": 4
-  },
-  {
-    "spec": "change_queue",
-    "cfg": "change_queue_refs_direct",
-    "distinct_states": 2748278,
-    "depth": 24
   },
   {
     "spec": "recovery_binding",
-    "distinct_states": 80400,
-    "depth": 30
+    "distinct_states": 52,
+    "depth": 11
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative",
     "expected_invariant_violation": "RB1_MaintenanceFollowsRoot",
-    "distinct_states": 154,
+    "distinct_states": 15,
     "depth": 5
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative_keep",
     "expected_invariant_violation": "RB4_BindingFollowsRoot",
-    "distinct_states": 61,
+    "distinct_states": 10,
     "depth": 4
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_delegation",
-    "expected_invariant_violation": "RB5_RestoreDelegatesOnlyWhatWasConfirmed",
-    "distinct_states": 435,
-    "depth": 6
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_approval",
-    "expected_invariant_violation": "RB5_RestoreDelegatesOnlyWhatWasConfirmed",
-    "distinct_states": 410,
-    "depth": 6
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_mode",
-    "expected_invariant_violation": "RB5_RestoreDelegatesOnlyWhatWasConfirmed",
-    "distinct_states": 1873,
-    "depth": 8
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_enrollment",
-    "expected_invariant_violation": "RB6_EnrollmentGivesOnlyWhatWasConfirmed",
-    "distinct_states": 38,
-    "depth": 3
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_nokey",
-    "expected_invariant_violation": "RB6_EnrollmentGivesOnlyWhatWasConfirmed",
-    "distinct_states": 36,
-    "depth": 3
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_unsaved",
-    "expected_invariant_violation": "RB7_AgentsGivenOnlyUnderSavedMode",
-    "distinct_states": 465,
-    "depth": 6
-  },
-  {
-    "spec": "recovery_binding",
-    "cfg": "recovery_binding_negative_restoreunsaved",
-    "expected_invariant_violation": "RB7_AgentsGivenOnlyUnderSavedMode",
-    "distinct_states": 2617,
-    "depth": 9
   },
   {
     "spec": "rotating_leaf_release",

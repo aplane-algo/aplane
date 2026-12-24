@@ -233,7 +233,7 @@ func TestResolveByWitnessKeyIDNamesInvalidFilesOnlyWithoutAMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolve := func(id string) (map[string]string, error) {
-		params, _, err := ResolveCreationParamsForComponents(paths, "test.cosigned.v1", []string{witness.Falcon1024V1}, map[string]string{ParamCosignerName: id})
+		params, err := ResolveCreationParamsForComponents(paths, "test.cosigned.v1", []string{witness.Falcon1024V1}, map[string]string{ParamCosignerName: id})
 		return params, err
 	}
 
@@ -264,7 +264,7 @@ func TestResolveCreationParamsUsesImportedReference(t *testing.T) {
 		t.Fatalf("Import() error = %v", err)
 	}
 
-	resolved, _, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
+	resolved, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
 		ParamCosignerName: "lab-cosigner",
 	})
 	if err != nil {
@@ -277,14 +277,11 @@ func TestResolveCreationParamsUsesImportedReference(t *testing.T) {
 		t.Fatalf("resolved params still contain %s: %#v", ParamCosignerName, resolved)
 	}
 
-	resolved, rec, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
+	resolved, err = ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
 		ParamCosignerName: componentKey,
 	})
 	if err != nil {
 		t.Fatalf("ResolveCreationParamsForComponents(Witness Key ID) error = %v", err)
-	}
-	if rec == nil || rec.Name != "lab-cosigner" || rec.ComponentKey != componentKey {
-		t.Fatalf("resolved reference = %+v, want lab-cosigner", rec)
 	}
 	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("ab", falcon1024family.PublicKeySize) {
 		t.Fatalf("Witness Key ID cosigner_public_key = %q, want imported public key", got)
@@ -297,7 +294,7 @@ func TestResolveCreationParamsForBoundedProvider(t *testing.T) {
 	if _, err := Import(paths, "bounded-cosigner", testExportJSON(t, witness.Falcon1024V1, pub)); err != nil {
 		t.Fatal(err)
 	}
-	resolved, _, err := ResolveCreationParamsForComponents(
+	resolved, err := ResolveCreationParamsForComponents(
 		paths,
 
 		"aplane.custom-bounded-cosigner.v1",
@@ -333,14 +330,14 @@ func TestResolveCreationParamsTakesAnyListedCosignerType(t *testing.T) {
 	}
 	both := []string{witness.Falcon1024V1, witness.Ed25519V1}
 
-	resolved, _, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", both, map[string]string{ParamCosignerName: "ed"})
+	resolved, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", both, map[string]string{ParamCosignerName: "ed"})
 	if err != nil {
 		t.Fatalf("Ed25519 reference: %v", err)
 	}
 	if resolved[keytypes.ParameterCosignerPublicKey] != hex.EncodeToString(edPub) || resolved[hostmeta.CosignerKeyTypeParameter] != witness.Ed25519V1 {
 		t.Fatalf("Ed25519 reference resolved to %v", resolved)
 	}
-	resolved, _, err = ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", both, map[string]string{ParamCosignerName: "falcon"})
+	resolved, err = ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", both, map[string]string{ParamCosignerName: "falcon"})
 	if err != nil {
 		t.Fatalf("Falcon reference: %v", err)
 	}
@@ -357,21 +354,21 @@ func TestResolveCreationParamsTakesAnyListedCosignerType(t *testing.T) {
 		{"a type the account type doesn't take", []string{witness.Falcon1024V1}, map[string]string{ParamCosignerName: "ed"}, "takes aplane.witness-falcon1024.v1"},
 		{"a type that contradicts the reference", both, map[string]string{ParamCosignerName: "ed", hostmeta.CosignerKeyTypeParameter: witness.Falcon1024V1}, "contradicts"},
 	} {
-		if _, _, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", tc.types, tc.params); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", tc.types, tc.params); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error = %v, want %q", tc.name, err, tc.want)
 		}
 	}
 	// An empty type isn't a contradiction: the provider refuses it as empty.
 	// One with stray spaces is compared as the type it names.
 	for _, given := range []string{"", " " + witness.Ed25519V1 + " "} {
-		if _, _, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", both, map[string]string{ParamCosignerName: "ed", hostmeta.CosignerKeyTypeParameter: given}); err != nil {
+		if _, err := ResolveCreationParamsForComponents(paths, "aplane.falcon1024.v1", both, map[string]string{ParamCosignerName: "ed", hostmeta.CosignerKeyTypeParameter: given}); err != nil {
 			t.Errorf("type %q: error = %v, want the reference to resolve", given, err)
 		}
 	}
 }
 
 func TestResolveCreationParamsRejectsConflictingInputs(t *testing.T) {
-	_, _, err := ResolveCreationParamsForComponents(storepaths.NewPaths(t.TempDir()), "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
+	_, err := ResolveCreationParamsForComponents(storepaths.NewPaths(t.TempDir()), "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
 		ParamCosignerName:                   "lab-cosigner",
 		keytypes.ParameterCosignerPublicKey: strings.Repeat("ab", falcon1024family.PublicKeySize),
 	})

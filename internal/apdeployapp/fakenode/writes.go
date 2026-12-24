@@ -28,7 +28,6 @@ import (
 const (
 	chainReadsPerMinute   = 20
 	changeWritesPerMinute = 30
-	directChangesPerHour  = 60
 	openChangesPerAgent   = 16
 )
 
@@ -60,25 +59,15 @@ func (n *Node) OnWrite(hook func(route string)) {
 	n.onWrite = hook
 }
 
-// SetDirect puts the node under agent_changes direct, or back in review.
-func (n *Node) SetDirect(direct bool) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.agentChanges = "review"
-	if direct {
-		n.agentChanges = "direct"
-	}
-}
-
-// FailApplying makes every direct change fail for reason once it is filed,
-// or apply again for "".
+// FailApplying makes every approved change fail for reason, or apply again
+// for "".
 func (n *Node) FailApplying(reason string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.applyFails = reason
 }
 
-// LeaveApplying leaves one direct change after another applying, as a node
+// LeaveApplying leaves one approved change after another applying, as a node
 // does that cannot record what became of it, each to end in the next of
 // outcomes: one applied has taken effect already. The node settles them when
 // it next takes a filing or an approval, but for one whose outcome is
@@ -135,10 +124,24 @@ func (n *Node) DeleteKey(address string) {
 }
 
 // Approve approves every pending change, oldest first, and reports how many
-// it applied. One whose base the node has moved from ends stale.
+// it applied. One whose base the node has moved from ends stale, and one that
+// FailApplying or LeaveApplying is set for ends as they say.
 func (n *Node) Approve() int {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.approve()
+}
+
+// ApproveAtOnce has the node's operator approve each change as it is filed:
+// the filing is answered pending, and the node's next answer, whatever it is
+// asked, finds the change approved as Approve would leave it.
+func (n *Node) ApproveAtOnce(on bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.approvesAtOnce = on
+}
+
+func (n *Node) approve() int {
 	n.settle()
 	applied := 0
 	for i := range n.changes {
@@ -147,6 +150,14 @@ func (n *Node) Approve() int {
 		case c.change.State != signerapi.ChangeStatePending || c.request == nil:
 		case n.stale(*c):
 			c.change.State = signerapi.ChangeStateStale
+		case n.applyFails != "":
+			c.change.State, c.change.Reason = signerapi.ChangeStateFailed, n.applyFails
+		case len(n.outcomes) > 0:
+			c.outcome, n.outcomes = n.outcomes[0], n.outcomes[1:]
+			if c.outcome == signerapi.ChangeStateApplied {
+				n.applyChange(c)
+			}
+			c.change.State = signerapi.ChangeStateApplying
 		default:
 			n.applyChange(c)
 			applied++
@@ -283,9 +294,9 @@ func (n *Node) serveGenerate(w http.ResponseWriter, r *http.Request, caller auth
 
 // serveFile answers POST /changes as a node does: a request ID it knows with
 // the change it filed, before anything else is judged, and otherwise the
-// proposal's judgment, the queue's limits, and the change, pending, applied
-// or left applying. It settles the changes left applying before all that.
-func (n *Node) serveFile(w http.ResponseWriter, r *http.Request, caller auth.Identity) {
+// proposal's judgment, the queue's limits, and the pending change. It
+// settles the changes left applying before all that.
+func (n *Node) serveFile(w http.ResponseWriter, r *http.Request, _ auth.Identity) {
 	var req signerapi.FileChangeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Validate() != nil {
 		writeError(w, http.StatusBadRequest, signerapi.ErrCodeBadRequest)
@@ -317,16 +328,9 @@ func (n *Node) serveFile(w http.ResponseWriter, r *http.Request, caller auth.Ide
 		writeJSON(w, signerapi.ChangeResponse{Change: c.change, Replayed: true})
 		return
 	}
-	if status, code := n.judge(req, caller); code != "" {
+	if status, code := n.judge(req); code != "" {
 		writeError(w, status, code)
 		return
-	}
-	direct := n.agentChanges == "direct"
-	if direct && req.Reference == nil {
-		if n.directChanges++; n.directChanges > directChangesPerHour {
-			writeError(w, http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
-			return
-		}
 	}
 	filed := n.newChange(req)
 	open := 0
@@ -349,22 +353,13 @@ func (n *Node) serveFile(w http.ResponseWriter, r *http.Request, caller auth.Ide
 		return
 	}
 	n.filed++
-	switch {
-	case direct && n.applyFails != "":
-		filed.change.State, filed.change.Reason = signerapi.ChangeStateFailed, n.applyFails
-	case direct && len(n.outcomes) > 0:
-		filed.outcome, n.outcomes = n.outcomes[0], n.outcomes[1:]
-		if filed.outcome == signerapi.ChangeStateApplied {
-			n.applyChange(&filed)
-		}
-		filed.change.State = signerapi.ChangeStateApplying
-	case direct:
-		n.applyChange(&filed)
-	}
 	n.changes = append(n.changes, filed)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(signerapi.ChangeResponse{Change: filed.change})
+	if n.approvesAtOnce {
+		n.approve()
+	}
 }
 
 // newChange is the pending change req files.
@@ -389,10 +384,10 @@ func (n *Node) newChange(req signerapi.FileChangeRequest) filedChange {
 
 // judge is a node's judgment of a proposal, in its order. An empty code
 // admits it.
-func (n *Node) judge(req signerapi.FileChangeRequest, caller auth.Identity) (status int, code string) {
+func (n *Node) judge(req signerapi.FileChangeRequest) (status int, code string) {
 	switch {
 	case req.Policies != nil:
-		return n.judgePolicies(*req.Policies, caller)
+		return n.judgePolicies(*req.Policies)
 	case req.Asset != nil:
 		genesis, mapped := n.networks[req.Asset.Network]
 		_, found := n.lookups[lookupKey{req.Asset.Network, req.Asset.AssetID}]
@@ -420,17 +415,13 @@ func (n *Node) judge(req signerapi.FileChangeRequest, caller auth.Identity) (sta
 	return 0, ""
 }
 
-func (n *Node) judgePolicies(change signerapi.PolicyChangeContent, caller auth.Identity) (status int, code string) {
+func (n *Node) judgePolicies(change signerapi.PolicyChangeContent) (status int, code string) {
 	for _, doc := range change.Documents {
 		if doc.Selector == policy.DefaultKey {
 			continue
 		}
-		key, held := n.held(doc.Selector)
-		switch {
-		case !held:
+		if _, held := n.held(doc.Selector); !held {
 			return http.StatusNotFound, signerapi.ErrCodeNotFound
-		case !caller.OwnsKey(key.info.GeneratedBy):
-			return http.StatusForbidden, signerapi.ErrCodeForbidden
 		}
 	}
 	context := n.policyContext()

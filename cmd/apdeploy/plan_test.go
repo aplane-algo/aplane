@@ -155,13 +155,13 @@ func TestDeploymentPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vault.AddKey(auth.RoleAgent.PrincipalID(key.Fingerprint), signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
+	vault.AddKey(auth.RoleClient.PrincipalID(key.Fingerprint), signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
 	if got := runApdeploy(t, "", "-d", dir, "plan", file); got.code != exitOK || !strings.Contains(got.stdout, "\nMatched\n  gen:vault.hot ") {
 		t.Fatalf("deployment plan with a held key = %+v", got)
 	}
 
 	// A conflict exits 1.
-	vault.AddKey("agent:SHA256:someone-else", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
+	vault.AddKey("client:SHA256:someone-else", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "treasury"})
 	if got := runApdeploy(t, "", "-d", dir, "plan", file); got.code != exitFailed || !strings.Contains(got.stdout, "label_held_by_other") {
 		t.Fatalf("deployment plan with a conflict = %+v", got)
 	}
@@ -290,8 +290,8 @@ const hostile = "\x1b[2J\u202e\r"
 func TestRenderPlan(t *testing.T) {
 	plan := apdeployapp.Plan{
 		Nodes: []apdeployapp.NodeSummary{
-			{DefaultEffect: "Signer default document\n\nset " + hostile + "\n", Name: "control", Endpoint: "control", URL: "ssh://c:22", Role: "cosigner", Read: apdeployapp.NodeOK, NodeRole: "cosigner", State: "un" + hostile + "locked", AgentChanges: "di" + hostile + "rect"},
-			{Name: "vault", Endpoint: "vault", URL: "ssh://v:22", Role: "signer", Read: apdeployapp.NodeLocked, Detail: "the node is " + hostile + "locked", NodeRole: "signer", State: "locked", AgentChanges: "review", Rounds: 2},
+			{DefaultEffect: "Signer default document\n\nset " + hostile + "\n", Name: "control", Endpoint: "control", URL: "ssh://c:22", Role: "cosigner", Read: apdeployapp.NodeOK, NodeRole: "cosigner", State: "un" + hostile + "locked"},
+			{Name: "vault", Endpoint: "vault", URL: "ssh://v:22", Role: "signer", Read: apdeployapp.NodeLocked, Detail: "the node is " + hostile + "locked", NodeRole: "signer", State: "locked", Rounds: 2},
 		},
 		Networks: []apdeployapp.NetworkSummary{{Name: "mainnet", GenesisHash: "wGHE2Pwdvd7S" + hostile, Nodes: []string{"control", "vault"}}},
 		Ops: []apdeployapp.Op{

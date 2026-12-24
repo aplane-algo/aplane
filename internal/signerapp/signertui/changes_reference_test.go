@@ -13,7 +13,7 @@ import (
 const referenceID = "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ"
 
 // pendingReferenceChange is a pending reference change of the builder
-// agent's, naming the reference name.
+// client's, naming the reference name.
 func pendingReferenceChange(id, name string) protocol.ChangeSummaryWire {
 	change := pendingChange(id)
 	change.Kind, change.Keys = "reference", nil
@@ -41,7 +41,7 @@ func TestChangesPaneShowsReferenceRows(t *testing.T) {
 		}
 	}
 	if raw := m.renderViewContent(); strings.Contains(raw, "\x1b[2J") {
-		t.Errorf("the pane draws the agent's name raw:\n%s", stripANSI(raw))
+		t.Errorf("the pane draws the client's name raw:\n%s", stripANSI(raw))
 	}
 
 	m, _ = pressKeys(t, m, "up", " ", "down", " ", "a")

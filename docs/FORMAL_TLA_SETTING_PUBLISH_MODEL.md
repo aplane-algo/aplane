@@ -17,7 +17,7 @@ signing request reads from memory, and the file, which the next start loads.
 This model asks when a change takes effect relative to its save, for a
 setting with two values, one of them restrictive (`require_contained`,
 `require_cosigner` and `lock_on_disconnect`: true; `user_auto_approve`:
-false; `agent_changes`: `review`, over `direct`).
+false).
 
 The spec lives at [formal/setting_publish.tla](formal/setting_publish.tla).
 

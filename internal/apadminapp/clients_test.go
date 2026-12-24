@@ -5,6 +5,7 @@ package apadminapp
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,18 +63,11 @@ func TestClientsArgsAcceptLabelInEitherPosition(t *testing.T) {
 	}
 }
 
-// clients approve sends the role it names, client unless --role says
-// otherwise, and refuses a role the signer has none of.
+// clients approve enrolls a key as a client: it sends the role, which no
+// argument chooses.
 func TestClientsApproveSendsTheRole(t *testing.T) {
 	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	for _, tc := range []struct {
-		args []string
-		role string
-	}{
-		{[]string{"approve", fp}, "client"},
-		{[]string{"approve", fp, "--role", "agent"}, "agent"},
-		{[]string{"approve", "--role=client", fp, "--label", "ops"}, "client"},
-	} {
+	for _, args := range [][]string{{"approve", fp}, {"approve", fp, "--label", "ops"}} {
 		var sent protocol.ApproveEnrollmentMessage
 		requester := &fakeRequester{handle: func(message, result any) error {
 			if approve, ok := message.(protocol.ApproveEnrollmentMessage); ok {
@@ -85,17 +79,17 @@ func TestClientsApproveSendsTheRole(t *testing.T) {
 			return nil
 		}}
 		var stderr bytes.Buffer
-		if err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients", tc.args); err != nil {
-			t.Fatalf("clients %q: %v", tc.args, err)
+		if err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients", args); err != nil {
+			t.Fatalf("clients %q: %v", args, err)
 		}
-		if sent.Role != tc.role || sent.Fingerprint != fp {
-			t.Errorf("clients %q sent %+v, want role %q", tc.args, sent, tc.role)
+		if sent.Role != "client" || sent.Fingerprint != fp {
+			t.Errorf("clients %q sent %+v, want role client", args, sent)
 		}
-		if want := tc.role + " key " + fp + " enrolled\n"; stderr.String() != want {
-			t.Errorf("clients %q: %q, want %q", tc.args, stderr.String(), want)
+		if want := "client key " + fp + " enrolled\n"; stderr.String() != want {
+			t.Errorf("clients %q: %q, want %q", args, stderr.String(), want)
 		}
 	}
-	for _, args := range [][]string{{"approve", fp, "--role", "admin"}, {"approve", fp, "--role", ""}, {"reject", fp, "--role", "agent"}} {
+	for _, args := range [][]string{{"approve", fp, "--role", "client"}, {"reject", fp, "--role", "client"}} {
 		if _, err := parseClients(args); err == nil {
 			t.Errorf("clients %q accepted", args)
 		}
@@ -103,21 +97,22 @@ func TestClientsApproveSendsTheRole(t *testing.T) {
 }
 
 // clients list names each request's and each key's role, and how many keys
-// a requesting client generated, or that the count is unknown while locked;
-// an agent's request says only what its approval gives, which is the keys
-// it generated, or that it is unknown while locked.
+// a requesting client generated, or that the count is unknown while locked.
+// A label is the client's text, and is printed escaped.
 func TestClientsListShowsRolesAndGeneratedKeys(t *testing.T) {
 	three := 3
 	requester := &fakeRequester{handle: func(message, result any) error {
 		switch result := result.(type) {
 		case *protocol.PendingEnrollmentsListMessage:
 			result.Requests = []protocol.PendingEnrollmentInfo{
-				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519"},
-				{Fingerprint: "SHA256:clientreq", Role: "client", KeyType: "ssh-ed25519", GeneratedKeys: &three},
+				{Fingerprint: "SHA256:clientreq", Role: "client", KeyType: "ssh-ed25519", Label: hostileLabel, GeneratedKeys: &three},
 				{Fingerprint: "SHA256:lockedclient", Role: "client", KeyType: "ssh-ed25519"},
 			}
 		case *protocol.EnrolledKeysListMessage:
-			result.Keys = []protocol.EnrolledKeyInfo{{Fingerprint: "SHA256:agentkey", Role: "agent", KeyType: "ssh-ed25519"}}
+			result.Keys = []protocol.EnrolledKeyInfo{
+				{Fingerprint: "SHA256:enrolled", Role: "client", KeyType: "ssh-ed25519", Label: hostileLabel},
+				{Fingerprint: "SHA256:deployer", Role: "client", KeyType: "ssh-ed25519", MayDeploy: true, Connected: true},
+			}
 		}
 		return nil
 	}}
@@ -126,20 +121,91 @@ func TestClientsListShowsRolesAndGeneratedKeys(t *testing.T) {
 		t.Fatalf("clients list: %v", err)
 	}
 	for _, want := range []string{
-		"  pending   agent   SHA256:agentreq",
-		"            what approving gives the agent is unknown while the signer is locked",
 		"  pending   client  SHA256:clientreq",
 		"            generated 3 aplane key(s) here",
 		"  pending   client  SHA256:lockedclient",
 		"            generated keys unknown while the signer is locked",
-		"  enrolled  agent   SHA256:agentkey",
+		"  enrolled  client  SHA256:enrolled  ssh-ed25519\n",
+		"  enrolled  client  SHA256:deployer  ssh-ed25519  (may deploy)  (connected)\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("clients list lacks %q:\n%s", want, stdout.String())
 		}
 	}
-	if strings.Count(stdout.String(), "generated") != 2 {
-		t.Errorf("an agent's request was given a generated count:\n%s", stdout.String())
+	for _, line := range strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n") {
+		if strings.ContainsFunc(line, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
+			t.Errorf("line not printable ASCII: %q", line)
+		}
+		if strings.HasPrefix(strings.TrimLeft(line, " "), "FAKEADDRESS") {
+			t.Errorf("a client's label reads as a row: %q", line)
+		}
+	}
+}
+
+// clients deploy on says what it allows and sends it once confirmed; off, and
+// on for a key that may deploy already, ask nothing. A refusal is an error.
+func TestClientsDeploy(t *testing.T) {
+	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for _, tc := range []struct {
+		name        string
+		ask         string
+		fingerprint string
+		before      bool
+		confirm     func(string) (bool, error)
+		answer      protocol.SetClientDeployResultMessage
+		asked, sent bool
+		said, err   string
+	}{
+		{name: "on", ask: "on", asked: true, sent: true, answer: protocol.SetClientDeployResultMessage{Success: true, MayDeploy: true}, said: "key " + fp + " may deploy\n"},
+		{name: "on already", ask: "on", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{Success: true, MayDeploy: true}, said: "key " + fp + " may deploy\n"},
+		{name: "off", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{Success: true}, said: "key " + fp + " may not deploy\n"},
+		{name: "not confirmed", ask: "on", confirm: func(string) (bool, error) { return false, nil }, asked: true, err: "not changed"},
+		{name: "no terminal", ask: "on", confirm: func(string) (bool, error) { return false, errors.New("no terminal") }, asked: true, err: "no terminal"},
+		{name: "not enrolled", ask: "on", fingerprint: "SHA256:other", err: "is not enrolled"},
+		{name: "refused", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{MayDeploy: true, Error: "the key may still deploy"}, err: "key " + fp + " may deploy now: the key may still deploy"},
+		{name: "on, not durable", ask: "on", asked: true, sent: true, answer: protocol.SetClientDeployResultMessage{MayDeploy: true, Error: "not yet saved for certain"}, err: "key " + fp + " may deploy now: not yet saved"},
+		{name: "off, not durable", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{Error: "not yet saved for certain"}, err: "key " + fp + " may not deploy now: not yet saved"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sent []protocol.SetClientDeployMessage
+			requester := &fakeRequester{handle: func(message, result any) error {
+				switch result := result.(type) {
+				case *protocol.EnrolledKeysListMessage:
+					result.Keys = []protocol.EnrolledKeyInfo{{Fingerprint: fp, Label: hostileLabel, MayDeploy: tc.before}}
+				case *protocol.SetClientDeployResultMessage:
+					sent = append(sent, message.(protocol.SetClientDeployMessage))
+					*result = tc.answer
+				}
+				return nil
+			}}
+			fingerprint := fp
+			if tc.fingerprint != "" {
+				fingerprint = tc.fingerprint
+			}
+			var shown []string
+			var stderr bytes.Buffer
+			err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}, ConfirmOnTerminal: func(message string) (bool, error) {
+				shown = append(shown, message)
+				if tc.confirm != nil {
+					return tc.confirm(message)
+				}
+				return true, nil
+			}}).Run("clients", []string{"deploy", tc.ask, fingerprint})
+			if (err != nil) != (tc.err != "") || (err != nil && !strings.Contains(err.Error(), tc.err)) || stderr.String() != tc.said {
+				t.Fatalf("clients deploy = %v, said %q", err, stderr.String())
+			}
+			if (len(shown) == 1) != tc.asked || (tc.asked && (!strings.Contains(shown[0], MayDeployEffect) || !strings.Contains(shown[0], fp) || !termsafe.PrintableASCII(strings.ReplaceAll(shown[0], "\n", "")))) {
+				t.Errorf("asked %q", shown)
+			}
+			if (len(sent) == 1) != tc.sent || (tc.sent && (sent[0].Fingerprint != fp || sent[0].MayDeploy != (tc.ask == "on"))) {
+				t.Errorf("sent %+v", sent)
+			}
+		})
+	}
+	for _, args := range [][]string{{"deploy"}, {"deploy", "on"}, {"deploy", fp}, {"deploy", "yes", fp}, {"deploy", "on", fp, fp}, {"deploy", "on", "laptop"}} {
+		if _, err := parseClients(args); err == nil || !strings.HasPrefix(err.Error(), "usage: apadmin clients deploy <on|off>") {
+			t.Errorf("clients %q = %v, want usage", args, err)
+		}
 	}
 }
 
@@ -277,195 +343,9 @@ func TestClientsImportSaysTheCommentWasNotTheLabel(t *testing.T) {
 	}
 }
 
-// hostileLabel is an agent-chosen label that would, printed raw, end its
+// hostileLabel is a client-chosen label that would, printed raw, end its
 // line and start one that reads as another key's row.
 const hostileLabel = "x\n              FAKEADDRESS  native.ed25519\x1b[2J\u202e"
-
-func givenKeys() protocol.EnrollmentDelegation {
-	return protocol.EnrollmentDelegation{
-		Delegated: []protocol.EnrollmentKey{
-			{Selector: "ADDR1", KeyType: "native.ed25519", Label: hostileLabel},
-			{Selector: "ADDR2", KeyType: "native.falcon1024"},
-		},
-		DelegatedOmitted: 2, AgentChanges: "direct", DelegationDigest: "ab12cd",
-	}
-}
-
-// requireNoRawText checks that every line is printable ASCII and that no
-// line but a label's reads as the planted row.
-func requireNoRawText(t *testing.T, what, output string) {
-	t.Helper()
-	for _, line := range strings.Split(strings.TrimRight(output, "\n"), "\n") {
-		if strings.ContainsFunc(line, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
-			t.Errorf("%s: line not printable ASCII: %q", what, line)
-		}
-		if strings.Contains(line, "FAKEADDRESS") && !strings.HasPrefix(line, `                label "`) {
-			t.Errorf("%s: an agent's label reads as a row: %q", what, line)
-		}
-	}
-}
-
-// clients list prints what approving an agent's request gives it: each key
-// with its key type, its label quoted on a line of its own, the count of
-// the rest, the agent_changes mode and what it does with the agent's
-// changes, and the digest to approve with. An agent given no key is printed
-// the mode and a digest too; a client's request, neither.
-func TestClientsListShowsWhatAnAgentsApprovalGives(t *testing.T) {
-	none := 0
-	requester := &fakeRequester{handle: func(message, result any) error {
-		if result, ok := result.(*protocol.PendingEnrollmentsListMessage); ok {
-			four := 4
-			result.Requests = []protocol.PendingEnrollmentInfo{
-				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &four, EnrollmentDelegation: givenKeys()},
-				{Fingerprint: "SHA256:emptyagent", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
-					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: "review", DelegationDigest: "ef34"}},
-				{Fingerprint: "SHA256:clientreq", Role: "client", KeyType: "ssh-ed25519", GeneratedKeys: &none},
-			}
-		}
-		return nil
-	}}
-	var stdout bytes.Buffer
-	if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
-		t.Fatalf("clients list: %v", err)
-	}
-	for _, want := range []string{
-		"            approving gives the agent 4 aplane key(s), under agent_changes direct\n" +
-			"            its changes are applied without your review\n" +
-			"              ADDR1  native.ed25519\n" +
-			termsafe.QuotedField("                label ", hostileLabel, clientLabelWidth) + "\n" +
-			"              ADDR2  native.falcon1024\n" +
-			"              and 2 more not listed\n" +
-			"            to approve, add --role agent --delegation-digest ab12cd\n",
-		"  pending   agent   SHA256:emptyagent  ssh-ed25519  1970-01-01T00:00:00Z\n" +
-			"            approving gives the agent no aplane key, under agent_changes review\n" +
-			"            its changes are held for your review\n" +
-			"            to approve, add --role agent --delegation-digest ef34\n",
-		"  pending   client  SHA256:clientreq  ssh-ed25519  1970-01-01T00:00:00Z\n" +
-			"            generated 0 aplane key(s) here\n",
-	} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("clients list lacks %q:\n%s", want, stdout.String())
-		}
-	}
-	if strings.Count(stdout.String(), "delegation-digest") != 2 || strings.Count(stdout.String(), "agent_changes") != 2 {
-		t.Errorf("the client's request was printed a mode or a digest:\n%s", stdout.String())
-	}
-	requireNoRawText(t, "clients list", stdout.String())
-}
-
-// While agent_changes is not saved, the signer refuses an agent's
-// approval, so clients list says so under the mode; a request listed with
-// the mode saved says nothing of it.
-func TestClientsListSaysTheModeIsNotSaved(t *testing.T) {
-	none := 0
-	requester := &fakeRequester{handle: func(message, result any) error {
-		if result, ok := result.(*protocol.PendingEnrollmentsListMessage); ok {
-			result.Requests = []protocol.PendingEnrollmentInfo{
-				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
-					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "ef34"}},
-				{Fingerprint: "SHA256:savedagent", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
-					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: "review", DelegationDigest: "ef34"}},
-			}
-		}
-		return nil
-	}}
-	var stdout bytes.Buffer
-	if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
-		t.Fatalf("clients list: %v", err)
-	}
-	want := "            approving gives the agent no aplane key, under agent_changes review\n" +
-		"            its changes are held for your review\n" +
-		"            agent_changes is not saved: the signer refuses the approval until it is\n" +
-		"            to approve, add --role agent --delegation-digest ef34\n"
-	if !strings.Contains(stdout.String(), want) || strings.Count(stdout.String(), "not saved") != 1 {
-		t.Errorf("clients list lacks %q once:\n%s", want, stdout.String())
-	}
-}
-
-// The agent_changes mode comes from the signer, so clients list escapes it
-// as it does a label: a mode that is not review or direct cannot move the
-// cursor, clear the screen or print a row of its own.
-func TestClientsListEscapesTheMode(t *testing.T) {
-	const hostileMode = "review\x1b[2J\u202e\n            its changes are held for your review"
-	none := 0
-	requester := &fakeRequester{handle: func(message, result any) error {
-		if result, ok := result.(*protocol.PendingEnrollmentsListMessage); ok {
-			result.Requests = []protocol.PendingEnrollmentInfo{
-				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
-					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: hostileMode, DelegationDigest: "ef34"}},
-			}
-		}
-		return nil
-	}}
-	var stdout bytes.Buffer
-	if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
-		t.Fatalf("clients list: %v", err)
-	}
-	want := "            approving gives the agent no aplane key, under agent_changes " + termsafe.Line(hostileMode) + "\n"
-	if !strings.Contains(stdout.String(), want) || strings.Contains(stdout.String(), "\n            its changes are") {
-		t.Errorf("clients list printed the mode other than escaped on its line, %q:\n%s", want, stdout.String())
-	}
-	requireNoRawText(t, "clients list", stdout.String())
-}
-
-// clients approve sends the digest it is given; a refusal for what the
-// approval gives names the keys and the digest to approve with, and an
-// approval that goes through names the keys it gave.
-func TestClientsApproveConfirmsWhatItGives(t *testing.T) {
-	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	run := func(reply protocol.ApproveEnrollmentResultMessage) (protocol.ApproveEnrollmentMessage, string, error) {
-		var sent protocol.ApproveEnrollmentMessage
-		requester := &fakeRequester{handle: func(message, result any) error {
-			sent, _ = message.(protocol.ApproveEnrollmentMessage)
-			*result.(*protocol.ApproveEnrollmentResultMessage) = reply
-			return nil
-		}}
-		var stderr bytes.Buffer
-		err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients",
-			[]string{"approve", fp, "--role", "agent", "--delegation-digest", "0011"})
-		return sent, stderr.String(), err
-	}
-
-	sent, stderr, err := run(protocol.ApproveEnrollmentResultMessage{
-		Code: protocol.ResultCodeEnrollmentDelegationMismatch, Error: "differ", Fingerprint: fp, EnrollmentDelegation: givenKeys(),
-	})
-	if sent.DelegationDigest != "0011" || sent.Role != "agent" {
-		t.Fatalf("sent %+v, want the digest and role given", sent)
-	}
-	if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentDelegationMismatch ||
-		!strings.Contains(stderr, "approving gives the agent 4 aplane key(s), under agent_changes direct\n"+
-			"            its changes are applied without your review\n              ADDR1  native.ed25519\n") ||
-		!strings.HasSuffix(stderr, "to approve, add --delegation-digest ab12cd\n") {
-		t.Fatalf("refusal = %v, printed:\n%s", err, stderr)
-	}
-	requireNoRawText(t, "refusal", stderr)
-
-	_, stderr, err = run(protocol.ApproveEnrollmentResultMessage{Success: true, Fingerprint: fp, EnrollmentDelegation: givenKeys()})
-	if err != nil || !strings.HasPrefix(stderr, "agent key "+fp+" enrolled\n            gave the agent 4 aplane key(s), under agent_changes direct\n"+
-		"            its changes are applied without your review\n") ||
-		strings.Contains(stderr, "delegation-digest") {
-		t.Fatalf("approval = %v, printed:\n%s", err, stderr)
-	}
-	requireNoRawText(t, "approval", stderr)
-
-	// An agent given no key: the refusal names the mode and the digest
-	// confirming it, and the approval the mode it was enrolled under.
-	noKey := protocol.EnrollmentDelegation{AgentChanges: "direct", DelegationDigest: "ef34"}
-	_, stderr, err = run(protocol.ApproveEnrollmentResultMessage{
-		Code: protocol.ResultCodeEnrollmentDelegationMismatch, Error: "differ", Fingerprint: fp, EnrollmentDelegation: noKey,
-	})
-	if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentDelegationMismatch ||
-		stderr != "            approving gives the agent no aplane key, under agent_changes direct\n"+
-			"            its changes are applied without your review\n"+
-			"to approve, add --delegation-digest ef34\n" {
-		t.Fatalf("refusal of an agent given no key = %v, printed:\n%s", err, stderr)
-	}
-	_, stderr, err = run(protocol.ApproveEnrollmentResultMessage{Success: true, Fingerprint: fp, EnrollmentDelegation: noKey})
-	if err != nil || stderr != "agent key "+fp+" enrolled\n            gave the agent no aplane key, under agent_changes direct\n"+
-		"            its changes are applied without your review\n" {
-		t.Fatalf("approval of an agent given no key = %v, printed:\n%s", err, stderr)
-	}
-}
 
 // clients list gives a labelled request's approval argument, the label whole
 // and quoted for a POSIX shell, on a row that fits 80 columns, so a shell
@@ -512,37 +392,35 @@ func TestClientsListGivesTheLabelArgument(t *testing.T) {
 
 // clients approve sends the label the operator names as shown, beside one
 // that replaces it. A refusal because the request carries another label now
-// prints that one, escaped, and where the request came from, in either
-// role, and the command fails with the signer's code.
+// prints that one, escaped, and where the request came from, and the
+// command fails with the signer's code.
 func TestClientsApproveNamesTheLabelShown(t *testing.T) {
 	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	for _, role := range []string{"client", "agent"} {
-		for now, want := range map[string]string{
-			"ops": "            label \"ops\"\n            to approve, add\n            --shown-label='ops'\n",
-			"":    "            no label; to approve, leave out --shown-label\n",
-			// The label is whole, so what changed in it shows.
-			strings.Repeat(`\`, 64): `            label "` + strings.Repeat(`\`, 60) + "\"\n                + \"" + strings.Repeat(`\`, 60) + "\"\n                + \"" +
-				strings.Repeat(`\`, 8) + "\"\n            to approve, add\n--shown-label='" + strings.Repeat(`\`, 64) + "'\n",
-		} {
-			var sent protocol.ApproveEnrollmentMessage
-			requester := &fakeRequester{handle: func(message, result any) error {
-				sent, _ = message.(protocol.ApproveEnrollmentMessage)
-				*result.(*protocol.ApproveEnrollmentResultMessage) = protocol.ApproveEnrollmentResultMessage{
-					Code: protocol.ResultCodeEnrollmentLabelChanged, Error: "another label", Fingerprint: fp,
-					Waiting: &protocol.WaitingEnrollment{Label: now, RemoteAddr: "10.0.0.2:2", RequestedAt: 1790000000},
-				}
-				return nil
-			}}
-			var stderr bytes.Buffer
-			err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients",
-				[]string{"approve", fp, "--role", role, "--shown-label", "builder", "--label", "mine"})
-			if sent.ShownLabel != "builder" || sent.Label != "mine" || sent.Role != role {
-				t.Fatalf("sent %+v, want builder as the label shown and mine as its replacement", sent)
+	for now, want := range map[string]string{
+		"ops": "            label \"ops\"\n            to approve, add\n            --shown-label='ops'\n",
+		"":    "            no label; to approve, leave out --shown-label\n",
+		// The label is whole, so what changed in it shows.
+		strings.Repeat(`\`, 64): `            label "` + strings.Repeat(`\`, 60) + "\"\n                + \"" + strings.Repeat(`\`, 60) + "\"\n                + \"" +
+			strings.Repeat(`\`, 8) + "\"\n            to approve, add\n--shown-label='" + strings.Repeat(`\`, 64) + "'\n",
+	} {
+		var sent protocol.ApproveEnrollmentMessage
+		requester := &fakeRequester{handle: func(message, result any) error {
+			sent, _ = message.(protocol.ApproveEnrollmentMessage)
+			*result.(*protocol.ApproveEnrollmentResultMessage) = protocol.ApproveEnrollmentResultMessage{
+				Code: protocol.ResultCodeEnrollmentLabelChanged, Error: "another label", Fingerprint: fp,
+				Waiting: &protocol.WaitingEnrollment{Label: now, RemoteAddr: "10.0.0.2:2", RequestedAt: 1790000000},
 			}
-			want := "the request as it waits now, from 10.0.0.2:2 at 2026-09-21T14:13:20Z:\n" + want
-			if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || stderr.String() != want {
-				t.Fatalf("%s now labelled %q: %v, printed:\n%s\nwant:\n%s", role, now, err, stderr.String(), want)
-			}
+			return nil
+		}}
+		var stderr bytes.Buffer
+		err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients",
+			[]string{"approve", fp, "--shown-label", "builder", "--label", "mine"})
+		if sent.ShownLabel != "builder" || sent.Label != "mine" {
+			t.Fatalf("sent %+v, want builder as the label shown and mine as its replacement", sent)
+		}
+		want := "the request as it waits now, from 10.0.0.2:2 at 2026-09-21T14:13:20Z:\n" + want
+		if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || stderr.String() != want {
+			t.Fatalf("now labelled %q: %v, printed:\n%s\nwant:\n%s", now, err, stderr.String(), want)
 		}
 	}
 }

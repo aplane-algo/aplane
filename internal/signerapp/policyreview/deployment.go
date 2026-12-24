@@ -35,11 +35,11 @@ const DeploymentAttempts = 4
 // state.
 const DeploymentMoving = "the node is changing: no one state could be read; try again"
 
-// DeploymentAgentLine describes an agent an inspection can select, beside its
+// DeploymentClientLine describes a client an inspection can select, beside its
 // fingerprint. changesUnknown says the change queue could not be read.
-func DeploymentAgentLine(agent protocol.DeploymentAgentWire, changesUnknown bool) string {
-	return labelled(fmt.Sprintf("%s; keys here %d; open changes %s", enrolled(agent.Enrolled), agent.Keys,
-		openChanges(agent.OpenChanges, changesUnknown)), agent.Label, DeploymentWidth-6)
+func DeploymentClientLine(client protocol.DeploymentClientWire, changesUnknown bool) string {
+	return labelled(fmt.Sprintf("%s; keys here %d; open changes %s", enrolled(client.Enrolled), client.Keys,
+		openChanges(client.OpenChanges, changesUnknown)), client.Label, DeploymentWidth-6)
 }
 
 // labelled is line followed by a label someone chose, where there is one.
@@ -66,20 +66,20 @@ func openChanges(open int, unknown bool) string {
 
 // DeploymentHeader is the facts of a whole inspection: what was selected, the
 // node, its default policy, and the keys beside the ones selected, which a
-// change to that default reaches too. agent is the fingerprint inspected,
+// change to that default reaches too. client is the fingerprint inspected,
 // empty for keys named by selector.
-func DeploymentHeader(agent string, msg protocol.DeploymentInspectionMessage) []string {
+func DeploymentHeader(client string, msg protocol.DeploymentInspectionMessage) []string {
 	role := "Signer"
 	if msg.NodeRole == string(noderole.RoleCosigner) {
 		role = "Cosigner"
 	}
-	node := fmt.Sprintf("%s, %s; agent_changes %s", role, termsafe.ASCII(msg.GenerationID), termsafe.ASCII(msg.AgentChanges))
+	node := fmt.Sprintf("%s, %s", role, termsafe.ASCII(msg.GenerationID))
 	selected := fmt.Sprintf("Keys named %d", msg.Selected)
 	var lines []string
-	if agent != "" {
-		lines = append(lines, labelled("Agent "+agent, msg.AgentLabel, DeploymentWidth))
+	if client != "" {
+		lines = append(lines, labelled("Client "+client, msg.ClientLabel, DeploymentWidth))
 		node += "; open changes " + openChanges(msg.OpenChanges, msg.ChangesUnknown)
-		selected = fmt.Sprintf("%s; its recorded keys %d", enrolled(msg.AgentEnrolled), msg.Selected)
+		selected = fmt.Sprintf("%s; its recorded keys %d", enrolled(msg.ClientEnrolled), msg.Selected)
 	}
 	return append(lines, node,
 		"Node default  "+termsafe.ASCII(msg.DefaultPolicySHA256),
@@ -90,9 +90,6 @@ func DeploymentHeader(agent string, msg protocol.DeploymentInspectionMessage) []
 // inspection, a line each.
 func DeploymentNotices(msg protocol.DeploymentInspectionMessage) []string {
 	var notices []string
-	if msg.AgentChangesUnsaved {
-		notices = append(notices, "agent_changes is NOT SAVED: a restart loads the saved mode.")
-	}
 	if msg.ChangesUnknown {
 		notices = append(notices, "The change queue can't be read, so open changes are unknown.")
 	}
@@ -242,7 +239,7 @@ func programWithoutHost(key protocol.DeploymentKeyWire) string {
 
 // libraryNames says under which names the node's reference library holds the
 // key's Witness Key ID, as many as fit width columns, or all when it is 0,
-// and counts the rest. An agent may have imported the entry, so it names the
+// and counts the rest. A client may have imported the entry, so it names the
 // ID and confirms nothing.
 func libraryNames(key protocol.DeploymentKeyWire, references string, width int) string {
 	switch references {
@@ -281,8 +278,8 @@ func libraryNames(key protocol.DeploymentKeyWire, references string, width int) 
 
 // PrintDeployment writes an inspection, every key of it. msg's Keys are those
 // of all its pages.
-func PrintDeployment(w io.Writer, agent string, msg protocol.DeploymentInspectionMessage) {
-	for _, line := range DeploymentHeader(agent, msg) {
+func PrintDeployment(w io.Writer, client string, msg protocol.DeploymentInspectionMessage) {
+	for _, line := range DeploymentHeader(client, msg) {
 		_, _ = fmt.Fprintln(w, line)
 	}
 	for _, notice := range DeploymentNotices(msg) {

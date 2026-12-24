@@ -15,7 +15,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
-	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
 // clockID matches the clock reading in a request ID the client names itself.
@@ -30,7 +29,7 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		cmd  func(Model) tea.Cmd
 		want string
 	}{
-		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":18}`},
+		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":19}`},
 		{"unlock", func(m Model) tea.Cmd { return m.sendUnlockCmd([]byte("pass")) }, `{"kind":"request","type":"unlock","id":"unlock-T","passphrase":"pass"}`},
 		{"lock", func(m Model) tea.Cmd { return m.sendLockIdentityCmd("why") }, `{"kind":"request","type":"lock_identity","id":"lock-T","reason":"why"}`},
 		{"sign approve", func(m Model) tea.Cmd { return m.sendSignResponseCmd("sign-1", true) }, `{"kind":"request","type":"sign_response","id":"sign-1","approved":true}`},
@@ -38,10 +37,9 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"approve enrollment", func(m Model) tea.Cmd {
 			return m.sendApproveEnrollmentCmd("approve-enrollment-1", PendingEnrollmentRequest{SSHFingerprint: "fp", Role: auth.RoleClient})
 		}, `{"kind":"request","type":"approve_enrollment","id":"approve-enrollment-1","fingerprint":"fp","role":"client"}`},
-		{"approve agent enrollment", func(m Model) tea.Cmd {
-			return m.sendApproveEnrollmentCmd("approve-agent-1", PendingEnrollmentRequest{SSHFingerprint: "fp", Role: auth.RoleAgent,
-				Label: "builder", Delegation: protocol.EnrollmentDelegation{DelegationDigest: "ab12"}})
-		}, `{"kind":"request","type":"approve_enrollment","id":"approve-agent-1","fingerprint":"fp","role":"agent","shown_label":"builder","delegation_digest":"ab12"}`},
+		{"approve labelled enrollment", func(m Model) tea.Cmd {
+			return m.sendApproveEnrollmentCmd("approve-enrollment-2", PendingEnrollmentRequest{SSHFingerprint: "fp", Role: auth.RoleClient, Label: "builder"})
+		}, `{"kind":"request","type":"approve_enrollment","id":"approve-enrollment-2","fingerprint":"fp","role":"client","shown_label":"builder"}`},
 		{"reject enrollment", func(m Model) tea.Cmd { return m.sendRejectEnrollmentCmd("reject-enrollment-1", "fp") }, `{"kind":"request","type":"reject_enrollment","id":"reject-enrollment-1","fingerprint":"fp"}`},
 		{"list pending", func(m Model) tea.Cmd { return m.sendListPendingEnrollmentsCmd("pending-1") }, `{"kind":"request","type":"list_pending_enrollments","id":"pending-1"}`},
 		{"import client key", func(m Model) tea.Cmd { return m.sendImportClientKeyCmd("ssh-ed25519 AAAA", "label") }, `{"kind":"request","type":"import_client_key","id":"import-client-T","public_key":"ssh-ed25519 AAAA","label":"label"}`},
@@ -53,13 +51,12 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"list backups", func(m Model) tea.Cmd { return m.sendListBackupsCmd() }, `{"kind":"request","type":"list_backups","id":"list-backups-T"}`},
 		{"preview restore", func(m Model) tea.Cmd { return m.sendPreviewRestoreCmd("a.tar.gz", []byte("pass"), "preview-1") }, `{"kind":"request","type":"preview_restore","id":"preview-1","archive_path":"a.tar.gz","export_passphrase":"pass"}`},
 		{"restore", func(m Model) tea.Cmd {
-			return m.sendRestoreBackupCmd("a.tar.gz", []string{"ADDR1", "ADDR2"}, []byte("pass"), true, "DIGEST", "restore-1")
-		}, `{"kind":"request","type":"restore_backup","id":"restore-1","archive_path":"a.tar.gz","addresses":["ADDR1","ADDR2"],"export_passphrase":"pass","replace_existing":true,"delegation_digest":"DIGEST"}`},
+			return m.sendRestoreBackupCmd("a.tar.gz", []string{"ADDR1", "ADDR2"}, []byte("pass"), true, "restore-1")
+		}, `{"kind":"request","type":"restore_backup","id":"restore-1","archive_path":"a.tar.gz","addresses":["ADDR1","ADDR2"],"export_passphrase":"pass","replace_existing":true}`},
 		{"restore no addresses", func(m Model) tea.Cmd {
-			return m.sendRestoreBackupCmd("a.tar.gz", nil, []byte("pass"), false, "", "restore-2")
+			return m.sendRestoreBackupCmd("a.tar.gz", nil, []byte("pass"), false, "restore-2")
 		}, `{"kind":"request","type":"restore_backup","id":"restore-2","archive_path":"a.tar.gz","export_passphrase":"pass"}`},
-		{"rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-1", "") }, `{"kind":"request","type":"rollback_restore","id":"rollback-1"}`},
-		{"confirmed rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-2", "DIGEST") }, `{"kind":"request","type":"rollback_restore","id":"rollback-2","delegation_digest":"DIGEST"}`},
+		{"rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-1") }, `{"kind":"request","type":"rollback_restore","id":"rollback-1"}`},
 		{"reconcile", func(m Model) tea.Cmd { return m.sendReconcileStoreCmd("reconcile-1") }, `{"kind":"request","type":"reconcile_store","id":"reconcile-1"}`},
 		{"prepare generate", func(m Model) tea.Cmd {
 			return m.sendPrepareGenerateKeyCmd("kt", map[string]string{"a": "b"}, "cold", "prep-1")
@@ -72,6 +69,7 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"delete key", func(m Model) tea.Cmd { return m.sendDeleteKeyCmd("ADDR", "del-1") }, `{"kind":"request","type":"delete_key","id":"del-1","address":"ADDR"}`},
 		{"list enrolled", func(m Model) tea.Cmd { return m.sendListEnrolledKeysCmd("enrolled-1") }, `{"kind":"request","type":"list_enrolled_keys","id":"enrolled-1"}`},
 		{"revoke", func(m Model) tea.Cmd { return m.sendRevokeEnrolledKeyCmd("fp") }, `{"kind":"request","type":"revoke_enrolled_key","id":"revoke-T","fingerprint":"fp"}`},
+		{"let deploy", func(m Model) tea.Cmd { return m.sendSetClientDeployCmd("fp", true) }, `{"kind":"request","type":"set_client_deploy","id":"deploy-T","fingerprint":"fp","may_deploy":true}`},
 		{"revoke all", func(m Model) tea.Cmd { return m.sendRevokeAllEnrolledKeysCmd() }, `{"kind":"request","type":"revoke_all_enrolled_keys","id":"revoke-all-T"}`},
 		{"import key", func(m Model) tea.Cmd { return m.sendImportKeyCmd("kt", "word word", nil, "", "import-1") }, `{"kind":"request","type":"import_key","id":"import-1","key_type":"kt","mnemonic":"word word"}`},
 		{"import key params", func(m Model) tea.Cmd {

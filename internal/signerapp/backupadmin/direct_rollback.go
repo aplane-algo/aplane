@@ -9,25 +9,12 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
-
-// rollbackDelegationRefusal refuses a rollback whose request did not
-// confirm the keys it gives to enrolled agents and the mode.
-func rollbackDelegationRefusal(mode string, delegated []adminproto.Delegation) error {
-	if len(delegated) == 0 {
-		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
-			"rollback refused: it no longer gives any key to an enrolled agent, unlike what its delegation digest confirmed; roll back without one")
-	}
-	return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
-		"rollback refused: it gives %d key(s) to enrolled agents, %s to %s first, with agent_changes %s; confirm them with the delegation digest this refusal reports",
-		len(delegated), delegated[0].Selector, delegated[0].Fingerprint, mode)
-}
 
 func restoreFailure(code, format string, args ...any) error {
 	return &restoreRollbackError{code: code, err: fmt.Errorf(format, args...)}
@@ -40,34 +27,6 @@ type restoreRollbackError struct {
 
 func (e *restoreRollbackError) Error() string { return e.err.Error() }
 func (e *restoreRollbackError) Unwrap() error { return e.err }
-
-// checkRollbackDelegations refuses a rollback unless it gives keys to
-// enrolled agents as a restore does: with the operator's confirmation of
-// them and the agent_changes mode (digest), the mode saved, checked under
-// the store mutation lock. With no preview to confirm, result reports what
-// the confirmation covers: the keys, and on a digest refusal the mode, the
-// digest that confirms it, and whether the mode is unsaved, which refuses
-// the rollback once the digest matches.
-func (s Service) checkRollbackDelegations(source *rollbackGenerationSource, current storepaths.GenPaths, masterKey *crypto.Keyring,
-	digest string, result *adminproto.RollbackRestoreResult) error {
-	delegated, err := rollbackDelegations(source, current, masterKey, s.Runtime.CommittedFingerprints(auth.RoleAgent))
-	if err != nil {
-		return err
-	}
-	result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
-	cfg := s.Runtime.Config()
-	mode := string(cfg.AgentChanges())
-	unsaved := len(delegated) > 0 && cfg.IsUnsaved(adminproto.AdminSettingAgentChanges)
-	if want := adminproto.DelegationDigest(mode, delegated); want != digest {
-		result.AgentChanges, result.AgentChangesUnsaved, result.DelegationDigest = mode, unsaved, want
-		return rollbackDelegationRefusal(mode, delegated)
-	}
-	if unsaved {
-		result.AgentChanges, result.AgentChangesUnsaved = mode, true
-		return delegationUnsaved("rollback", len(delegated), mode, s.Runtime.IsRecovery())
-	}
-	return nil
-}
 
 // RollbackRestore reconstructs active credential and key-type authority, with
 // the per-key policies and source tokens, from the authenticated source named
@@ -133,9 +92,6 @@ func (s Service) RollbackRestore(
 			}
 			source, err := loadRollbackGenerationSource(target, masterKey)
 			if err != nil {
-				return err
-			}
-			if err := s.checkRollbackDelegations(source, current, masterKey, req.DelegationDigest, &result); err != nil {
 				return err
 			}
 

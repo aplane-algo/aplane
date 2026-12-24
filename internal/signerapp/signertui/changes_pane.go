@@ -20,12 +20,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// The Changes pane lists the policy changes enrolled agents filed, under a
-// heading per agent: those still open first, then the receipts of those
+// The Changes pane lists the policy changes enrolled clients filed, under a
+// heading per client: those still open first, then the receipts of those
 // that ended. A change is reviewed as apadmin changes show prints it
 // (changes_review.go), approved after a confirmation that fixes what is
 // approved, alone or with others marked beside it, or rejected with a
-// reason its agent reads (changes_decide.go). The pane reads the queue when
+// reason its client reads (changes_decide.go). The pane reads the queue when
 // it opens, on r, and on every changes_changed notification; the node ends
 // a change whose time ran out when it next reads the queue, so a read is
 // all it takes to see one.
@@ -142,7 +142,7 @@ func (m Model) handleChangesChanged() (tea.Model, tea.Cmd) {
 	return m.inspectionChanged()
 }
 
-// changeGroup is one agent's changes: those still open first, then the
+// changeGroup is one client's changes: those still open first, then the
 // receipts, each newest first.
 type changeGroup struct {
 	filer   string
@@ -150,7 +150,7 @@ type changeGroup struct {
 	changes []protocol.ChangeSummaryWire
 }
 
-// groupChanges groups changes by the agent that filed them, the agent
+// groupChanges groups changes by the client that filed them, the client
 // with the newest change first.
 func groupChanges(changes []protocol.ChangeSummaryWire) []changeGroup {
 	index := map[string]int{}
@@ -292,7 +292,7 @@ const (
 func (m Model) renderChanges() string {
 	width := m.tableWidth()
 	var header strings.Builder
-	header.WriteString(titleStyle.Render("Agent Changes"))
+	header.WriteString(titleStyle.Render("Client Changes"))
 	header.WriteString("\n")
 	if !m.changes.loaded && m.changes.listErr == "" {
 		header.WriteString(subtitleStyle.Render("Reading the change queue..."))
@@ -341,23 +341,23 @@ func (m Model) renderChanges() string {
 	return header.String() + m.listWindow(lines, selectedLine, fixed) + footer.String()
 }
 
-// changeGroupHeading names an agent by its key's whole fingerprint, which
+// changeGroupHeading names a client by its key's whole fingerprint, which
 // is compared by eye, and its enrolled label.
 func changeGroupHeading(group changeGroup, width int) []string {
-	const name = "Agent "
+	const name = "Client "
 	return withLabel(termsafe.Field(name, filerName(group.filer), width), strings.Repeat(" ", len(name)), group.label, width)
 }
 
-// filerName names the principal that filed a change: an agent by its key's
+// filerName names the principal that filed a change: a client by its key's
 // whole fingerprint.
 func filerName(filer string) string {
-	if role, fingerprint, ok := auth.EnrolledKeyPrincipal(filer); ok && role == auth.RoleAgent {
+	if role, fingerprint, ok := auth.EnrolledKeyPrincipal(filer); ok && role == auth.RoleClient {
 		return fingerprint
 	}
 	return filer
 }
 
-// withLabel follows line with a label, the escaped text of an agent or an
+// withLabel follows line with a label, the escaped text of a client or an
 // operator, on the same row when it fits whole, else on a row of its own
 // under indent. Either way line is never cut for it.
 func withLabel(line, indent, label string, width int) []string {
@@ -485,9 +485,9 @@ func (m Model) selectedChangeDetails(width int) []string {
 	name := func(label string) string { return fmt.Sprintf("%-12s", label+":") }
 	field := func(label, value string) string { return termsafe.Field(name(label), value, width) }
 	indent := strings.Repeat(" ", len(name("")))
-	// The agent is named here too: its heading scrolls away above a long
+	// The client is named here too: its heading scrolls away above a long
 	// list.
-	lines := withLabel(field("Agent", filerName(change.Filer)), indent, change.FilerLabel, width)
+	lines := withLabel(field("Client", filerName(change.Filer)), indent, change.FilerLabel, width)
 	lines = append(lines, field("Filed", change.CreatedAt.Local().Format("2006-01-02 15:04")))
 	if change.State == string(changequeue.StatePending) {
 		lines = append(lines, field("Expires", change.ExpiresAt.Local().Format("2006-01-02 15:04")))

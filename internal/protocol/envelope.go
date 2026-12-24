@@ -36,6 +36,7 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeImportClientKey,
 		MsgTypeListEnrolledKeys,
 		MsgTypeRevokeEnrolledKey,
+		MsgTypeSetClientDeploy,
 		MsgTypeRevokeAllEnrolledKeys,
 		MsgTypeListKeys,
 		MsgTypePrepareGenerateKey,
@@ -88,7 +89,7 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeGetChangeDocument,
 		MsgTypeApproveChange,
 		MsgTypeRejectChange,
-		MsgTypeListDeploymentAgents,
+		MsgTypeListDeploymentClients,
 		MsgTypeInspectDeployment,
 		MsgTypeDisplaceConfirm:
 		return MessageKindRequest, true
@@ -128,6 +129,7 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeKeyTypes,
 		MsgTypeEnrolledKeysList,
 		MsgTypeRevokeEnrolledKeyResult,
+		MsgTypeSetClientDeployResult,
 		MsgTypeRevokeAllEnrolledKeysResult,
 		MsgTypePendingEnrollmentsList,
 		MsgTypeApproveEnrollmentResult,
@@ -167,7 +169,7 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeChangeDocument,
 		MsgTypeApproveChangeResult,
 		MsgTypeRejectChangeResult,
-		MsgTypeDeploymentAgents,
+		MsgTypeDeploymentClients,
 		MsgTypeDeploymentInspection:
 		return MessageKindResponse, true
 	case MsgTypeAuthRequired,

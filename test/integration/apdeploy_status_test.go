@@ -39,8 +39,8 @@ func (w *planWorld) rekeyAsHandedOver(text string) {
 	w.write("deployment.yaml", strings.Replace(text, "references:\n", `  vault.account: {key_type: aplane.falcon1024.v1, policy: account.json, parameters: {spend_effects: pay, recipients: ["@vault.hot"], rekey_authority: spending_key}}
   vault.authorizer: {key_type: native.ed25519, policy: authorizer.json}
 `+"rekeys: [{network: "+w.network+", account: \"@vault.account\", to: \"@vault.authorizer\"}]\nreferences:\n", 1))
-	result := w.apply()
-	w.requireWrites(result, "generate gen:vault.account created", "generate gen:vault.authorizer created", "file pol:vault applied")
+	result := w.settle("deployment.yaml")
+	w.requireWrites(result, "generate gen:vault.account created", "generate gen:vault.authorizer created", "file pol:vault pending")
 	if len(result.Next) != 1 || result.Next[0].Code != apdeployapp.NextStatus {
 		w.t.Fatalf("next = %+v, want the status", result.Next)
 	}
@@ -101,8 +101,6 @@ func (w *planWorld) spender(node string) *harness.ApshellHarness {
 		w.t.Fatalf("enroll apshell: %v\n%s", err, output)
 	}
 	fingerprint := mustClientKeyFingerprint(w.t, filepath.Join(w.nodes[node].clientData, ".ssh", "id_ed25519.pub"))
-	if approved := approveEnrollmentViaIPC(w.t, w.nodes[node].ipc, fingerprint, "client", "", ""); !approved.Success {
-		w.t.Fatalf("approve apshell at %s: %+v", node, approved)
-	}
+	mustApproveEnrollmentViaIPC(w.t, w.nodes[node].ipc, fingerprint, "")
 	return apshell
 }

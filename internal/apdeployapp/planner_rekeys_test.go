@@ -90,7 +90,7 @@ func TestPlanFindsAliasedRekeysBeforeAnythingIsReady(t *testing.T) {
 
 	// Another agent's key under the label is not the declared one.
 	n = newTestNet(t, text, files)
-	other := n.nodes["vault"].AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "a"}).Address
+	other := n.nodes["vault"].AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "a"}).Address
 	n.text = text + entry(other, "@vault.b")
 	requireOp(t, n.plan(), rekeyOp, StatusWaiting, CodeDependency)
 }

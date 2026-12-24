@@ -37,7 +37,7 @@ const (
 	// MaxFileBytes bounds a deployment file.
 	MaxFileBytes = 256 << 10
 	// MaxNodeRekeys bounds the rekeys to keys on one node: that node reads
-	// who authorizes each account, and answers an agent no more chain reads
+	// who authorizes each account, and answers a client no more chain reads
 	// than this a minute, so no run could find more of them made.
 	MaxNodeRekeys = 20
 	// Inherit, as a key's policy, leaves the key to its node's default.
@@ -111,8 +111,7 @@ const (
 	// account, or the position holds no reference.
 	CodeAccountNotWitness Code = "account_not_witness"
 	// CodeCosigner: a literal cosigner that is no canonical Witness Key ID,
-	// or one given by its public key. A node refuses an agent that names one
-	// so, or by a reference's name.
+	// or one given by its public key or by a reference's name on the node.
 	CodeCosigner Code = "cosigner"
 	// CodeRekeyAccount: a rekeyed account that is neither a reference nor a
 	// canonical, nonzero address.
@@ -741,13 +740,13 @@ func (d *Deployment) generationValue(path, text string, pos position, ps *proble
 
 // collectInlineNeeds checks every key's inline parameters, where the
 // cosigner takes a witness and every other an account, and records the keys
-// they name. A node takes a cosigner from an agent only as a witness, never
-// as a raw public key.
+// they name. A cosigner is named only as a witness, never as a raw
+// public key, so the plan can tell which node holds it.
 func (d *Deployment) collectInlineNeeds(ps *problems) {
 	for _, key := range d.Keys {
 		for _, name := range sortedNames(key.Parameters) {
 			if name == hostmeta.CosignerPublicKeyParameter {
-				ps.add(parameterPath(key, name, 0, false), CodeCosigner, "an agent names a cosigner as %s, a reference to a declared witness or a Witness Key ID, not by its public key", cosignerrefs.ParamCosignerName)
+				ps.add(parameterPath(key, name, 0, false), CodeCosigner, "a deployment names a cosigner as %s, a reference to a declared witness or a Witness Key ID, not by its public key", cosignerrefs.ParamCosignerName)
 				continue
 			}
 			pos := parameterPosition(name)

@@ -15,6 +15,10 @@ var (
 
 	// ErrForbidden indicates the action is forbidden for this identity
 	ErrForbidden = errors.New("forbidden")
+
+	// ErrDeployNotAllowed indicates a deployment action asked by an enrolled
+	// key the operator has not allowed to deploy.
+	ErrDeployNotAllowed = errors.New("the key may not deploy")
 )
 
 // Action represents an operation being performed
@@ -59,6 +63,7 @@ const (
 	ActionClientsView                Action = "clients.view"
 	ActionClientsEnroll              Action = "clients.enroll"
 	ActionClientsRevoke              Action = "clients.revoke"
+	ActionClientsDeploy              Action = "clients.deploy"
 	ActionHealthGet                  Action = "health.get"
 )
 
@@ -100,6 +105,7 @@ var knownActions = map[Action]struct{}{
 	ActionClientsView:                {},
 	ActionClientsEnroll:              {},
 	ActionClientsRevoke:              {},
+	ActionClientsDeploy:              {},
 	ActionHealthGet:                  {},
 }
 

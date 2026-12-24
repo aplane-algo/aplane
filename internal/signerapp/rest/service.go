@@ -30,8 +30,8 @@ type Dependencies struct {
 	PlanGroup         func(signerapi.GroupSignRequest) (*signersigning.PlanResult, *signersigning.ServiceError)
 	EncodeTxnHex      func(types.Transaction) string
 	KeyAdmin          keyadmin.Service
-	// Policy answers the policy reads and asset lookups of an agent's
-	// routes.
+	// Policy answers the policy reads and asset lookups of the
+	// deployment routes.
 	Policy signeradmin.Service
 	// Chain is the node's networks and their algods: rotating key
 	// generation offers the networks' names, and an authorizer read maps
@@ -39,7 +39,7 @@ type Dependencies struct {
 	// network is known.
 	Chain Chain
 	// Budgets bounds each principal's chain reads and change writes.
-	Budgets     *AgentBudgets
+	Budgets     *ClientBudgets
 	StoreHealth *StoreHealthCache // optional; bounds the health and status endpoints' store inspection
 	// Warnf logs a listing that fails, and why an authorizer read failed.
 	// Optional.

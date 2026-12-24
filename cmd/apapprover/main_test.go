@@ -357,13 +357,13 @@ func TestDecodeNotificationClientEnrollmentRequest(t *testing.T) {
 	}
 }
 
-// apapprover answers client requests only: an agent request is shown as a
+// apapprover answers client requests only: a request for another role is shown as a
 // line pointing to apadmin, never queued for an answer here.
-func TestDecodeNotificationLeavesAgentRequestsToApadmin(t *testing.T) {
+func TestDecodeNotificationLeavesOtherRolesToApadmin(t *testing.T) {
 	raw, err := protocol.MarshalAdminMessage(protocol.ClientEnrollmentRequestMessage{
-		BaseMessage:    protocol.BaseMessage{Type: protocol.MsgTypeClientEnrollmentRequest, ID: "enroll-agent"},
-		SSHFingerprint: "SHA256:agent",
-		Role:           "agent",
+		BaseMessage:    protocol.BaseMessage{Type: protocol.MsgTypeClientEnrollmentRequest, ID: "enroll-admin"},
+		SSHFingerprint: "SHA256:other",
+		Role:           "admin",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestDecodeNotificationLeavesAgentRequestsToApadmin(t *testing.T) {
 	if err != nil || !handled {
 		t.Fatalf("decodeNotification() = handled %v, err %v", handled, err)
 	}
-	if decoded.request != nil || !strings.Contains(decoded.notice, "SHA256:agent as agent") || !strings.Contains(decoded.notice, "apadmin") {
+	if decoded.request != nil || !strings.Contains(decoded.notice, "SHA256:other as admin") || !strings.Contains(decoded.notice, "apadmin") {
 		t.Fatalf("decoded = %#v, want a notice and no request", decoded)
 	}
 }

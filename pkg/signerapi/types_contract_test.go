@@ -30,17 +30,17 @@ const (
 )
 
 // contractSuite names a fixture directory under test/contracts. The signer
-// API suite is the contract the SDK repository mirrors byte for byte; the agent
-// API suite pins the agent-only routes, whose one consumer is apdeploy, and is
+// API suite is the contract the SDK repository mirrors byte for byte; the
+// deployment API suite pins the deployment routes, whose one consumer is apdeploy, and is
 // never copied to the SDKs.
 type contractSuite string
 
 const (
 	signerAPIContract contractSuite = "signerapi"
-	agentAPIContract  contractSuite = "agentapi"
+	deployAPIContract contractSuite = "deployapi"
 )
 
-var contractSuites = []contractSuite{signerAPIContract, agentAPIContract}
+var contractSuites = []contractSuite{signerAPIContract, deployAPIContract}
 
 type contractFixtureManifest struct {
 	SchemaVersion int      `json:"schema_version"`
@@ -205,7 +205,7 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 			{"status_response_ready.json", assertContractRoundTrip[StatusResponse]},
 			{"status_response_rotating.json", assertContractRoundTrip[StatusResponse]},
 		},
-		agentAPIContract: {
+		deployAPIContract: {
 			{"account_authorizers_request.json", assertContractRoundTrip[AccountAuthorizersRequest]},
 			{"account_authorizers_response.json", assertContractRoundTrip[AccountAuthorizersResponse]},
 			{"account_authorizers_response_unread.json", assertContractRoundTrip[AccountAuthorizersResponse]},
@@ -262,18 +262,18 @@ func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 		t.Fatalf("rotating_sign_request.json: Validate() = %v", err)
 	}
 	var lookup AssetLookupRequest
-	agentAPIContract.readMetadata(t, "asset_lookup_request.json", &lookup)
+	deployAPIContract.readMetadata(t, "asset_lookup_request.json", &lookup)
 	if err := lookup.Validate(); err != nil {
 		t.Fatalf("asset_lookup_request.json: Validate() = %v", err)
 	}
 	var authorizers AccountAuthorizersRequest
-	agentAPIContract.readMetadata(t, "account_authorizers_request.json", &authorizers)
+	deployAPIContract.readMetadata(t, "account_authorizers_request.json", &authorizers)
 	if err := authorizers.Validate(); err != nil {
 		t.Fatalf("account_authorizers_request.json: Validate() = %v", err)
 	}
 	for _, name := range []string{"change_file_request.json", "change_file_request_asset.json", "change_file_request_reference.json"} {
 		var change FileChangeRequest
-		agentAPIContract.readMetadata(t, name, &change)
+		deployAPIContract.readMetadata(t, name, &change)
 		if err := change.Validate(); err != nil {
 			t.Fatalf("%s: Validate() = %v", name, err)
 		}
@@ -338,7 +338,7 @@ func TestSignerAPIContractFixtureManifest(t *testing.T) {
 }
 
 // Every error-code constant belongs to exactly one set: the shared set in
-// signerapi, which the SDKs mirror, or the agent routes' set in agentapi.
+// signerapi, which the SDKs mirror, or the deployment routes' set in deployapi.
 func TestSignerAPIContractErrorCodes(t *testing.T) {
 	owner := map[string]contractSuite{}
 	for _, suite := range contractSuites {
@@ -351,7 +351,7 @@ func TestSignerAPIContractErrorCodes(t *testing.T) {
 	}
 	for _, code := range errorCodeConstants(t) {
 		if _, ok := owner[code]; !ok {
-			t.Errorf("error code constant %q is in neither %s nor %s", code, signerAPIContract, agentAPIContract)
+			t.Errorf("error code constant %q is in neither %s nor %s", code, signerAPIContract, deployAPIContract)
 		}
 		delete(owner, code)
 	}

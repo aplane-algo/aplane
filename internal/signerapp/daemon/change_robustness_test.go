@@ -5,8 +5,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"net/http"
 	"os"
@@ -98,21 +96,21 @@ func (a changeAuditSpy) LogChangeReleased(_ context.Context, rec changequeue.Rec
 // A filing written but not durable is not answered as filed by its retry
 // until the queue is durable again.
 func TestAFilingIsReplayedOnlyOnceDurable(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
+	server, _, deployer := routeTestSigner(t)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
 	failDirSyncAfter(t, storepaths.ChangeQueueName, false)
 	req := proposal(base, "r1", keyDocument(mine, `{"max_fee_microalgos":"5000"}`))
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", req)
+	w := serveAs(server, deployer, http.MethodPost, "/changes", req)
 	if reply := decodeRouteReply[signerapi.ErrorResponse](t, w); w.Code != http.StatusServiceUnavailable ||
 		reply.Error != "the change was filed but is not yet durable; retry with the same request ID" {
 		t.Fatalf("filing = %d %+v", w.Code, reply)
 	}
-	if w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", req); w.Code != http.StatusServiceUnavailable {
+	if w := serveAs(server, deployer, http.MethodPost, "/changes", req); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("retry while the queue is not durable = %d %s", w.Code, w.Body.String())
 	}
 	fsutil.TestHook = nil
-	w = serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", req)
+	w = serveAs(server, deployer, http.MethodPost, "/changes", req)
 	if reply := decodeRouteReply[signerapi.ChangeResponse](t, w); w.Code != http.StatusOK || !reply.Replayed {
 		t.Fatalf("retry once durable = %d %+v", w.Code, reply)
 	}
@@ -131,11 +129,11 @@ func TestANodeSideRefusalReturnsTheChangeToPending(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			server, _, agent := routeTestSigner(t)
+			server, _, deployer := routeTestSigner(t)
 			useTestAuditLog(t, server)
-			base := policyBase(t, server, agent)
-			mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-			filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+			base := policyBase(t, server, deployer)
+			mine := generateAs(t, server, deployer, "mine")
+			filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 			before := currentOperationID(t, server)
 
 			var released []string
@@ -172,11 +170,11 @@ func TestANodeSideRefusalReturnsTheChangeToPending(t *testing.T) {
 // A reservation the queue cannot make durable is returned to pending, and
 // nothing is committed.
 func TestAReservationNotDurableReturnsTheChangeToPending(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	before := currentOperationID(t, server)
 	failDirSyncAfter(t, storepaths.ChangeQueueName, true)
 
@@ -195,13 +193,13 @@ func TestAReservationNotDurableReturnsTheChangeToPending(t *testing.T) {
 // A commit whose store root is not durable is uncertain. A crash could
 // still return the root to its parent, so the change stays applying until
 // the reconcile syncs the root; then its outcome is read from the lineage,
-// which carries the change's operation ID, and the agent reads it applied.
+// which carries the change's operation ID, and the client reads it applied.
 func TestAnUncertainApprovalWaitsForTheReconcile(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	failDirSyncAfter(t, "store-root.enc", true)
 
 	result := approve(server, filed)
@@ -238,11 +236,11 @@ func TestApprovalRefusesALockedOrRecoveringSigner(t *testing.T) {
 		"recovery": {func(s *Signer) { s.productRuntime().EnterRecovery(nil) }, protocol.ResultCodeRecoveryBlocked},
 	} {
 		t.Run(name, func(t *testing.T) {
-			server, _, agent := routeTestSigner(t)
+			server, _, deployer := routeTestSigner(t)
 			useTestAuditLog(t, server)
-			base := policyBase(t, server, agent)
-			mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-			filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+			base := policyBase(t, server, deployer)
+			mine := generateAs(t, server, deployer, "mine")
+			filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 			state.enter(server)
 			if result := approve(server, filed); result.Success || result.Code != state.code {
 				t.Fatalf("approval = %+v, want %s", result, state.code)
@@ -254,18 +252,18 @@ func TestApprovalRefusesALockedOrRecoveringSigner(t *testing.T) {
 	}
 }
 
-// A change naming a key its agent no longer holds is refused and stays
+// A change naming a key the node no longer holds is refused and stays
 // pending for the operator to reject.
-func TestApprovalRechecksTheAgentsKeys(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+func TestApprovalRechecksTheChangesKeys(t *testing.T) {
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	if deleted := server.adminServices().keyApp().DeleteKey(context.Background(), adminproto.DeleteKeyRequest{Address: mine}); !deleted.Success {
 		t.Fatalf("DeleteKey() = %+v", deleted)
 	}
-	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeChangeKeyNotOwned {
+	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeChangeKeyNotHeld {
 		t.Fatalf("approval = %+v", result)
 	}
 	if rec := changeRecord(t, server, filed.ID); rec.State != changequeue.StatePending {
@@ -273,13 +271,13 @@ func TestApprovalRechecksTheAgentsKeys(t *testing.T) {
 	}
 }
 
-// Revoking every key retires every agent's pending changes.
+// Revoking every key retires every client's pending changes.
 func TestRevokingEveryKeyRetiresTheChanges(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	if _, _, err := server.enrollmentService().RevokeAll(adminserver.SessionContext{}); err != nil {
 		t.Fatal(err)
 	}
@@ -291,13 +289,13 @@ func TestRevokingEveryKeyRetiresTheChanges(t *testing.T) {
 // A withdrawal is admitted as a filing is: a revoked connection's is
 // refused under the store mutation lock.
 func TestWithdrawalAdmitsOnlyALiveConnection(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	server, _, deployer := routeTestSigner(t)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	revocation := &auth.Revocation{}
 	revocation.Revoke()
-	revoked := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleAgent, agent, "builder", revocation))
+	revoked := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleClient, deployer, "builder", revocation))
 	if result := server.adminServices().adminApp().WithdrawChange(revoked, filed.ID); result.Success || result.Code != protocol.ErrCodeAuthorizationDenied {
 		t.Fatalf("a revoked connection's withdrawal = %+v", result)
 	}
@@ -306,16 +304,16 @@ func TestWithdrawalAdmitsOnlyALiveConnection(t *testing.T) {
 	}
 }
 
-// Filings and withdrawals share a per-agent budget; past it they are
+// Filings and withdrawals share a per-client budget; past it they are
 // refused before the node judges or writes anything.
 func TestChangeWritesAreRateLimited(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
+	server, _, deployer := routeTestSigner(t)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
 	req := proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`))
 	limited := 0
 	for range 40 {
-		w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", req)
+		w := serveAs(server, deployer, http.MethodPost, "/changes", req)
 		if w.Code == http.StatusTooManyRequests {
 			limited++
 			continue
@@ -325,34 +323,34 @@ func TestChangeWritesAreRateLimited(t *testing.T) {
 			filed = decodeRouteReply[signerapi.ChangeResponse](t, w).Change
 		}
 		if filed.ID != "" {
-			serveAs(server, agent, auth.RoleAgent, http.MethodDelete, "/changes/"+filed.ID, nil)
+			serveAs(server, deployer, http.MethodDelete, "/changes/"+filed.ID, nil)
 		}
 	}
 	// Twenty filings and twenty withdrawals fit; the rest are refused.
 	if limited != 25 {
 		t.Fatalf("%d filings refused, want 25", limited)
 	}
-	if w := serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes", nil); w.Code != http.StatusOK {
+	if w := serveAs(server, deployer, http.MethodGet, "/changes", nil); w.Code != http.StatusOK {
 		t.Fatalf("a read past the write budget = %d", w.Code)
 	}
 }
 
-// While the change queue cannot be read, an agent key is not enrolled
-// again: a file repaired rather than discarded would otherwise bring back
-// the changes it filed before its revocation, approvable. Other roles'
-// enrollment does not depend on the queue.
-func TestADamagedQueueRefusesAnAgentsEnrollment(t *testing.T) {
+// A change queue that cannot be read keeps no client out: a key is enrolled, by
+// approval or import, but not let deploy, and the refusal names the way out. A
+// file repaired rather than discarded brings back the change the key filed
+// before its revocation, which is never approved: the next grant ends it.
+func TestADamagedQueueRefusesOnlyTheGrant(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads mode 000 files")
 	}
 	server, _, _ := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	ir := server.productRuntime()
-	key := enrollTestAgentKey(t, server, "again")
-	agent := ssh.FingerprintSHA256(key)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	key := enrollTestDeployerKey(t, server, "again")
+	deployer := ssh.FingerprintSHA256(key)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 
 	path := server.adminServices().adminApp().Deps.KeyPaths().ChangeQueuePath()
 	if err := os.Chmod(path, 0o000); err != nil {
@@ -361,32 +359,26 @@ func TestADamagedQueueRefusesAnAgentsEnrollment(t *testing.T) {
 	if err := ir.LoadChangeQueue(); err == nil {
 		t.Fatal("a mode 000 queue loaded")
 	}
-	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, agent); err != nil {
+	revoke := func() {
+		t.Helper()
+		if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, deployer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke()
+	if _, _, err := ir.QueueEnrollment(key, auth.RoleClient, "again", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "again", ""); err != nil {
-		t.Fatal(err)
+	request := adminproto.ApproveEnrollmentRequest{Fingerprint: deployer, Role: auth.RoleClient, ShownLabel: "again"}
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, request); err != nil {
+		t.Fatalf("an approval while the queue cannot be read = %v", err)
 	}
-	// The approval confirms the key the agent generated, so what refuses it
-	// is the queue.
-	confirmed := agentDigest("review", agent, mine)
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, ShownLabel: "again", DelegationDigest: confirmed}); err == nil || protocol.CodeForError(err) == protocol.ResultCodeEnrollmentDelegationMismatch {
-		t.Fatalf("an agent key enrolled again while the queue could not be read: %v", err)
+	revoke()
+	if _, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, string(ssh.MarshalAuthorizedKey(key)), "again"); err != nil {
+		t.Fatalf("an import while the queue cannot be read = %v", err)
 	}
-
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, err := ssh.NewPublicKey(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := ir.QueueEnrollment(client, auth.RoleClient, "phone", ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: ssh.FingerprintSHA256(client), Role: auth.RoleClient, ShownLabel: "phone"}); err != nil {
-		t.Fatalf("a client's enrollment while the queue could not be read: %v", err)
+	if err := setDeploy(server, deployer, true); err == nil || !strings.Contains(err.Error(), "was not allowed to deploy") || !strings.Contains(err.Error(), "apstore changes discard") {
+		t.Fatalf("the grant while the queue cannot be read = %v, want it refused, naming apstore changes discard", err)
 	}
 
 	// The operator repairs the file instead of discarding it.
@@ -396,25 +388,25 @@ func TestADamagedQueueRefusesAnAgentsEnrollment(t *testing.T) {
 	if err := ir.LoadChangeQueue(); err != nil {
 		t.Fatal(err)
 	}
-	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeChangeFilerNotEnrolled {
+	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeDeployNotAllowed {
 		t.Fatalf("approval of the change filed before the revocation = %+v", result)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, ShownLabel: "again", DelegationDigest: confirmed}); err != nil {
+	if err := setDeploy(server, deployer, true); err != nil {
 		t.Fatal(err)
 	}
 	if rec := changeRecord(t, server, filed.ID); rec.State != changequeue.StateRevoked {
-		t.Fatalf("after the enrollment the change is %s", rec.State)
+		t.Fatalf("after the grant the change is %s", rec.State)
 	}
 }
 
 // A commit that fails before the store root moves ends the change failed.
-// The operator reads the node's error; the agent reads only its code.
-func TestAFailedCommitGivesTheAgentOnlyItsCode(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+// The operator reads the node's error; the client reads only its code.
+func TestAFailedCommitGivesTheClientOnlyItsCode(t *testing.T) {
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	filed := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	filed := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	before := currentOperationID(t, server)
 	fired := false
 	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
@@ -438,8 +430,8 @@ func TestAFailedCommitGivesTheAgentOnlyItsCode(t *testing.T) {
 	if rec := changeRecord(t, server, filed.ID); rec.State != changequeue.StateFailed || rec.Reason != want {
 		t.Fatalf("the change = %+v, want failed with %q", rec, want)
 	}
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)
+	w := serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)
 	if got := decodeRouteReply[signerapi.ChangeResponse](t, w).Change; got.Reason != want {
-		t.Fatalf("the agent reads %q, want %q", got.Reason, want)
+		t.Fatalf("the client reads %q, want %q", got.Reason, want)
 	}
 }

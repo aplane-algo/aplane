@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package changequeue holds the changes agents propose for an operator's
-// review, or under agent_changes direct apply at once, and the receipts of
-// what became of them.
+// Package changequeue holds the changes clients propose for an operator's
+// review, and the receipts of what became of them.
 //
-// An agent files a proposal; it waits, pending, until the operator approves
+// A client files a proposal; it waits, pending, until the operator approves
 // it (the node reserves it, commits it and records the outcome), rejects it,
-// or it ends some other way: the agent withdraws it, its base moves, its
-// agent is revoked, or it lapses. Under direct the filing is filed already
-// reserved, its agent the decider, and never pending. A proposal that has
-// ended stays as a receipt for a while so its agent can learn what became
-// of it.
+// or it ends some other way: the client withdraws it, its base moves, its
+// client is revoked, or it lapses. No filing is applied without an
+// approval, and a filer never decides its own. A proposal that has ended
+// stays as a receipt for a while so its client can learn what became of it.
 //
 // The queue is persisted beside the product's runtime settings, outside the
 // generation tree, so backups and restores never carry it. Its writers are
-// enrolled agents, so it is bounded: per agent, per node, by content size
+// enrolled clients, so it is bounded: per client, per node, by content size
 // and by lifetime.
 package changequeue
 
@@ -40,7 +38,7 @@ import (
 const (
 	// SchemaVersion is the on-disk document version.
 	SchemaVersion = 1
-	// MaxOpenPerFiler caps the proposals one agent has open (pending or
+	// MaxOpenPerFiler caps the proposals one client has open (pending or
 	// being applied).
 	MaxOpenPerFiler = 16
 	// MaxOpen caps the proposals open on the node.
@@ -49,8 +47,8 @@ const (
 	// policies change's document bytes, an asset or reference change's
 	// encoded length.
 	MaxOpenContentBytes = 32 << 20
-	// MaxOpenContentBytesPerFiler caps one agent's share of them, so no
-	// agent fills the node's queue on its own.
+	// MaxOpenContentBytesPerFiler caps one client's share of them, so no
+	// client fills the node's queue on its own.
 	MaxOpenContentBytesPerFiler = 8 << 20
 	// TTL is how long a proposal waits for review before it lapses.
 	TTL = 7 * 24 * time.Hour
@@ -58,12 +56,12 @@ const (
 	ReceiptTTL = 7 * 24 * time.Hour
 	// MaxReceipts caps the receipts kept; the oldest go first.
 	MaxReceipts = 1024
-	// MaxReceiptsPerFiler caps one agent's receipts, its oldest first, so
-	// an agent that files and withdraws in a loop drops only its own.
+	// MaxReceiptsPerFiler caps one client's receipts, its oldest first, so
+	// a client that files and withdraws in a loop drops only its own.
 	MaxReceiptsPerFiler = 128
 	// MaxReasonBytes bounds a recorded reason.
 	MaxReasonBytes = 256
-	// MaxRequestIDLength bounds an agent's request ID.
+	// MaxRequestIDLength bounds a client's request ID.
 	MaxRequestIDLength = 128
 	// MaxDocuments bounds the documents one change names, so its review fits
 	// one admin message.
@@ -133,24 +131,24 @@ var (
 	// ErrInvalidFiling reports a filing the queue cannot hold as given.
 	ErrInvalidFiling = errors.New("invalid change")
 	// ErrNotFound reports an ID the queue does not hold, or one that belongs
-	// to another agent.
+	// to another client.
 	ErrNotFound = errors.New("no such change")
 	// ErrNotPending reports a change that is no longer waiting for review.
 	ErrNotPending = errors.New("the change is not pending")
 	// ErrNotApplying reports a change that is not being applied.
 	ErrNotApplying = errors.New("the change is not being applied")
-	// ErrRequestConflict reports a request ID the agent already used for
+	// ErrRequestConflict reports a request ID the client already used for
 	// different content.
 	ErrRequestConflict = errors.New("the request ID was already used for a different change")
-	// ErrTargetConflict reports a proposal naming what one of the agent's
+	// ErrTargetConflict reports a proposal naming what one of the client's
 	// pending proposals already names: a key, an asset, or a reference
 	// name.
-	ErrTargetConflict = errors.New("a pending change of this agent already names its target")
-	// ErrFilerFull reports an agent at MaxOpenPerFiler.
-	ErrFilerFull = errors.New("the agent has too many changes open")
-	// ErrFilerContentFull reports an agent whose open documents would pass
+	ErrTargetConflict = errors.New("a pending change of this client already names its target")
+	// ErrFilerFull reports a client at MaxOpenPerFiler.
+	ErrFilerFull = errors.New("the client has too many changes open")
+	// ErrFilerContentFull reports a client whose open documents would pass
 	// MaxOpenContentBytesPerFiler.
-	ErrFilerContentFull = errors.New("the agent's open changes hold too many document bytes")
+	ErrFilerContentFull = errors.New("the client's open changes hold too many document bytes")
 	// ErrQueueFull reports a node at MaxOpen or MaxOpenContentBytes.
 	ErrQueueFull = errors.New("the change queue is full")
 )
@@ -162,7 +160,7 @@ type PolicyDocument struct {
 }
 
 // PolicyChange is a proposal of kind policies: documents to put in place
-// of the current ones, judged against the base the agent read.
+// of the current ones, judged against the base the client read.
 type PolicyChange struct {
 	BasePolicySetSHA256 string           `json:"base_policy_set_sha256"`
 	BaseSnapshotSHA256  string           `json:"base_snapshot_sha256"`
@@ -187,10 +185,10 @@ type AssetObservation struct {
 }
 
 // AssetChange is a proposal of kind asset: an asset for the node's ASA set,
-// named by the network token the agent gave, the chain it named then and
+// named by the network token the client gave, the chain it named then and
 // the asset ID, with what the node's algod reported of it at ObservedAt.
 // The node reads the asset itself; it never takes an observation from an
-// agent. A receipt keeps the identity and drops the observation.
+// client. A receipt keeps the identity and drops the observation.
 type AssetChange struct {
 	Network     string            `json:"network"`
 	GenesisHash string            `json:"genesis_hash"`
@@ -250,12 +248,7 @@ type Record struct {
 	// a reference.
 	GenerationID string
 	DecidedBy    string
-	// Direct marks a change filed under agent_changes direct, which
-	// FileDirect files already reserved with its filer the decider: the
-	// mode its filing read, which its audit and its receipt's decider
-	// record.
-	Direct bool
-	Reason string
+	Reason       string
 }
 
 func (r Record) clone() Record {
@@ -342,7 +335,7 @@ func ValidID(id string) bool {
 	return true
 }
 
-// ValidRequestID reports whether id is a usable agent request ID: at most
+// ValidRequestID reports whether id is a usable client request ID: at most
 // MaxRequestIDLength characters from [A-Za-z0-9._:-]. Empty means none.
 func ValidRequestID(id string) bool {
 	if len(id) > MaxRequestIDLength {
@@ -423,7 +416,7 @@ func mustMarshal(v any) []byte {
 	return encoded
 }
 
-// Filing is what an agent submits: its content is exactly the field its
+// Filing is what a client submits: its content is exactly the field its
 // kind names.
 type Filing struct {
 	ID        string
@@ -587,7 +580,7 @@ func validateContent(kind Kind, policies *PolicyChange, asset *AssetChange, refe
 	return fmt.Errorf("unknown kind %q", kind)
 }
 
-// validateReferenceChange checks a reference change's shape, the agent's
+// validateReferenceChange checks a reference change's shape, the client's
 // text included, as filed and as loaded: a name already canonical as a
 // cosigner reference name and at most MaxReferenceNameLength characters,
 // a witness key type, a canonical Witness Key ID, and while the change is
@@ -733,38 +726,24 @@ func (q *Queue) MarkStale(id string, now time.Time) (*Queue, Record, error) {
 // generation current at the reservation: a change whose application mints
 // a generation names it, and a reference, which mints none, names none.
 func (q *Queue) Reserve(id, decidedBy, reservedGenerationID string, now time.Time) (*Queue, Record, error) {
-	return q.reserve(id, decidedBy, reservedGenerationID, false, now)
-}
-
-// FileDirect files f under agent_changes direct: already reserved at now,
-// as Reserve leaves an approved change, its filer the decider, and marked
-// Direct, so it is never pending.
-func (q *Queue) FileDirect(f Filing, reservedGenerationID string, now time.Time) (*Queue, Record, error) {
-	filed, rec, err := q.File(f, now)
-	if err != nil {
-		return nil, Record{}, err
-	}
-	return filed.reserve(rec.ID, f.Filer, reservedGenerationID, true, now)
-}
-
-func (q *Queue) reserve(id, decidedBy, reservedGenerationID string, direct bool, now time.Time) (*Queue, Record, error) {
-	if rec, ok := q.Lookup(id); ok && rec.Kind.MintsGeneration() != (reservedGenerationID != "") {
-		return nil, Record{}, fmt.Errorf("change queue: a %s change is reserved with a generation if and only if it mints one", rec.Kind)
+	if rec, ok := q.Lookup(id); ok {
+		if rec.Kind.MintsGeneration() != (reservedGenerationID != "") {
+			return nil, Record{}, fmt.Errorf("change queue: a %s change is reserved with a generation if and only if it mints one", rec.Kind)
+		}
+		if decidedBy == rec.Filer {
+			return nil, Record{}, fmt.Errorf("change queue: a change is not approved by its own filer")
+		}
 	}
 	return q.transition(id, "", StatePending, StateApplying, now, func(rec *Record) {
 		rec.DecidedBy = decidedBy
 		rec.ReservedGenerationID = reservedGenerationID
-		rec.Direct = direct
 	})
 }
 
 // Release returns reserved proposal id to pending at now, for an approval
 // the node refused before committing anything, so the operator may approve
-// it again. A direct change is never released: its refusal ends it failed.
+// it again.
 func (q *Queue) Release(id string, now time.Time) (*Queue, Record, error) {
-	if rec, ok := q.Lookup(id); ok && rec.Direct {
-		return nil, Record{}, fmt.Errorf("change queue: a direct change is not released")
-	}
 	return q.transition(id, "", StateApplying, StatePending, now, func(rec *Record) {
 		rec.DecidedBy = ""
 		rec.ReservedGenerationID = ""
@@ -791,8 +770,8 @@ func (q *Queue) Finish(id string, outcome State, generationID, reason string, no
 	})
 }
 
-// Retire ends every pending proposal of filer at now, as its agent was
-// revoked, and returns the records it ended.
+// Retire ends every pending proposal of filer at now, as its client was
+// revoked or may no longer deploy, and returns the records it ended.
 func (q *Queue) Retire(filer string, now time.Time) (*Queue, []Record) {
 	next := q.clone()
 	var retired []Record
@@ -868,7 +847,7 @@ func (q *Queue) transition(id, filer string, from, to State, now time.Time, muta
 	next := q.clone()
 	for i := range next.records {
 		rec := &next.records[i]
-		// Another agent's change reads as absent, whatever its state.
+		// Another client's change reads as absent, whatever its state.
 		if rec.ID != id || (filer != "" && rec.Filer != filer) {
 			continue
 		}

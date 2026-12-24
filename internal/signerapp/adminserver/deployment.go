@@ -9,40 +9,40 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
-// HandleListDeploymentAgents lists the agents an inspection can select. Each
+// HandleListDeploymentClients lists the clients an inspection can select. Each
 // comes from the node's keys, its change queue or its registry of clients,
 // so the list takes the actions that read all three.
-func (s *Session) HandleListDeploymentAgents(requestID string) {
+func (s *Session) HandleListDeploymentClients(requestID string) {
 	if !s.authorizeInspection(requestID, true) {
 		return
 	}
-	result := s.settingsServices.ListDeploymentAgents()
-	out := protocol.DeploymentAgentsMessage{
-		BaseMessage:    protocol.BaseMessage{Type: protocol.MsgTypeDeploymentAgents, ID: requestID},
+	result := s.settingsServices.ListDeploymentClients()
+	out := protocol.DeploymentClientsMessage{
+		BaseMessage:    protocol.BaseMessage{Type: protocol.MsgTypeDeploymentClients, ID: requestID},
 		Success:        result.Success,
-		Agents:         []protocol.DeploymentAgentWire{},
+		Clients:        []protocol.DeploymentClientWire{},
 		Omitted:        result.Omitted,
 		ChangesUnknown: result.ChangesUnknown,
 		Code:           result.Code,
 		Error:          result.Error,
 	}
-	for _, agent := range result.Agents {
-		out.Agents = append(out.Agents, protocol.DeploymentAgentWire{
-			Fingerprint: agent.Fingerprint, Label: agent.Label, Enrolled: agent.Enrolled,
-			Keys: agent.Keys, OpenChanges: agent.OpenChanges,
+	for _, client := range result.Clients {
+		out.Clients = append(out.Clients, protocol.DeploymentClientWire{
+			Fingerprint: client.Fingerprint, Label: client.Label, Enrolled: client.Enrolled,
+			Keys: client.Keys, OpenChanges: client.OpenChanges,
 		})
 	}
 	_ = s.WriteJSON(out)
 }
 
 // HandleInspectDeployment inspects the keys msg selects. One that names an
-// agent says whether it is enrolled, so it takes clients.view as well.
+// client says whether it is enrolled, so it takes clients.view as well.
 func (s *Session) HandleInspectDeployment(msg *protocol.InspectDeploymentMessage) {
-	if !s.authorizeInspection(msg.ID, msg.Agent != "") {
+	if !s.authorizeInspection(msg.ID, msg.Client != "") {
 		return
 	}
 	result := s.settingsServices.InspectDeployment(adminproto.InspectDeploymentRequest{
-		Agent: msg.Agent, Selectors: msg.Selectors, Cursor: msg.Cursor, State: msg.State,
+		Client: msg.Client, Selectors: msg.Selectors, Cursor: msg.Cursor, State: msg.State,
 		ReferencesReadable: s.mayViewCosignerReferences(),
 	})
 	out := protocol.DeploymentInspectionMessage{
@@ -50,13 +50,11 @@ func (s *Session) HandleInspectDeployment(msg *protocol.InspectDeploymentMessage
 		Success:              result.Success,
 		NodeRole:             result.NodeRole,
 		GenerationID:         result.GenerationID,
-		AgentChanges:         result.AgentChanges,
-		AgentChangesUnsaved:  result.AgentChangesUnsaved,
-		AgentEnrolled:        result.AgentEnrolled,
-		AgentLabel:           result.AgentLabel,
+		ClientEnrolled:       result.ClientEnrolled,
+		ClientLabel:          result.ClientLabel,
 		OpenChanges:          result.OpenChanges,
 		ChangesUnknown:       result.ChangesUnknown,
-		AgentUnknown:         result.AgentUnknown,
+		ClientUnknown:        result.ClientUnknown,
 		DefaultPolicySHA256:  result.DefaultPolicySHA256,
 		PolicySnapshotSHA256: result.PolicySnapshotSHA256,
 		State:                result.State,

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package enrollment records SSH key enrollment requests and carries out the
-// operator's answers. A key that asks to be enrolled, as a client or an
-// agent, is queued for the operator and answered at once; the operator
+// operator's answers. A key that asks to be enrolled is queued for the
+// operator and answered at once; the operator
 // approves or rejects the request later, imports a client key directly, or
 // revokes an enrolled key. No credential is issued; the key itself is the
 // credential, and the registry that holds it decides its role.
@@ -35,12 +35,11 @@ import (
 // session that gave them.
 type AuditLogger interface {
 	LogClientEnrollmentRequested(sshFingerprint string, role auth.Role, label, remoteAddr string)
-	// LogClientEnrolledContext records an enrolled key, and for an agent
-	// the agent_changes mode its approval confirmed and enrolled it under
-	// and the aplane keys it gives it; both are empty for a client.
-	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr, agentChanges string, delegated []adminproto.Delegation)
+	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string)
 	LogClientEnrollmentRejectedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string)
 	LogClientKeyRevokedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string, closedConnections int)
+	LogClientDeployIntentDurable(ctx adminserver.SessionContext, sshFingerprint, label string) error
+	LogClientDeployChangedContext(ctx adminserver.SessionContext, sshFingerprint, label string, mayDeploy bool)
 }
 
 // Registry is the product runtime's registries and enrollment queue.
@@ -48,19 +47,20 @@ type Registry interface {
 	QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending, added bool, err error)
 	ApproveEnrollment(fingerprint string, role auth.Role, shownLabel, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error)
 	RejectEnrollment(fingerprint string) (entry enrollqueue.Entry, rejected bool, err error)
-	PendingEnrollments() []enrollqueue.Entry
 	ImportClientKey(key ssh.PublicKey, label string) (added, cleared bool, err error)
 	RevokeAuthorizedKey(fingerprint string) (productruntime.Enrollment, bool, error)
 	RevokeAllAuthorizedKeys() ([]productruntime.Enrollment, bool, error)
+	EnrolledKey(role auth.Role, fingerprint string) (clientregistry.Entry, bool)
+	DurableClient(fingerprint string) (clientregistry.Entry, error)
+	SetClientDeploy(fingerprint string, mayDeploy bool) (applied bool, err error)
 }
 
 // ChangeRetirer ends the changes an enrolled key filed for review.
 type ChangeRetirer interface {
-	// RetireUnenrolledChangesLocked ends every pending change principal
-	// filed, unless principal's key is enrolled, and reports an error
-	// unless the queue is durable with them ended, or principal is not one
-	// that files changes. The caller holds the store mutation lock.
-	RetireUnenrolledChangesLocked(ctx context.Context, principal string) error
+	// RetireChangesLocked ends every pending change principal filed, unless
+	// principal's key may deploy now, and reports an error unless the queue
+	// is durable with them ended. The caller holds the store mutation lock.
+	RetireChangesLocked(ctx context.Context, principal string) error
 }
 
 // Connections is the SSH server's hold on live connections. Revoking a
@@ -100,14 +100,13 @@ type Service struct {
 	// MutationLock is the store mutation lock, and is required. A revocation
 	// sets its connections' flags under it, the lock under which a
 	// mutation's admission checks the flag of the connection its request
-	// came on, and an approval checks what it gives and publishes the
-	// registry under it.
+	// came on, and a grant to deploy ends the changes its key filed before and
+	// publishes the registry under it. An enrollment gives no grant, so it
+	// needs neither.
 	MutationLock sync.Locker
-	// Keys is the product runtime an agent's approval reads the keys it
-	// gives from. It is required to approve an agent.
-	Keys KeyStore
-	// Changes ends a revoked key's pending changes, and those a key filed
-	// before it is enrolled again. It may be nil, in tests.
+	// Changes ends the pending changes of a key that was revoked or may no
+	// longer deploy, and those a key filed before it is let deploy again. It
+	// may be nil, in tests.
 	Changes ChangeRetirer
 	// Notify tells a connected operator about a new request. It may be nil
 	// and must not block.
@@ -182,23 +181,9 @@ func (s Service) Request(key ssh.PublicKey, role auth.Role, label, remoteAddr st
 // and carries it as it waits now. req.Label, when set, replaces the label
 // the key asked for.
 //
-// An agent is enrolled under the node's agent_changes mode, which decides
-// whether its changes wait for the operator's review, and given every
-// aplane key on the node that records it as the key's generator, which may
-// be none. The approval must confirm both with req.DelegationDigest, as
-// the request's listing reported it, an agent given no key included; a
-// client's approval gives nothing and takes no digest. They are read and
-// compared under the store mutation lock, under which every agent_changes
-// update and every key write publishes, before anything changes, so
-// neither changes before the registry is published, and a refused
-// approval changes nothing; a refusal for what it gives
-// (enrollment_delegation_mismatch) carries what it gives now and the
-// digest that confirms it. An agent's approval needs the signer unlocked
-// and out of recovery; a client's does not.
-//
-// A key that entered the live registry is audited as enrolled, with the
-// keys it was given, even when the write is not yet durable or the request
-// could not be cleared; that failure is reported on top.
+// A key that entered the live registry is audited as enrolled even when the
+// write is not yet durable or the request could not be cleared; that
+// failure is reported on top.
 func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveEnrollmentRequest) (adminproto.ApproveEnrollmentResult, error) {
 	var result adminproto.ApproveEnrollmentResult
 	fingerprint, role := req.Fingerprint, req.Role
@@ -213,44 +198,15 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	if err != nil {
 		return result, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
 	}
-	// The registry is published under the store mutation lock, so a restore
-	// that decides which enrolled agents it gives keys to mints before any
-	// agent this approval enrolls exists, or sees it. What the approval
-	// gives is read under the same hold, so no key write or agent_changes
-	// update lands between the check and the publish.
-	s.MutationLock.Lock()
-	if waiting, err := s.requireWaiting(fingerprint, role, req.ShownLabel); err != nil {
-		s.MutationLock.Unlock()
-		result.Waiting = waiting
-		return result, err
-	}
-	given, err := s.givesLocked(role, fingerprint)
-	if err != nil {
-		s.MutationLock.Unlock()
-		return result, err
-	}
-	result.EnrollmentDelegation = given.delegation()
-	if digest := given.digest(); digest != req.DelegationDigest {
-		s.MutationLock.Unlock()
-		return result, delegationRefusal(role, fingerprint, given, req.DelegationDigest)
-	}
-	// A key enrolled again must not find pending the changes it filed
-	// before its revocation, should their retirement then not have become
-	// durable: they are ended, durably, before it is enrolled.
-	if err := s.retireChangesLocked(ctx, role.PrincipalID(fingerprint)); err != nil {
-		s.MutationLock.Unlock()
-		return result, fmt.Errorf("the key's earlier changes could not be ended, so it was not enrolled; repair the cause and retry the approval: %w", err)
-	}
 	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, req.ShownLabel, label)
-	s.MutationLock.Unlock()
 	if enrolled {
 		s.audit(func(a AuditLogger) {
-			a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr, given.mode, given.delegations())
+			a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr)
 		})
 		if err != nil {
-			s.warnf("%s key enrolled: %s (label %+q, requested from %s, given %d key(s)) but the approval did not complete: %v", role, fingerprint, entry.Label, entry.RemoteAddr, len(given.keys), err)
+			s.warnf("%s key enrolled: %s (label %+q, requested from %s) but the approval did not complete: %v", role, fingerprint, entry.Label, entry.RemoteAddr, err)
 		} else {
-			s.logf("%s key enrolled: %s (label %+q, requested from %s, given %d key(s))", role, fingerprint, entry.Label, entry.RemoteAddr, len(given.keys))
+			s.logf("%s key enrolled: %s (label %+q, requested from %s)", role, fingerprint, entry.Label, entry.RemoteAddr)
 		}
 	}
 	// A retry after a failed queue write enrolls nothing but clears the
@@ -274,32 +230,6 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	}
 	result.Label = entry.Label
 	return result, err
-}
-
-// requireWaiting refuses an approval of fingerprint as role, shown to the
-// operator under shownLabel, unless its request waits, asks for role and
-// carries that label, before anything reads the store for it or ends the
-// key's earlier changes, so the refusal says what is wrong with the
-// approval rather than with what it gives. It reads the queue the runtime
-// stands committed to, which ApproveEnrollment republishes and acts on.
-// Deliberately layered: ApproveEnrollment checks all three again as it
-// publishes, under the registry's own lock, since a request can lapse, be
-// repeated under another label or be answered from elsewhere meanwhile. A
-// refusal for the label returns the request as it waits.
-func (s Service) requireWaiting(fingerprint string, role auth.Role, shownLabel string) (*adminproto.WaitingEnrollment, error) {
-	for _, entry := range s.Registry.PendingEnrollments() {
-		if entry.Fingerprint != fingerprint {
-			continue
-		}
-		if entry.Role != role {
-			return nil, roleMismatch(fingerprint, entry.Role, role)
-		}
-		if entry.Label != shownLabel {
-			return labelChanged(entry)
-		}
-		return nil, nil
-	}
-	return nil, notWaiting(fingerprint)
 }
 
 // labelChanged refuses an approval that names another label than the
@@ -353,9 +283,10 @@ func (s Service) Reject(ctx adminserver.SessionContext, fingerprint string) erro
 // operator typed no label to refuse. A waiting request for the same key is
 // cleared, and a key another role holds is refused.
 //
-// The line follows the registry's rule: this version implements no
-// authorized_keys options, so an option-bearing line (from=, restrict, ...)
-// is refused rather than enrolled without the restriction it asks for.
+// A line with an authorized_keys option (from=, restrict, ...) is refused
+// rather than enrolled without the restriction it asks for, and so is one with
+// clientregistry.DeployOption: an imported key may not deploy until the
+// operator allows it.
 func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label string) (adminserver.ImportedClientKey, error) {
 	var imported adminserver.ImportedClientKey
 	key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(publicKey)))
@@ -363,7 +294,7 @@ func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label s
 		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: %w", err))
 	}
 	if len(options) != 0 {
-		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: option %q is not implemented by this version; import the key without options", options[0]))
+		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: option %q is not accepted; import the key without options", options[0]))
 	}
 	if len(bytes.TrimSpace(rest)) != 0 {
 		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, errors.New("invalid public key: expected one OpenSSH public-key line"))
@@ -381,7 +312,7 @@ func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label s
 	fingerprint := ssh.FingerprintSHA256(key)
 	added, cleared, err := s.Registry.ImportClientKey(key, label)
 	if added {
-		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "", "", nil) })
+		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "") })
 		if err != nil {
 			s.warnf("client key imported: %s (label %+q) but the import did not complete: %v", fingerprint, label, err)
 		} else {
@@ -461,14 +392,119 @@ func (s Service) RevokeAll(ctx adminserver.SessionContext) (int, int, error) {
 	return len(removed), closed, nil
 }
 
+// SetDeploy lets the client key with the given fingerprint deploy, or stops
+// it, and reports whether it may deploy now, whatever the error: an answer
+// that is not durable (productruntime.ErrAppliedNotDurable) is in effect.
+func (s Service) SetDeploy(ctx adminserver.SessionContext, fingerprint string, mayDeploy bool) (bool, error) {
+	set := s.denyDeploy
+	if mayDeploy {
+		set = s.allowDeploy
+	}
+	err := set(ctx, fingerprint)
+	if errors.Is(err, clientregistry.ErrNotEnrolled) {
+		return false, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is not enrolled", fingerprint))
+	}
+	if errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		err = fmt.Errorf("the change is in effect but not yet saved for certain, so a restart could undo it; repair the cause and try again: %w", err)
+	}
+	entry, _ := s.Registry.EnrolledKey(auth.RoleClient, fingerprint)
+	return entry.MayDeploy, err
+}
+
+// allowDeploy lets a key deploy. Under the store mutation lock, it first
+// records the intent durably and ends durably the changes the key filed when
+// it could deploy before, should their retirement then not have completed:
+// the key must not find them pending. A key that may deploy already is left as
+// it is.
+func (s Service) allowDeploy(ctx adminserver.SessionContext, fingerprint string) error {
+	s.MutationLock.Lock()
+	entry, applied, err := s.allowDeployLocked(ctx, fingerprint)
+	s.MutationLock.Unlock()
+	if applied {
+		s.deployChanged(ctx, entry, true, err)
+	}
+	return err
+}
+
+func (s Service) allowDeployLocked(ctx adminserver.SessionContext, fingerprint string) (entry clientregistry.Entry, applied bool, err error) {
+	entry, err = s.Registry.DurableClient(fingerprint)
+	if err != nil || entry.MayDeploy {
+		return entry, false, err
+	}
+	if s.AuditLog == nil {
+		return entry, false, protocol.WithCode(protocol.ResultCodeAuditUnavailable,
+			errors.New("the key was not allowed to deploy: the daemon has no audit log, because it could not be opened at startup (see the daemon log). Repair the audit log's storage or permissions, then restart the daemon"))
+	}
+	if err := s.AuditLog.LogClientDeployIntentDurable(ctx, fingerprint, entry.Label); err != nil {
+		return entry, false, protocol.WithCode(protocol.ResultCodeAuditWriteFailed,
+			fmt.Errorf("the key was not allowed to deploy: the audit log could not record it: %w. Repair the cause, such as a full disk or wrong permissions, and try again", err))
+	}
+	if err := s.retireChangesLocked(ctx, auth.RoleClient.PrincipalID(fingerprint)); err != nil {
+		return entry, false, fmt.Errorf("the key's earlier changes could not be ended, so it was not allowed to deploy; repair the cause and try again: %w", err)
+	}
+	applied, err = s.Registry.SetClientDeploy(fingerprint, true)
+	if err != nil && !applied {
+		err = fmt.Errorf("the key was not allowed to deploy: %w", err)
+	}
+	return entry, applied, err
+}
+
+// denyDeploy stops a key deploying. Like a revocation, it publishes the
+// registry first, so open connections are refused at once, and then, under the
+// store mutation lock, ends the key's pending changes: a filing admitted before
+// has landed by then, and none is admitted after. It ends them for a key that
+// could not deploy already too, so a retry completes a retirement that failed.
+// Changes it could not end are refused at approval, and ended before the key
+// may deploy again.
+func (s Service) denyDeploy(ctx adminserver.SessionContext, fingerprint string) error {
+	applied, err := s.Registry.SetClientDeploy(fingerprint, false)
+	if err != nil && !applied {
+		if errors.Is(err, clientregistry.ErrNotEnrolled) {
+			return err
+		}
+		now := "the key may not deploy now, but could again once the registry is repaired or the daemon restarts"
+		if entry, _ := s.Registry.EnrolledKey(auth.RoleClient, fingerprint); entry.MayDeploy {
+			now = "the key may still deploy"
+		}
+		return fmt.Errorf("%s; repair the cause and try again: %w", now, err)
+	}
+	s.MutationLock.Lock()
+	retireErr := s.retireChangesLocked(ctx, auth.RoleClient.PrincipalID(fingerprint))
+	s.MutationLock.Unlock()
+	if applied {
+		entry, _ := s.Registry.EnrolledKey(auth.RoleClient, fingerprint)
+		s.deployChanged(ctx, clientregistry.Entry{Fingerprint: fingerprint, Label: entry.Label}, false, err)
+	}
+	if retireErr != nil {
+		s.warnf("the pending changes of %s were not ended: %v", auth.RoleClient.PrincipalID(fingerprint), retireErr)
+		return errors.Join(err, fmt.Errorf("the key may no longer deploy, but its pending changes were not ended; they can't be approved, and are ended before it may deploy again: %w", retireErr))
+	}
+	return err
+}
+
+// deployChanged records and announces a key that may deploy now, or no longer.
+func (s Service) deployChanged(ctx adminserver.SessionContext, entry clientregistry.Entry, mayDeploy bool, err error) {
+	s.audit(func(a AuditLogger) { a.LogClientDeployChangedContext(ctx, entry.Fingerprint, entry.Label, mayDeploy) })
+	s.changed(protocol.EnrollmentChangeDeploy, entry.Fingerprint)
+	outcome := "may no longer deploy"
+	if mayDeploy {
+		outcome = "may deploy"
+	}
+	if err != nil {
+		s.warnf("client key %s (label %+q) %s, but the registry write is not yet durable: %v", entry.Fingerprint, entry.Label, outcome, err)
+		return
+	}
+	s.logf("client key %s (label %+q) %s", entry.Fingerprint, entry.Label, outcome)
+}
+
 // endConnections flags the revoked connections under the store mutation
 // lock, so no mutation admitted after the revocation finds them unflagged
 // and one admitted before it has committed, then closes them outside the
 // lock: closing writes to the network. Under the same hold it ends the
 // revoked principals' pending changes: a filing admitted before the flags
 // has landed by then, and none is admitted after. A retirement that does
-// not complete leaves changes an approval refuses, since their filer is
-// not enrolled, and the key's next enrollment retires them first.
+// not complete leaves changes an approval refuses, since their filer may not
+// deploy, enrolled again or not, and the key's next grant ends them first.
 func (s Service) endConnections(ctx adminserver.SessionContext, principals []string, flag func(Connections), closeConns func(Connections) int) int {
 	s.MutationLock.Lock()
 	if s.Connections != nil {
@@ -490,7 +526,7 @@ func (s Service) retireChangesLocked(ctx adminserver.SessionContext, principal s
 	if s.Changes == nil {
 		return nil
 	}
-	return s.Changes.RetireUnenrolledChangesLocked(adminserver.WithSessionContext(context.Background(), ctx), principal)
+	return s.Changes.RetireChangesLocked(adminserver.WithSessionContext(context.Background(), ctx), principal)
 }
 
 func (s Service) audit(log func(AuditLogger)) {

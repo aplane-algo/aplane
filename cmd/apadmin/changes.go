@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policycmd"
 )
 
-// runChangesCommand runs the operator's review of the changes agents filed.
+// runChangesCommand runs the operator's review of the changes clients filed.
 // It lives with the policy commands: a change is reviewed as a policy file
 // is before an apply, and approving it applies it.
 func runChangesCommand(ctx context.Context, args []string, globals adminBatchGlobalOptions, streams adminBatchStreams) int {

@@ -682,7 +682,6 @@ Note: SSH paths are relative to the data directory (`$APSIGNER_DATA`). The `.ssh
 - apadmin and apapprover connect via the IPC socket
 - `user_auto_approve` is the `User Auto-Approve` runtime admin setting persisted with product config
 - `require_contained` and `require_cosigner` set a minimum for new plain host accounts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`). See [USER_KEYTYPES.md](USER_KEYTYPES.md#restricting-new-accounts)
-- `agent_changes` (`review`, the default, or `direct`) says how a change an enrolled agent files takes effect: held for your review, or at once. It is an admin setting persisted with product config; apadmin's Settings panel says what the switch delegates (every agent enrolled now or later; the node default and the keys it governs; assets; cosigner references; a policy check an agent removes, or an external lookup it adds that sends transaction facts to a server it names, while a source token goes only where you set it for) and lists the enrolled agents and the keys following the node default before it switches to `direct`. A restore that gives keys to agents confirms the mode with them (see [USER_STORE_MGMT.md](USER_STORE_MGMT.md#keys-a-restore-gives-to-agents)), and so does every agent's enrollment approval, with or without keys: an approval confirmed under one mode is refused after a switch to the other (see [USER_COMMANDS.md](USER_COMMANDS.md#apadmin-clients)). Under `direct` an agent's change applies when it files it, recorded as decided by its agent; changes filed before the switch stay pending for you. Each policy or asset change an agent applies this way mints a store generation that copies the whole store, and generations are pruned only offline (`apstore generations prune`), so each agent may file at most 60 of them an hour, a failed one included; past that its filings are refused until its hour is over. The count is kept in the daemon's memory, so a restart resets it. A switch to `direct` takes effect only once it is saved. While the mode in effect is not saved (a switch to `review` whose save failed, reported unsaved in Settings), the node acts only on the mode a restart keeps: an agent's enrollment approval, and a restore or rollback that gives keys to agents, are refused until you set the mode again to save it
 - signer safety guards live in the product-local v1 JSON policy documents
 - See [Headless Operation](#headless-operation) for unattended deployment
 
@@ -1262,24 +1261,26 @@ compromised.
 | `GET /status` | Required |
 | `GET /keys` | Required |
 | `GET /keytypes` | Required |
-| `GET /cosigners` | Required (agents only) |
-| `GET /policy/context` | Required (agents only) |
-| `GET /policy/default` | Required (agents only) |
-| `GET /policy/keys/{selector}` | Required (agents only) |
-| `POST /assets/lookup` | Required (agents only) |
-| `POST /accounts/authorizers` | Required (agents only) |
-| `POST /changes` | Required (agents only) |
-| `GET /changes` | Required (agents only) |
-| `GET /changes/{id}` | Required (agents only) |
-| `DELETE /changes/{id}` | Required (agents only) |
+| `GET /cosigners` | Required (only a key that may deploy) |
+| `GET /policy/context` | Required (only a key that may deploy) |
+| `GET /policy/default` | Required (only a key that may deploy) |
+| `GET /policy/keys/{selector}` | Required (only a key that may deploy) |
+| `POST /assets/lookup` | Required (only a key that may deploy) |
+| `POST /accounts/authorizers` | Required (only a key that may deploy) |
+| `POST /changes` | Required (only a key that may deploy) |
+| `GET /changes` | Required (only a key that may deploy) |
+| `GET /changes/{id}` | Required (only a key that may deploy) |
+| `DELETE /changes/{id}` | Required (only a key that may deploy) |
 | `POST /admin/generate` | Required |
 | `POST /admin/generate/prepare` | Required |
-| `POST /admin/generate/compare` | Required (agents only) |
+| `POST /admin/generate/compare` | Required (only a key that may deploy) |
 | `DELETE /admin/keys` | Required (only a key the same connection generated) |
 | `GET /health` | Not required (public health check) |
 
 "Required" means the request must arrive over an SSH tunnel authenticated by
-an enrolled client key.
+an enrolled client key. The routes marked "only a key that may deploy" also need
+the operator to have let that key deploy
+(see [apadmin clients](USER_COMMANDS.md#apadmin-clients)).
 
 ### Security Notes
 

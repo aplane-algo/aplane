@@ -19,10 +19,10 @@ internal/apdeployapp.NextCode rekey
 internal/apdeployapp.NextCode resolve_conflict
 internal/apdeployapp.NextCode review_changes
 internal/apdeployapp.NextCode status
+internal/apdeployapp.NodeStatusCode deploy_not_allowed
 internal/apdeployapp.NodeStatusCode host_key_mismatch
 internal/apdeployapp.NodeStatusCode host_key_unknown
 internal/apdeployapp.NodeStatusCode locked
-internal/apdeployapp.NodeStatusCode not_agent
 internal/apdeployapp.NodeStatusCode not_enrolled
 internal/apdeployapp.NodeStatusCode ok
 internal/apdeployapp.NodeStatusCode unavailable
@@ -41,6 +41,7 @@ internal/apdeployapp.OpCode contract_differs
 internal/apdeployapp.OpCode contract_mismatch
 internal/apdeployapp.OpCode contract_unverifiable
 internal/apdeployapp.OpCode dependency
+internal/apdeployapp.OpCode deploy_not_allowed
 internal/apdeployapp.OpCode inherit_conflicts_explicit
 internal/apdeployapp.OpCode key_not_owned
 internal/apdeployapp.OpCode key_type_unavailable

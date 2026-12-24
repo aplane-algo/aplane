@@ -1,8 +1,0 @@
-{
-  "request_id": "agent-7f3a-0002",
-  "kind": "asset",
-  "asset": {
-    "network": "testnet",
-    "asset_id": 12345
-  }
-}

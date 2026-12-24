@@ -40,7 +40,6 @@ func (s Service) Status(ir *productruntime.Runtime) *signerapi.StatusResponse {
 	keysetRevision := uint64(0)
 	approvalWaitSeconds := int64(0)
 	nodeRole := ""
-	agentChanges := ""
 
 	if ir != nil {
 		nodeRole = string(ir.NodeRole())
@@ -49,12 +48,10 @@ func (s Service) Status(ir *productruntime.Runtime) *signerapi.StatusResponse {
 		keyCount = ir.KeyCount()
 		keysetRevision = ir.KeysetRevision()
 		approvalWaitSeconds = int64(ir.Config().ApprovalWait() / time.Second)
-		agentChanges = string(ir.Config().AgentChanges())
 	}
 
 	return &signerapi.StatusResponse{
 		NodeRole:            nodeRole,
-		AgentChanges:        agentChanges,
 		BuildVersion:        version.String(),
 		State:               state,
 		SignerLocked:        locked,

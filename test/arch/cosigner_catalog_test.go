@@ -79,7 +79,7 @@ func TestCosignerCatalogSubtractionDoesNotRegrow(t *testing.T) {
 		}
 	}
 
-	for _, suite := range []string{"signerapi", "agentapi"} {
+	for _, suite := range []string{"signerapi", "deployapi"} {
 		manifest, err := os.ReadFile(filepath.Join(root, "test", "contracts", suite, "fixture_manifest.json"))
 		if err != nil {
 			t.Fatal(err)

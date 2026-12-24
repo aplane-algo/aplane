@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp/fakenode"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -199,9 +198,8 @@ func TestPlanRefusesAKeyListedByAnythingButASelector(t *testing.T) {
 	}
 }
 
-// A node that is locked or in recovery, or holds the agent's key as a
-// client's, is asked nothing more than its status, and one that locks while it
-// is read says so.
+// A node that is locked or in recovery is asked nothing more than its status,
+// and one that locks while it is read says so.
 func TestPlanNodesItCannotRead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*fakenode.Node)
@@ -209,9 +207,8 @@ func TestPlanNodesItCannotRead(t *testing.T) {
 		code   OpCode
 		detail string
 	}{
-		"locked":         {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, CodeNodeLocked, "the node is locked;"},
-		"in recovery":    {(*fakenode.Node).SetRecovery, NodeLocked, CodeNodeLocked, "the node is in recovery:"},
-		"a client there": {func(n *fakenode.Node) { n.SetHeldAs(auth.RoleClient) }, NodeNotAgent, CodeNodeUnreadable, `in the "client" role`},
+		"locked":      {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, CodeNodeLocked, "the node is locked;"},
+		"in recovery": {(*fakenode.Node).SetRecovery, NodeLocked, CodeNodeLocked, "the node is in recovery:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := newTestNet(t, planExample, planExampleFiles(t))

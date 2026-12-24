@@ -532,7 +532,7 @@ and do not need this capability.
 - **appass-systemd-creds** is built for Linux/systemd releases; Darwin release archives omit it
 - **approbe** checks local signer IPC liveness for installer live-daemon gating
 - **appolicy** checks, formats, explains, tries, and tests policy files offline; it never contacts a node or writes a store
-- **apdeploy** builds signer and cosigner networks from empty nodes; it reaches a node only over SSH with its own key enrolled in the agent role, never as an admin. Its MCP manual is embedded, so it needs `make compile-docassets`
+- **apdeploy** builds signer and cosigner networks from empty nodes; it reaches a node only over SSH with its own key enrolled as a client that may deploy, never as an admin. Its MCP manual is embedded, so it needs `make compile-docassets`
 - Signature operations require admin approval unless policy explicitly approves them or the product runtime has `user_auto_approve:true`
 - Plugin system uses external processes communicating via JSON-RPC
 - Cross-compilation targets Linux ARM64/AMD64 and Darwin ARM64/AMD64

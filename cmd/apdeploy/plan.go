@@ -134,10 +134,10 @@ func renderPlanAs(w io.Writer, heading string, plan apdeployapp.Plan) {
 // not read in full was not, then a row per network.
 func renderNodes(w io.Writer, plan apdeployapp.Plan) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	writeln(table, "\nNODE\tROLE\tREAD\tSTATE\tCHANGES\tROUNDS\tENDPOINT")
+	writeln(table, "\nNODE\tROLE\tREAD\tSTATE\tROUNDS\tENDPOINT")
 	for _, node := range plan.Nodes {
-		writef(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s %s\n", node.Name, node.Role, node.Read,
-			field(node.State), field(node.AgentChanges), node.Rounds, node.Endpoint, termsafe.Line(node.URL))
+		writef(table, "%s\t%s\t%s\t%s\t%d\t%s %s\n", node.Name, node.Role, node.Read,
+			field(node.State), node.Rounds, node.Endpoint, termsafe.Line(node.URL))
 	}
 	_ = table.Flush()
 	for _, node := range plan.Nodes {

@@ -420,7 +420,7 @@ keys:
 	vault.AddKey(testPrincipal, req("a"))
 	vault.AddKey(testPrincipal, req("b"))
 	vault.AddKey(testPrincipal, req("b"))
-	vault.AddKey("agent:SHA256:someone-else", req("c"))
+	vault.AddKey("client:SHA256:someone-else", req("c"))
 	d := vault.AddKey(testPrincipal, req("d"))
 	vault.SetComparison(d.Address, signerapi.AdminGenerateCompareResponse{Result: signerapi.ComparisonDiffers,
 		Differences: []signerapi.ComparisonDifference{{Fact: signerapi.ComparisonFactParameter, Name: "recipients"}}})
@@ -969,7 +969,7 @@ func TestPlanPolicyStates(t *testing.T) {
 
 	// A label held by another agent: its policy is not this agent's.
 	n = newTestNet(t, planExample, planExampleFiles(t))
-	n.nodes["vault"].AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
+	n.nodes["vault"].AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot"})
 	requireOp(t, n.plan(), "pol:vault", StatusConflict, CodeKeyNotOwned)
 
 	// Nor is it known which of two keys with the label the document is for.
@@ -1045,8 +1045,11 @@ func TestPlanNodeStates(t *testing.T) {
 		status OpStatus
 		code   OpCode
 	}{
-		"locked":      {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, StatusBlocked, CodeNodeLocked},
-		"unreadable":  {func(n *fakenode.Node) { n.Fail("/keys", http.StatusInternalServerError, "internal") }, NodeUnavailable, StatusBlocked, CodeNodeUnreadable},
+		"locked":     {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, StatusBlocked, CodeNodeLocked},
+		"unreadable": {func(n *fakenode.Node) { n.Fail("/keys", http.StatusInternalServerError, "internal") }, NodeUnavailable, StatusBlocked, CodeNodeUnreadable},
+		"not let deploy": {func(n *fakenode.Node) {
+			n.Fail("/cosigners", http.StatusForbidden, signerapi.ErrCodeDeployNotAllowed)
+		}, NodeDeployNotAllowed, StatusBlocked, CodeDeployNotAllowed},
 		"wrong role":  {func(n *fakenode.Node) { n.SetRole(noderole.RoleCosigner) }, NodeOK, StatusConflict, CodeNodeRoleMismatch},
 		"not settled": {func(n *fakenode.Node) { n.OnRead(func(path string) { n.BumpRevision() }) }, NodeUnsettled, StatusBlocked, CodeNodeUnsettled},
 		"policy moving": {func(n *fakenode.Node) {

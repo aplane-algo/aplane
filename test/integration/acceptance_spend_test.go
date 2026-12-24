@@ -79,11 +79,8 @@ func (w *planWorld) newSpendingClient(signer string, cosigners ...string) *spend
 			w.t.Fatalf("add %s before its operator approves the client: %v\n%s", node, err, output)
 		}
 		ipc := mustConnectIPCClient(w.t, w.nodes[node].dataDir)
-		approved := approveEnrollmentViaIPC(w.t, ipc, fingerprint, "client", "", "")
+		mustApproveEnrollmentViaIPC(w.t, ipc, fingerprint, "")
 		ipc.Close()
-		if !approved.Success {
-			w.t.Fatalf("approve the spender at %s: %+v", node, approved)
-		}
 		c.clients[node] = w.connect(node, ssh)
 		if node != signer {
 			if output := c.run(add); !strings.Contains(output, "Connection "+node+" ready") {

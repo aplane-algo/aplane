@@ -100,7 +100,7 @@ Transport notes:
   same-UID local mode may use `<data_dir>/aplane.sock`, and custom private
   managed stores require an explicit IPC path so an unreadable selected root
   cannot silently retarget a client to the singleton system signer,
-- the admin protocol version is the single integer 18
+- the admin protocol version is the single integer 19
   (`protocol.AdminProtocolVersion`); clients send it in
   `auth.protocol_version`, and the server refuses any other value, a
   missing one included, during authentication; apadmin, apapprover and
@@ -237,6 +237,7 @@ Client to Server:
 - `list_enrolled_keys`
 - `revoke_enrolled_key`
 - `revoke_all_enrolled_keys`
+- `set_client_deploy`
 
 Server to Client:
 
@@ -251,6 +252,7 @@ Server to Client:
 - `enrolled_keys_list`
 - `revoke_enrolled_key_result`
 - `revoke_all_enrolled_keys_result`
+- `set_client_deploy_result`
 
 #### Backup and Restore
 
@@ -332,15 +334,15 @@ Server to Client:
 
 Client to Server:
 
-- `list_deployment_agents`
+- `list_deployment_clients`
 - `inspect_deployment`
 
 Server to Client:
 
-- `deployment_agents`
+- `deployment_clients`
 - `deployment_inspection`
 
-#### Agent Change Review
+#### Change Review
 
 Client to Server:
 
@@ -552,15 +554,16 @@ and bounds; none takes mnemonic import.
 - `sign_request`: `address`, `txn_sender`, `description`, `timestamp`, `first_valid`, `last_valid`, optional `violations` (each a `field`, `value`, `message` and `severity`: `critical`, `warning`, or `notice`, a finding shown without alarm and not counted among the warnings, such as a rekey to an account the signer holds a valid aplane key for). The message `id` is a fresh, single-use prompt ID that apsigner generates for each prompt; it is never the HTTP client's `request_id`, so a `sign_response` can approve only the prompt the operator was shown. `first_valid` and `last_valid` are the rounds the request can be submitted in (for a group, the rounds every member is valid), or 0 when unknown; apadmin and apapprover both show them beside the description. Optional `review` (`aplane.review.v1`) is the same request as data, for a client that draws it; see "Sign Request Review" below.
 - `sign_request_canceled`: optional `reason`; server-originated notification that a delivered `sign_request` is no longer actionable. Reasons are `client_canceled`, `timeout`, `session_ended` (the signer locked, entered recovery, or began store maintenance, so no request from the ended session can sign), and `approver_disconnected` or `approver_displaced` (the session the prompt was shown to ended before answering; a displacement sends the notice to the replacement session, which ignores an ID it never showed, and dismisses a prompt it was shown in the moment before the displacement completed). Admin clients must remove a matching active or queued signing prompt and must not send a later `sign_response` for that request.
 - `sign_response`: `approved`, optional `reason`; server-side handling attaches the admin session's approver principal for audit attribution
-- `client_enrollment_request`: `ssh_fingerprint`, `role`, optional `label`, `remote_addr`, `timestamp`, optional `generated_keys`, and for an agent's request the delegation fields `delegated[]`, `delegated_omitted`, `agent_changes`, optional `agent_changes_unsaved` and `delegation_digest`; a key asked over SSH (`enroll` username; `enroll [<label>]` for the client role, `enroll-agent [<label>]` for the agent role) to be enrolled in `role` (`client` or `agent`), and the request now waits in the signer's queue. `generated_keys` and the delegation fields are as in `pending_enrollments_list`. Its ID is `enroll-<fingerprint>`. It is sent when a new request is queued and, for every request still waiting, when an admin session authenticates, so a client may see the same request announced more than once. The label is the client's requested display text, bounded printable ASCII, and carries no authority. The admin client answers with `approve_enrollment` or `reject_enrollment` by fingerprint; there is no response to this notification itself, and the SSH client is not waiting on it.
+- `client_enrollment_request`: `ssh_fingerprint`, `role`, optional `label`, `remote_addr`, `timestamp`, optional `generated_keys`; a key asked over SSH (`enroll` username, `enroll [<label>]`) to be enrolled in `role` (`client`), and the request now waits in the signer's queue. `generated_keys` is as in `pending_enrollments_list`. Its ID is `enroll-<fingerprint>`. It is sent when a new request is queued and, for every request still waiting, when an admin session authenticates, so a client may see the same request announced more than once. The label is the client's requested display text, bounded printable ASCII, and carries no authority. The admin client answers with `approve_enrollment` or `reject_enrollment` by fingerprint; there is no response to this notification itself, and the SSH client is not waiting on it.
 - `enrollment_changed`: `reason`, optional `fingerprint`; server-originated notification that what `list_pending_enrollments` or `list_enrolled_keys` would return has changed, whatever made the change: a request arriving over SSH, an answer or import from this admin session or from another admin client, or an enrolled key's client connection opening or closing (the `connected` flag). `reason` is one of `requested`, `approved`, `rejected`, `imported`, `revoked`, `revoked_all`, `connected`, `disconnected`; `fingerprint` names the key concerned and is absent for `revoked_all`. It is sent once the change has taken effect in the live state, before the result of the request that made it, and is sent even when the write behind the change is not yet durable (the result reports that). A repeat request refreshes the waiting entry's label, address, and time, and an approval or import that only clears the request of a key already enrolled (the retry after a failed queue write) changes the queue, so both are announced. A refused operation, or one that changed nothing (an import of an enrolled key with no request waiting), is not announced, and neither is an enrollment-request connection, whose request is announced instead. It carries no list: an admin client showing the queue or the registry re-fetches it with `list_pending_enrollments` and `list_enrolled_keys`. There is no response to this notification.
-- `list_pending_enrollments` -> `pending_enrollments_list`: `requests[]`, oldest first, of the queue the signer stands committed to (while the queue file cannot be read after a failed write, the queue that write intended, which the next answer publishes), each with `fingerprint`, `role` (the role the key asks for), optional `label`, `key_type`, optional `remote_addr`, `requested_at` (Unix seconds), and `generated_keys`: how many aplane keys on the node were generated by the principal the approval would create (`generated_by`), so an operator approving a returning key sees what it made before. It is absent while the signer is locked, when the keys can't be counted. An agent's request also carries what approving it gives the agent: `delegated[]`, the aplane keys that record the agent as their generator, each with `selector`, `key_type` and optional `label`, at most 64 in selector order, with `delegated_omitted` counting the rest; `agent_changes`, the node's mode, under which the approval enrolls the agent; optional `agent_changes_unsaved`, true while that mode is in effect but not saved, when the approval is refused until it is saved; and `delegation_digest`, the digest of both the keys and the mode, not of whether it is saved (as for a restore, below), which the approval sends back. An agent's request carries `agent_changes` and `delegation_digest` whether or not any key records it: with none, `delegated[]` and `delegated_omitted` are absent and the digest is over the mode and an empty key list. They are read from the published key index, not the store, and are all absent for a client's request and while the signer is locked. A key label is set by whoever generated the key, the agent included, so a client escapes it for display as it does the request's label.
-- `approve_enrollment`: `fingerprint`, `role`, `shown_label` (the request's label as the operator was shown it, required when it had one), optional `label`, `delegation_digest` (required to approve an agent, omitted for a client) -> `approve_enrollment_result`: `success`, optional `code`, `error`, `fingerprint`, `label`, optional `waiting`, and the delegation fields of `pending_enrollments_list`; enrolls the waiting request's key in the registry of `role` (`identities/default/.ssh/authorized_keys` for `client`, `agent_keys` for `agent`) with the request's label (or `label`, which replaces it), removes the request, and audits `CLIENT_ENROLLED` with the role and the admin session's attribution, and for an agent the `agent_changes` mode its digest confirmed and the keys it gives (`agent_changes`, `delegated_keys`). No credential is issued, because the key is its credential. `role` is required and names the role the operator approved: an approval whose `role` is not the request's fails with `code:"invalid_request"`, so an approval made against a request that has since been replaced by one for another role is never applied to it. An approval of either role whose `shown_label` is not the label the request carries now fails with `code:"enrollment_label_changed"`, enrolling nothing and leaving the request waiting, whether or not `label` replaces it: a key that asks again may change its label, and the operator recognises who asks by it. The result's `waiting` then carries the request as it waits, `label` (absent when it has none), `remote_addr` and `requested_at` (Unix seconds), for the operator to decide again. The label is compared with the request once before anything is read for the approval, and again as the key is enrolled, under the lock a repeated request takes, so no repeat lands between the comparison and the enrollment. A refusal there can come after the server ended the changes an unenrolled agent key had left pending, which no approval of them could apply. A rejection names no label: it enrolls nothing. A fingerprint with no waiting request, a key another role's registry holds, an unknown `role`, and a `label` that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH") fail with `invalid_request` too. A registry write that took effect but is not yet durable still clears the request and audits the enrollment; the result then carries the durability failure. An agent's approval enrolls the agent under the node's `agent_changes` mode, which decides whether the changes it files wait for the operator's review, and gives it management of every aplane key on the node that records it as the generator (`generated_by` is `agent:<fingerprint>`): a re-enrolled agent's own keys, and any a restore wrote while the request waited, which may be none. Under the store mutation lock, before it ends the key's earlier changes or writes the registry, the server first looks the request up, reading nothing else: a fingerprint with no waiting request, or a request for another role, fails with `invalid_request` whatever the digest and the signer's state. It looks in the queue the signer stands committed to, as `list_pending_enrollments` lists it: after a queue write that failed and left the file unreadable, the queue that write intended, which the approval publishes before it enrolls the key, failing with the file named until the file reads again. It then reads the generation the store root selects, lists those keys, reads the `agent_changes` mode, and refuses a `delegation_digest` other than theirs, an omitted one included, with `enrollment_delegation_mismatch`; the refusal carries the keys, the mode and the digest that confirms both, for the operator to send back. In the same hold it refuses an agent's approval while the mode in effect is not saved, with `agent_changes_unsaved`, whatever digest it was sent and having done nothing: a restart would load the saved mode, not the one the approval confirms. Setting the mode again saves it, and the approval can then be sent again with the same digest. An agent that no key records needs the digest of the mode and an empty key list, which its listing reports, so its approval too is bound to the mode the operator saw, and refused if the mode changed since, either way. A client's approval gives nothing, needs no digest and refuses one. The enrolled agent's management of the keys is read from the published key index, so the approval lists them from that index too and fails with `key_index_stale`, giving neither list and carrying none, while the two name different keys (a reload that failed after a key write or deletion leaves the index behind the store); approving again once a reload has caught up proceeds (locking and unlocking the signer reloads). It is refused with `signer_locked` while the signer is locked, a lock that lands while it reads included, and with `recovery_blocked` in recovery mode, and fails with `internal_error` when a key file in the selected generation does not read, since what that key records is then not known. Every outcome after the check lists the keys in `delegated[]`: given on success, and on a registry write that took effect but is not durable. A client's approval reads no key and is unchanged by the signer's state.
+- `list_pending_enrollments` -> `pending_enrollments_list`: `requests[]`, oldest first, of the queue the signer stands committed to (while the queue file cannot be read after a failed write, the queue that write intended, which the next answer publishes), each with `fingerprint`, `role` (the role the key asks for), optional `label`, `key_type`, optional `remote_addr`, `requested_at` (Unix seconds), and `generated_keys`: how many aplane keys on the node were generated by the principal the approval would create (`generated_by`), so an operator approving a returning key sees what it made before. It is absent while the signer is locked, when the keys can't be counted.
+- `approve_enrollment`: `fingerprint`, `role`, `shown_label` (the request's label as the operator was shown it, required when it had one), optional `label` -> `approve_enrollment_result`: `success`, optional `code`, `error`, `fingerprint`, `label`, optional `waiting`; enrolls the waiting request's key in the registry of `role` (`identities/default/.ssh/authorized_keys` for `client`), without the grant to deploy, with the request's label (or `label`, which replaces it), removes the request, and audits `CLIENT_ENROLLED` with the role and the admin session's attribution. No credential is issued, because the key is its credential. `role` is required and names the role the operator approved: an approval whose `role` is not the request's fails with `code:"invalid_request"`, so an approval made against a request that has since been replaced by one for another role is never applied to it. An approval whose `shown_label` is not the label the request carries now fails with `code:"enrollment_label_changed"`, enrolling nothing and leaving the request waiting, whether or not `label` replaces it: a key that asks again may change its label, and the operator recognises who asks by it. The result's `waiting` then carries the request as it waits, `label` (absent when it has none), `remote_addr` and `requested_at` (Unix seconds), for the operator to decide again. The label is compared with the request as the key is enrolled, under the lock a repeated request takes, so no repeat lands between the comparison and the enrollment. A rejection names no label: it enrolls nothing. A fingerprint with no waiting request, a key another role's registry holds, an unknown `role`, and a `label` that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH") fail with `invalid_request` too. A registry write that took effect but is not yet durable still clears the request and audits the enrollment; the result then carries the durability failure. The change queue is neither read nor written: a change the key filed before a revocation stays refused at approval, and the next `set_client_deploy` ends it. The signer's own state does not matter: an approval works while it is locked.
 - `reject_enrollment`: `fingerprint` -> `reject_enrollment_result`: `success`, optional `code`, `error`, `fingerprint`; removes the waiting request without enrolling its key and audits `CLIENT_ENROLLMENT_REJECTED`. A fingerprint with no waiting request fails with `code:"invalid_request"`, as does a request whose key is already enrolled (an approval that enrolled the key but could not clear its request): approving again clears it, or the key is revoked.
-- `import_client_key`: `public_key` (one OpenSSH public-key line), optional `label` -> `import_client_key_result`: `success`, optional `code`, `error`, `fingerprint`, `label`, `added`, optional `comment_refused`; enrolls the key directly as a client (pre-enrollment), using the line's comment as the label when none is given, and clears a waiting request for the same key, whatever role it asks for. A key the agent registry holds fails with `code:"invalid_request"`. `added` is false when the key was already enrolled. A comment that is not printable ASCII text of at most 64 bytes is not the label: the key is enrolled without one and `comment_refused` is true, since the operator typed no label to refuse. A malformed line, a line carrying authorized_keys options (`from=`, `restrict`, ...; this version implements none, so the key would otherwise be enrolled without the restriction asked for), more than one line, an unsupported key type, or a `label` given that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH") fails with `code:"invalid_request"`.
-- `list_enrolled_keys` -> `enrolled_keys_list`: `keys[]`, every role's in role-table order (clients, then agents), each with `fingerprint`, `role` (the registry that holds it), optional `label`, `key_type`, and `connected` (the key has at least one live SSH connection); waiting requests are listed by `list_pending_enrollments`
+- `import_client_key`: `public_key` (one OpenSSH public-key line), optional `label` -> `import_client_key_result`: `success`, optional `code`, `error`, `fingerprint`, `label`, `added`, optional `comment_refused`; enrolls the key directly as a client (pre-enrollment), using the line's comment as the label when none is given, and clears a waiting request for the same key; like an approval, it enrolls the key without the grant to deploy and leaves the change queue alone. `added` is false when the key was already enrolled, which changes nothing. A comment that is not printable ASCII text of at most 64 bytes is not the label: the key is enrolled without one and `comment_refused` is true, since the operator typed no label to refuse. A malformed line, a line carrying authorized_keys options (`from=`, `restrict`, ...; no restriction is implemented, so the key would otherwise be enrolled without the one asked for; `aplane-deploy` too, which only `set_client_deploy` gives), more than one line, an unsupported key type, or a `label` given that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH") fails with `code:"invalid_request"`.
+- `list_enrolled_keys` -> `enrolled_keys_list`: `keys[]`, each with `fingerprint`, `role` (the registry that holds it), optional `label`, `key_type`, optional `may_deploy` (the operator lets the key deploy), and `connected` (the key has at least one live SSH connection); waiting requests are listed by `list_pending_enrollments`
 - `revoke_enrolled_key`: `fingerprint` -> `revoke_enrolled_key_result`: `success`, optional `code`, `error`, `closed_connections`; removes the key from the registry that holds it, whatever its role, sets the revocation flag of every SSH connection it authenticated, and closes them (ARCH_SECURITY.md, "Client Key Revocation"). An empty or unknown fingerprint fails with `code:"invalid_request"`.
 - `revoke_all_enrolled_keys` -> `revoke_all_enrolled_keys_result`: `success`, optional `code`, `error`, `revoked_count`, `closed_connections`; the emergency lever: empties every role's registry, flags every connection, and closes every client connection
+- `set_client_deploy`: `fingerprint`, `may_deploy` -> `set_client_deploy_result`: `success`, optional `code`, `error`, `fingerprint`, `may_deploy` (whether the key may deploy now, after a failure too); lets an enrolled key deploy, or stops it (ARCH_SECURITY.md, "May Deploy"). Letting it needs the audit log (`audit_unavailable`, `audit_write_failed`) and ends the key's earlier pending changes first, granting nothing if it cannot. Stopping it writes the registry first and then ends the key's pending changes; when that ending fails the result is a failure with `may_deploy` false, and sending the message again finishes it. A registry write that took effect but is not yet durable is reported as a failure with the value in effect, its `error` saying the change is in effect but not yet saved for certain. An unknown fingerprint fails with `code:"invalid_request"`. It is accepted while the signer is locked or in recovery, as a revocation is.
 
 #### Sign Request Review
 
@@ -714,56 +717,19 @@ transaction type is one more entry in `fields` and needs no client change.
   the node's keys change in between (the restore checks again), while a
   marked key can still restore with its label's holder replaced. One holder
   is named so a preview of the largest cosigner store (8,192 keys) fits one
-  admin frame. A key the restore would give to an agent enrolled on the node
-  reports the agent's fingerprint in `delegates_to`, by the rule in
-  [ARCH_STORE.md](ARCH_STORE.md#restore-delegation), and the preview reports
-  the node's `agent_changes` mode, which a restore of such keys confirms with
-  them, and `agent_changes_unsaved`, true while that mode is in effect but
-  not saved, when such a restore is refused until it is saved. Each entry
+  admin frame. Each entry
   of `skipped[]` is one it would skip, with `selector` and `reason`. A
   preview whose keys are all skipped still succeeds, so every reason is
   shown; restore refuses it. Preview never mutates the store and, like
   `list_backups`, is available in unlocked or recovery state.
 - `restore_backup`: `archive_path`, optional `addresses[]`, sensitive
-  `export_passphrase`, optional `replace_existing`, optional
-  `delegation_digest` -> `restore_backup_result`: `success`, operation ID,
+  `export_passphrase`, optional `replace_existing` ->
+  `restore_backup_result`: `success`, operation ID,
   archive SHA-256, generation ID, `restored[]`, `restored_omitted`,
   `identical[]`, `identical_omitted`, `conflicts[]`, `conflicts_omitted`,
-  `skipped[]`, `skipped_omitted`, `delegated[]` (`selector`, `fingerprint`),
-  `delegated_omitted`, `key_count`, optional `policies_restored[]`, optional
+  `skipped[]`, `skipped_omitted`, `key_count`, optional `policies_restored[]`, optional
   `source_tokens_restored[]` (the cosigner keys whose archived source tokens
-  were installed), `code`, `error`. A restore that gives keys to agents
-  enrolled on the node carries `delegation_digest`, the digest of those
-  keys, each with its agent, and of the node's `agent_changes` mode, as a
-  preview of the same selection reported them. Under the store mutation
-  lock, after its conflict and label checks, the server computes the digest
-  of what the restore gives now and refuses any other value, an omitted one
-  included, with `restore_delegation_mismatch` before it writes anything.
-  A restore whose digest matches but that gives keys to agents while the
-  `agent_changes` mode is in effect but not saved is then refused with
-  `agent_changes_unsaved`, also before it writes anything: a restart would
-  put the keys under the saved mode, not the one the digest confirmed.
-  Setting the mode again saves it, and the restore can be sent again with
-  the same digest. In recovery apadmin opens no Settings, so the refusal
-  says what works there instead: restart the daemon, which starts under
-  the saved mode, then preview and restore again, confirming that mode; or
-  leave the agents' keys out of the selection, if the repair does not need
-  them. A restore that gives no key to an agent needs no digest; one that
-  would still write keys refuses a digest it was sent, which confirmed
-  keys it no longer gives, while one that leaves every key as it is
-  succeeds without looking. Every outcome after the check lists the keys
-  in `delegated[]`: given on success and on `recovery_blocked` (the commit
-  landed, but the signer stayed in recovery), perhaps given on
-  `restore_rollback_failed` (the commit landed, or its outcome is
-  unknown), and not given on any other refusal.
-  The digest
-  (`adminproto.DelegationDigest` over `adminproto.ModeAndKeysDigest`,
-  which `approve_enrollment`'s digest is too) is the
-  lowercase hex SHA-256 of the
-  JSON `{"version":"aplane.delegation.v1","agent_changes":MODE,"delegations":[[SELECTOR,FINGERPRINT],...]}`,
-  the pairs sorted by selector, then fingerprint. An agent's enrollment
-  approval that gives no key still has one, with `"delegations":[]`; a
-  restore or rollback that gives no key has none. The server
+  were installed), `code`, `error`. The server
   admits each selected credential, skips one it cannot admit (with its
   archived policy and source tokens) and lists it in `skipped[]` with
   `selector` and `reason`, then publishes the admitted ones as one
@@ -786,7 +752,7 @@ transaction type is one more entry in `fields` and needs no client change.
   recovery no-op whose in-lock reload fails).
 - A reply's credential lists are bounded so it fits one admin frame
   whatever the archive holds: `skipped[]` in a preview, restore or import
-  result, and `restored[]`, `identical[]`, `conflicts[]` and `delegated[]`
+  result, and `restored[]`, `identical[]` and `conflicts[]`
   in a restore result, each list at most 64, and the matching `*_omitted` field counts
   the rest. A skipped `selector` is cut at 128 bytes, and a skip or conflict
   `reason`, and the skip reason a refusal quotes, at 1 KiB; an archive entry
@@ -796,25 +762,11 @@ transaction type is one more entry in `fields` and needs no client change.
   preview's source names are bounded as above. A failure's text names an archive
   member by its path in the archive, never by where the daemon extracted
   it, on preview, restore and import alike.
-- `rollback_restore`: optional `delegation_digest` ->
+- `rollback_restore` ->
   `rollback_restore_result`: `success`, operation ID, generation ID, key
-  count, `delegated[]`, `delegated_omitted`, `agent_changes`,
-  `delegation_digest`, `code`, `error`. It applies only to the current clean
+  count, `code`, `error`. It applies only to the current clean
   rollback-eligible `credential-restore` generation; a rollback generation
-  is not eligible for another rollback. A rollback writes the source
-  generation's credentials, so it gives keys to enrolled agents by the same
-  rule as a restore and is checked the same way, under the store mutation
-  lock before it mints. With no preview to take the digest from, a refused
-  rollback reports it: `restore_delegation_mismatch` with the keys in
-  `delegated[]`, the mode in `agent_changes`, and the digest that confirms
-  both in `delegation_digest`, for the operator to send back, with
-  `agent_changes_unsaved` while the rollback gives keys to agents and the
-  mode is in effect but not saved. A rollback whose digest matches is then
-  refused with `agent_changes_unsaved` in that case, as a restore is, with
-  `agent_changes` and `agent_changes_unsaved`; in recovery too a restart
-  of the daemon clears it, and a rollback has no selection to leave keys
-  out of. `delegated[]` lists the keys on every outcome after the check,
-  as a restore's does. If the rollback committed and the post-rollback
+  is not eligible for another rollback. If the rollback committed and the post-rollback
   recovery-exit rescan still leaves the signer in recovery mode, it
   answers `success: false` with `code: "recovery_blocked"` and the
   committed rollback generation stays selected.
@@ -841,7 +793,7 @@ transaction type is one more entry in `fields` and needs no client change.
 
 #### Admin and Policy Settings
 
-- `admin_settings`: `user_auto_approve`, optional `require_contained` and `require_cosigner`, `lock_on_disconnect`, `passphrase_timeout`, `passphrase_method`, optional `node_role`, optional `ssh_listen_address`, optional `ssh_port`, `ssh_fingerprint`, `ssh_clients`, `signer_port`, `teal_compile_network`, optional `endpoint_advertise_url`, optional `endpoint_display_url`, `theme`, `agent_changes`, optional `unsaved_settings` (the settings in effect but not saved, which a restart reverts, in key order; see Writable Settings)
+- `admin_settings`: `user_auto_approve`, optional `require_contained` and `require_cosigner`, `lock_on_disconnect`, `passphrase_timeout`, `passphrase_method`, optional `node_role`, optional `ssh_listen_address`, optional `ssh_port`, `ssh_fingerprint`, `ssh_clients`, `signer_port`, `teal_compile_network`, optional `endpoint_advertise_url`, optional `endpoint_display_url`, `theme`, optional `unsaved_settings` (the settings in effect but not saved, which a restart reverts, in key order; see Writable Settings)
 - `update_admin_setting`: `key`, `value` (string-typed on wire)
 - `update_admin_setting_result`: `success`, `key`, optional `value`, `code`, `error`; `success:false` with `code:"applied_not_saved"` means a restrictive value is in effect but was not saved, so a restart loads the old value; `code:"audit_unavailable"` or `code:"audit_write_failed"` means a non-restrictive update was refused because its durable `SETTING_CHANGE_INTENT` audit entry could not be recorded (see Writable Settings)
 
@@ -1098,33 +1050,32 @@ Policy selection semantics:
 
 #### Deployment inspection messages
 
-What an agent built here, or the keys named, as the node serves and enforces
+What a client built here, or the keys named, as the node serves and enforces
 it now. The service (`internal/signerapp/admin`, `InspectDeployment`) is
 read-only and knows nothing of its transport. Each request is one read under
 the store mutation lock, taken without waiting (`store_busy`, retryable), of
 an unlocked signer: `signer_locked` while it is locked or if a lock lands
 during the read, `recovery_blocked` in recovery. Both take `keys.view` on
-resource `keys` and `policy.view` on `policy`; the list of agents, and an
+resource `keys` and `policy.view` on `policy`; the list of clients, and an
 inspection that names one, also take `clients.view` on `clients`, as they say
 who is enrolled. Neither is open to `auth_only` sessions. Neither writes an
 audit entry, as no other listing does.
 
-- `list_deployment_agents` -> `deployment_agents`: `success`, `agents[]`
+- `list_deployment_clients` -> `deployment_clients`: `success`, `clients[]`
   (`fingerprint`, optional `label`, an enrolled key's, `enrolled`,
   `keys`, the served keys that record it as their generator, and
-  `open_changes`), optional `omitted` (agents past the 256 listed),
+  `open_changes`), optional `omitted` (clients past the 256 listed),
   optional `changes_unknown` (the change queue can't be read), optional
-  `code`, optional `error`. An agent is listed while it is enrolled, while
+  `code`, optional `error`. A client is listed while it is enrolled, while
   a served key records it, or while the queue holds a change it filed: one
   revoked that made no key leaves the list when its last receipt lapses, at
-  most 7 days after the change ended. Any agent can be inspected by its
+  most 7 days after the change ended. Any client can be inspected by its
   fingerprint.
-- `inspect_deployment`: either `agent` (a key fingerprint) or `selectors[]`
+- `inspect_deployment`: either `client` (a key fingerprint) or `selectors[]`
   (1 to 1,024 account addresses or Witness Key IDs), optional `cursor` and
   `state` -> `deployment_inspection`: `success`, `node_role`,
-  `generation_id`, `agent_changes`, `agent_changes_unsaved`,
-  `agent_enrolled`, `agent_label`, `open_changes`, `changes_unknown`,
-  `agent_unknown` (the agent is not enrolled and no key or change the node
+  `generation_id`, `client_enrolled`, `client_label`, `open_changes`,
+  `changes_unknown`, `client_unknown` (the client is not enrolled and no key or change the node
   could read names it), `default_policy_sha256`, `policy_snapshot_sha256`,
   `state`, `selected`,
   `other_keys` and `other_keys_on_default` (the served keys not selected),
@@ -1152,24 +1103,23 @@ audit entry, as no other listing does.
   begins at most four times, then says the node is changing.
 
 What an inspection does not say: who wrote a policy or imported a reference,
-which the store does not record; what an agent did, beyond the keys that
+which the store does not record; what a client did, beyond the keys that
 record it; anything on chain, so an account rekeyed elsewhere is not shown as
 such; or whether the cosigner holds the Witness Key ID, which its own
 inspection shows. It describes what the node serves, which can lag its store
 after a reload that failed.
 
-#### Agent Change Review
+#### Change Review
 
-Enrolled agents file changes over HTTP (`POST /changes`, see
+Clients that may deploy file changes over HTTP (`POST /changes`, see
 [ARCH_SIGNING.md](ARCH_SIGNING.md)): policy documents (kind `policies`), an
 asset to add to the ASA set (kind `asset`), or a cosigner reference to
-import, on a signer node (kind `reference`). Under `agent_changes: review`
-none takes effect until the operator approves it here; under `direct` the
-filing applies it at once, its agent the decider (below). The queue is
+import, on a signer node (kind `reference`). None takes
+effect until the operator approves it here. The queue is
 `identities/default/pending_changes.json` (`internal/signerapp/changequeue`):
 outside the generation tree, never in a backup, at most 16 changes and 8 MiB
-of content open per agent, 64 and 32 MiB per node, each pending change
-lapsing after 7 days, and receipts kept 7 days, at most 128 per agent and
+of content open per client, 64 and 32 MiB per node, each pending change
+lapsing after 7 days, and receipts kept 7 days, at most 128 per client and
 1,024 per node. Reading takes
 `policy.view` and deciding `policy.update`, on resource `change`; approving
 a reference change also takes `cosigners.manage` on resource
@@ -1181,10 +1131,10 @@ A review shows a reference change's `name_key_id` and `same_key_names` only
 to a session with `cosigners.view`. None is open to
 `auth_only` sessions. A queue the daemon cannot read at startup refuses
 every change request with `change_queue_unavailable` until `apstore changes
-discard` deletes it with the daemon stopped, and while it is unreadable an
-agent key is not enrolled again (see the last item below).
+discard` deletes it with the daemon stopped, and while it is unreadable no
+key is enrolled or let deploy (see the last item below).
 
-- change summary: `id`, `filer` (the agent's principal), optional
+- change summary: `id`, `filer` (the client's principal), optional
   `filer_label` (its enrolled label, empty once the key is gone),
   `request_id`, `kind` (`policies`, `asset` or `reference`), `state`,
   `keys` (a policies change's; empty for an asset or a reference),
@@ -1194,15 +1144,10 @@ agent key is not enrolled again (see the last item below).
   `key_type` and `witness_key_id`, receipts included), `content_sha256`,
   `base_policy_set_sha256`, `base_snapshot_sha256` (a policies change's),
   `created_at`, `expires_at`, `state_changed_at`, optional `generation_id`
-  (once applied), optional `decided_by` (who decided the change, from
-  `applying` on, or rejected: `agent` for a change its filer applied under
-  `agent_changes: direct`, `operator` for one an admin principal approved
-  or rejected, whatever its role; absent while no one has, as for a change
-  pending, withdrawn, expired, stale or revoked; the node reads it from the
-  queue entry: `agent` for an entry marked `direct`, which a filing under
-  `direct` files, `operator` for any other the queue records a deciding
-  principal for), `reason`
-  (a rejection's, or why an application failed, which the agent reads: a
+  (once applied), optional `decided_by` (`operator`, from `applying` on, or
+  rejected; absent while no one has decided it, as for a change
+  pending, withdrawn, expired, stale or revoked), `reason`
+  (a rejection's, or why an application failed, which the client reads: a
   fixed text naming the code, never the node's error) and `stale` (a pending change whose base the node has moved from:
   for a policies change the policy set or snapshot it was filed on, for an
   asset change its network's chain, or an asset the set can no longer add
@@ -1252,7 +1197,7 @@ agent key is not enrolled again (see the last item below).
   `apadmin changes show` (`internal/signerapp/policycmd`) and the TUI's
   Changes pane.
 - `get_change_document`: `change_id`, `key` -> `change_document`:
-  `success`, `key`, `document` (the exact text the agent filed), `sha256`,
+  `success`, `key`, `document` (the exact text the client filed), `sha256`,
   optional `code`, optional `error`; only while the change is open.
 - `approve_change`: `change_id`, `content_sha256` (the digest the review
   showed) -> `approve_change_result`: `success`, `change`, optional
@@ -1261,15 +1206,16 @@ agent key is not enrolled again (see the last item below).
   `error`. Under the store mutation lock it first resolves the changes an
   interrupted approval left `applying`. The change must be pending
   (`change_not_pending`), its content the digest named
-  (`change_content_mismatch`), its agent still enrolled
-  (`change_filer_not_enrolled`) and still the generator of every key it
-  names (`change_key_not_owned`), and its base the node's current one: a
+  (`change_content_mismatch`), its client still enrolled
+  (`change_filer_not_enrolled`) and allowed to deploy
+  (`deploy_not_allowed`), every key it names still held
+  (`change_key_not_held`), and its base the node's current one: a
   policies change whose base moved is marked `stale` and refused with
   `policy_snapshot_changed`. An asset change is read again first, from the
   node's algod and before the store mutation lock, and every observed field
   compared with what the filing observed: a moved network, an asset no
   longer addable, an asset the algod no longer has, or a changed field marks
-  it `stale`, refused with `confirmation_stale` naming the fields (the agent
+  it `stale`, refused with `confirmation_stale` naming the fields (the client
   reads only the state); a read that fails refuses the approval with
   `lookup_failed`, nothing reserved, and the change stays pending. A
   reference change whose name another reference change holds (below; the
@@ -1294,7 +1240,7 @@ agent key is not enrolled again (see the last item below).
   (`import_failed`), and another key or an entry that is not a valid
   reference `unknown`. An outcome that cannot be read leaves the change
   `applying` with `reference_import_uncertain` (no `commit_uncertain`: the
-  store was not touched), read again at the next approval, direct filing,
+  store was not touched), read again at the next approval, filing,
   cosigner reference import or removal, unlock or restart. An approval the node refuses for its own state before
   anything is committed returns the change to `pending` (`CHANGE_RELEASED`)
   for the operator to approve again: a reservation not durable
@@ -1310,21 +1256,20 @@ agent key is not enrolled again (see the last item below).
   generation without one means failed, and one the lineage cannot tell means
   `unknown`. `receipt_error` says the queue could not record the outcome (or
   the return to pending) at all: the change stays `applying`, the commit
-  stands if it landed, and the next approval, direct filing or unlock records the outcome
+  stands if it landed, and the next approval, filing or unlock records the outcome
   from the lineage, or for a reference change from the reference's file
   (also at the next cosigner reference import or removal, or restart). Recovery is refused with `recovery_blocked` and a
   runtime that is not unlocked with `signer_locked`.
 - `reject_change`: `change_id`, optional `reason` (at most 256 bytes, which
-  the agent reads) -> `reject_change_result`: `success`, `change`, optional
+  the client reads) -> `reject_change_result`: `success`, `change`, optional
   `code`, optional `error`. `change_not_durable` reports a rejection the
   queue recorded but could not yet make durable; the daemon writes it again
   before its next change.
 - `changes_changed`: no payload; server-originated notification that the
-  change queue changed: a filing, a direct filing's reservation and
-  outcome, a withdrawal, an approval's reservation,
+  change queue changed: a filing, a withdrawal, an approval's reservation,
   return to pending or outcome, an approval refused because the change's
   base moved (which marks it `stale`), a rejection, a retirement with its
-  agent's key, or an outcome an unlock or reconcile resolved. The runtime
+  client's key or its grant to deploy, or an outcome an unlock or reconcile resolved. The runtime
   reports each different queue it installs, whatever made the change and
   whether or not its write is durable yet, including the queue a read
   installs when it republishes one whose durable write failed. A replayed
@@ -1365,64 +1310,18 @@ agent key is not enrolled again (see the last item below).
   again, refused while the sync still fails. A queue the daemon could not
   read at startup holds no name and is not synced; the unlock's sync of
   the same directory, which the operator's import and removal wait for,
-  covers it. Revoking an agent's key retires its pending
-  changes (`revoked`); approving an agent key's enrollment first retires,
-  durably, any pending change it filed before a revocation whose retirement
-  was lost, and refuses the approval if it cannot, a queue the daemon
-  cannot read included: a repaired file would hold those changes again.
-  Only agents file changes, so other roles' enrollment never depends on the
-  queue.
-- Under `agent_changes: direct` an agent's filing is its own approval
-  (`internal/signerapp/admin/changes_direct.go`). The filing reads the mode
-  under the store mutation lock, after admitting its agent and answering a
-  retried request ID, in the hold it files in; every `agent_changes`
-  update takes the same lock, so the mode stays as read until the change
-  is applied. An asset filing reads the asset between two holds, and reads
-  the mode in both: a second read that differs from the first, either way,
-  refuses the filing with `agent_changes_changed`, nothing filed. The
-  setting publishes `direct` only once saved (only the restrictive `review`
-  is ever in effect unsaved), so a filing never acts on a `direct` a
-  restart would not keep. Every hold that files a change first resolves
-  the changes left `applying` (as an approval does), before it answers a
-  retried request ID. Under `direct` the filing does what an approval
-  does, but for the reference authorization, which the delegation stands
-  in for, and for an asset's second read, which it does not make: the
-  filing's own read, seconds old, is the only one. A daemon without an
-  audit log refuses it (`audit_unavailable`); it is judged as the filing
-  and the approval judge it (for a reference change the name's hold and the
-  library's sync before the read, as `approve_change`), and it is filed
-  already `applying` (`Queue.FileDirect`), reserved at the current
-  generation with its agent as the decider and the entry marked `direct`,
-  in one publish that marks stale the pending changes whose base moved;
-  then the intent, the commit or import and the outcome follow as for an
-  approval. A refusal before that publish files nothing; one
-  after it, before any commit, ends the change `failed`, not `pending`, as
-  no review follows. A change that mints a generation (a policies or asset
-  change) is charged to its agent's direct-change budget, 60 an hour,
-  before that publish and refunded when the queue files nothing (a
-  conflict, or a publish that fails outright), so each change the queue
-  filed counts, whatever became of it: each copies the node's store into a
-  new generation, which only `apstore` prunes, offline, so the budget
-  bounds a resource, not the agent's authority; over it the filing is
-  refused with `direct_change_limit`, nothing filed. The budget is held in
-  the daemon's memory, in a fixed hour per agent from its first charge,
-  and a restart resets it. The change-write budget, 30 a minute, counts the
-  filing as well. A change that failed, or that is left `applying` (an
-  uncertain commit, an outcome the queue could not record), is reported in
-  the daemon log, as no operator saw it applied: with the code and cause of
-  its refusal, failure or uncertainty, and when the queue could not record
-  the outcome, with that too, since the resolution that later records a
-  refusal `failed` no longer knows its cause. One left `applying` is resolved
-  as an approval's is. Changes filed under `review` stay pending after a
-  switch to `direct`. The audit log's change events name the decider
-  (`approver_principal`, the agent's own principal) and the mode
-  (`agent_changes`, read from the entry's `direct` mark).
+  covers it. Revoking a client's key, or taking its grant to
+  deploy away, retires its pending changes (`revoked`). Enrolling a key, by
+  approval or import, and letting one deploy each first retire, durably, any
+  pending change it filed before whose retirement was lost, and are refused
+  if they cannot, a queue the daemon cannot read included: a repaired file
+  would hold those changes again.
 
 #### Cosigner References And Generation Inventory
 
 - `list_cosigner_references` -> `cosigner_references_list`: `references[]`, optional `code`, `error`; returns product-store public cosigner-reference records, and optional `invalid[]` (basename-only `path`, `name`, `reason`, `removable`) for each `.json` entry in the reference directory that is not a valid reference, an unreadable file, a directory and a dangling symlink included; `removable` says whether `remove_cosigner_reference` of `name` clears it, otherwise the entry has to be deleted by hand. Only a reference directory that cannot be read fails the list with `list_failed`. Read-only store inspection does not wait behind a store mutation; it returns retryable `store_busy` instead.
 - `get_cosigner_reference`: `name` -> `cosigner_reference`: `success`, optional `reference`, `code`, `error`
-- `import_cosigner_reference`: `name`, `envelope_json` -> `import_cosigner_reference_result`: `success`, optional `reference`, `code`, `error`; the server parses, validates, and durably publishes the public reference under the store mutation lock, syncing the product directory that holds `cosigners/` before it writes; an import of the reference the name already holds writes nothing but syncs `cosigners/`, so a retry after an import whose sync failed makes it durable; a name an agent's reference change holds is refused with `reference_name_held` (see Agent Change Review)
+- `import_cosigner_reference`: `name`, `envelope_json` -> `import_cosigner_reference_result`: `success`, optional `reference`, `code`, `error`; the server parses, validates, and durably publishes the public reference under the store mutation lock, syncing the product directory that holds `cosigners/` before it writes; an import of the reference the name already holds writes nothing but syncs `cosigners/`, so a retry after an import whose sync failed makes it durable; a name a client's reference change holds is refused with `reference_name_held` (see Change Review)
 - `remove_cosigner_reference`: `name` -> `remove_cosigner_reference_result`: `success`, `name`, `removed`, optional basename-only `path` (the file removed), `code`, `error`; `name` must be a reference name exactly as listed, so a near miss such as `Foo` is refused rather than removing `foo`; a record that does not parse is removed too; the removal is durable (the directory is synced, also when the name holds nothing, so a retry after a removal whose sync failed makes it durable), and a held name is refused with `reference_name_held`
 - `export_cosigner_public`: `witness_key_id` -> `export_cosigner_public_result`: `success`, `witness_key_id`, `envelope_json`, `code`, `error`; only public witness metadata crosses the protocol
 - `list_generations` -> `generations_list`: current generation, sealed priors,
@@ -1496,31 +1395,10 @@ Writable admin settings:
 - `theme` (`auto`, `dark` or `light`; `auto` when none is saved): the
   signer-admin UI theme. apadmin and apconsole apply it once connected and
   detect the terminal's background before that.
-- `agent_changes` (`review` or `direct`; `review` when none is saved): how a
-  change an enrolled agent files takes effect, held for the operator's
-  review or at once. A restore that gives keys to agents confirms the mode
-  with them ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)), and every
-  agent's enrollment approval confirms it, with or without keys
-  (`approve_enrollment`); the update publishes under the store mutation
-  lock, so no restore's or approval's check and commit, and no direct
-  filing, straddle it. Under `direct` an agent's filing applies its change
-  at once, its agent the decider (see Agent Change Review); changes filed
-  before the switch stay pending. `review` is the restrictive value, in
-  effect before its save; `direct` is in effect only once saved. While the
-  mode in effect is not saved (a switch to `review` whose save failed), the
-  node acts only on the mode a restart keeps: an agent's enrollment
-  approval, and a restore or rollback that gives keys to enrolled agents,
-  are refused with `agent_changes_unsaved` (set the mode again to save it,
-  or in recovery restart the daemon, which starts under the saved mode).
-  apadmin asks before it switches to `direct`, saying what the
-  switch delegates and listing the enrolled agents and the keys that follow
-  the node default policy; `apadmin settings set agent_changes direct` asks
-  the same on the controlling terminal.
 
 `update_admin_setting` validates the value before anything changes. The
 boolean settings (`user_auto_approve`, `lock_on_disconnect`,
-`require_contained`, `require_cosigner`) accept exactly `true` or `false`,
-and `agent_changes` exactly `review` or `direct`; any other value is refused
+`require_contained`, `require_cosigner`) accept exactly `true` or `false`; any other value is refused
 with `code:"invalid_request"`. A valid value is
 saved durably to `identities/default/config.yaml`, `theme` included. The
 signer never writes the process-global root `config.yaml`, so its comments
@@ -1529,14 +1407,12 @@ and key order stay as the operator wrote them.
 `apadmin settings set SETTING VALUE` sends the same `update_admin_setting`
 from a session that owns the signer, as the Settings screen does, and
 `apadmin settings show` reads `get_admin_settings` from an `auth_only`
-session. The two changes that hand approval away, `agent_changes` to `direct`
-and `user_auto_approve` to `true`, are first shown on the controlling
-terminal with what they do, `direct` with the screen's whole confirmation
-(what it delegates, every enrolled agent, every key following the node
-default), and are sent only if the answer there is yes: stdin cannot answer,
+session. The one change that hands approval away, `user_auto_approve` to
+`true`, is first shown on the controlling terminal with what it does, and is
+sent only if the answer there is yes: stdin cannot answer,
 and no flag skips it. The Settings screen asks the same before it turns
 `user_auto_approve` on, in the same words (`apadminapp.UserAutoApproveEffect`);
-turning it off, there or in batch, is sent at once. Either value already in
+turning it off, there or in batch, is sent at once. A `true` already in
 effect is not sent again. Because the session owns the signer, a `set` on a
 locked signer unlocks it at login, and the end of the session locks it
 again under `lock_on_disconnect`, whatever became of the change; apadmin
@@ -1557,8 +1433,8 @@ the file.
 When an update takes effect depends on the change's direction:
 
 - Restrictive: `user_auto_approve` turned off, `require_contained`,
-  `require_cosigner` or `lock_on_disconnect` turned on, or `agent_changes`
-  set to `review`, from the value in effect; or a request for the value in effect while that value is unsaved
+  `require_cosigner` or `lock_on_disconnect` turned on, from the value in
+  effect; or a request for the value in effect while that value is unsaved
   (below), which tries the save again. The value takes effect before the
   save, so a hung or slow disk cannot keep the old, more permissive value in
   effect, and it stays in effect whatever the save does. It never blocks on
@@ -1694,20 +1570,11 @@ sent as `internal_error`, never classified from its text.
 Specific admin result messages may define additional stable result-local codes,
 including `key_type_in_use` for template disable/removal or compiled-provider disable,
 `restore_rate_limited` for managed restore preview/restore throttling,
-`restore_delegation_mismatch` for a restore or rollback whose
-`delegation_digest` does not confirm what it gives to enrolled agents,
-`enrollment_label_changed` for an enrollment approval of either role whose
+`enrollment_label_changed` for an enrollment approval whose
 `shown_label` is not the label the request carries now,
-`enrollment_delegation_mismatch` for an agent's enrollment approval whose
-`delegation_digest` does not confirm the keys it gives the agent, none
-included, and the `agent_changes` mode it enrolls it under,
-`agent_changes_unsaved` for an agent's enrollment approval, or a restore or
-rollback that gives keys to enrolled agents, while the `agent_changes` mode
-is in effect but not saved,
-`key_index_stale` for an agent's enrollment approval while the key index the
-signer serves is not yet the store's (retry once a reload has caught up),
-`change_not_pending`, `change_content_mismatch`, `change_filer_not_enrolled`
-and `change_queue_unavailable` for change review, `reference_in_use`,
+`change_not_pending`, `change_content_mismatch`, `change_filer_not_enrolled`,
+`deploy_not_allowed`, `change_key_not_held` and `change_queue_unavailable`
+for change review, `reference_in_use`,
 `reference_name_held` and `reference_import_uncertain` for reference changes
 and the cosigner references they hold, and
 `applied_not_saved` for a restrictive setting change that is in effect but
@@ -1743,9 +1610,8 @@ signer; the session cannot resume administrative work in-process.
 | Rotating stage recovery | no | yes (`rotate recover`) | no | no | no |
 | Managed backup/restore | yes | yes (`backup`, `restore`, `changepass`) | no | no | no |
 | Signing approval | yes | no | no | yes | no |
-| Client enrollment approval | yes | yes (`clients`, `--shown-label`) | no | client requests only | no |
-| Agent enrollment approval | yes (a confirmation showing what it gives) | yes (`clients approve --role agent`, `--shown-label`, `--delegation-digest`) | no | no | no |
-| Enrolled-client list, revocation, and import | yes | yes (`clients`) | no | no | no |
+| Client enrollment approval | yes | yes (`clients`, `--shown-label`) | no | yes | no |
+| Enrolled-client list, revocation, import, and "may deploy" | yes | yes (`clients`) | no | no | no |
 | Key-type, template, cosigner-reference, generation, and endpoint administration | yes | yes (`keytype`, `template`, `cosigner`, `generations`, `endpoint`) | no | no | no |
 | Policy view and apply | yes | yes (`policy`) | no | no | no |
 | Source tokens | yes (Key Details) | yes (`source token`) | no | no | no |
@@ -1989,13 +1855,13 @@ worked out from the whole address, so two addresses that share their ends
 look different; it never stands in for the address. A request that carries no
 `review` is shown as its description.
 
-Signing and client-enrollment approval popups, and the agent enrollment
-confirmation, stay in front of every other screen until the operator
-answers, apsigner withdraws the request, the operator defers an enrollment
-popup with Esc, or the confirmation closes.
-Results that arrive meanwhile update the screen underneath, and answering, a
-withdrawal or closing returns to that screen; a second pending approval shows
-next. Nothing is raised over an open confirmation.
+Signing and client-enrollment approval popups
+stay in front of every other screen until the operator
+answers, apsigner withdraws the request, or the operator defers an enrollment
+popup with Esc.
+Results that arrive meanwhile update the screen underneath, and answering or a
+withdrawal returns to that screen; a second pending approval shows
+next.
 apsigner rejects pending signing approvals when the admin session ends or the
 signer locks. Disconnect, reconnect, reauthentication, displacement, and lock
 clear local popups too; persisted enrollment requests remain queued and are
@@ -2145,70 +2011,36 @@ identifies the current screen. The enum has families for:
   every way out of the form, on lock, on recovery, on disconnect and when the
   sources are read again (it was typed for the destination shown before), and
   after a remove the form says that earlier generations and backups keep a copy.
-- Approval popups (`ViewSigningPopup`, `ViewClientEnrollmentPopup`) and the
-  agent enrollment confirmation (`ViewAgentEnrollmentConfirm`)
+- Approval popups (`ViewSigningPopup`, `ViewClientEnrollmentPopup`)
 - Enrolled clients (`ViewEnrolledClients`, opened with `c` from the key
   list): the enrollment requests waiting for approval (`a` approve, `x`
   reject) followed by every enrolled key with fingerprint, label, key type,
-  and live connection state (`r` revoke, `A` revoke all), each list under a
-  heading per role (clients, then agents) since a role column does not fit
-  the 80-column floor. Approving sends the role of the row approved. The
-  details pane and the enrollment popup show a request's role and, while
-  the signer is unlocked, how many aplane keys a client's key generated; an
-  agent's popup is titled and explained as one, and its row says instead
-  how many keys approving it gives (the keys it generated), none included,
-  and the `agent_changes` mode, marked "(not saved)" while it is not
-  saved. Every agent approval goes through a confirmation
-  (`ViewAgentEnrollmentConfirm`), opened by the popup's APPROVE or by `a` on
-  an agent's request: it shows the full fingerprint; the role with the
-  `agent_changes` mode the approval enrolls the agent under and what it
-  does with the agent's changes, on one row ("held for your review", or
-  under `direct` "applied without your review", drawn as a warning; while
-  the mode is not saved, "not saved; save it in Settings first" in place
-  of the effect, drawn as a warning, as the signer refuses the approval
-  with `agent_changes_unsaved` until it is saved); the
-  label; and the keys the approval gives (selector, key type and label,
-  scrolled with the arrows, with a count of any beyond the 64 listed), or
-  that it gives none. It fits 80x24 under the tallest status bar with a
-  label, a refusal's line and one key. It opens with Cancel focused. Its
-  APPROVE (or `y`) sends the listing's `delegation_digest`, an agent given
-  no key included, armed as the
-  popups are: a key that confirms is ignored, with "One moment...", until
-  a second has passed since what the confirmation shows came into view (it
-  opened, or a refusal replaced what it gives), so nothing confirms what
-  has not been on screen for that second. A refusal with
-  `enrollment_delegation_mismatch` keeps the confirmation open with what
-  the approval gives now, the mode included, for the operator to confirm
-  again, and one with `enrollment_label_changed` with the label the
-  request carries now; any other
-  answer closes it, the daemon's untyped error and a send that failed
-  included, reporting it, as do a lock, every way into recovery and the
-  session's end. `Esc` cancels and leaves the request waiting; once the approval is
-  sent ("Approving..."), `Esc` leaves the confirmation instead, as a popup's
-  approval moves on at once: the answer stays in flight, its reply is
-  reported on whatever screen is up, and what waited behind the
-  confirmation, a signing request included, comes up. One
-  confirmation is open at a time: while it is, no popup is raised over it,
-  and signing requests and enrollment requests announced or waiting behind
-  its popup stay queued, shown in turn once it closes, whether confirmed,
-  cancelled or refused. A client's
-  approval sends no digest and has no confirmation: `a` on a client's
+  "may deploy" when the operator lets it deploy, and, where the window has
+  room for it (85 columns), whether it is connected (`r` revoke, `A` revoke
+  all, `d` may deploy). The details pane says both for the selected key at
+  any width. The
+  details pane and the enrollment popup show, while
+  the signer is unlocked, how many aplane keys a request's key generated. `d`
+  on a key that may not deploy opens a confirmation (`ViewDeployConfirm`,
+  CANCEL focused) that names the key and says what it allows, in the words
+  `apadmin clients deploy on` shows (`apadminapp.MayDeployEffect`); on one
+  that may, it is sent at once. `a` on a
   request opens its popup, with the request as the row had it, armed and
   on Reject as an announced one is. Nothing that arrives meanwhile changes
   or re-arms it: the list is fetched again under it, and other requests
   wait behind it. While an answer to the request is in flight, `a` opens
-  nothing and the status line says so. Both approvals send the label on
-  screen (`shown_label`). A client's popup refused with
+  nothing and the status line says so. An approval sends the label on
+  screen (`shown_label`). A popup refused with
   `enrollment_label_changed` comes back over the screen it was answered
   on, or waits behind the popup now up, with the label and address the
   request has now and "The signer refused: the request's label is now the
   one shown."; when the request was answered again meanwhile, the refusal
-  is reported as any other is. A label shown after such a refusal, here
-  and in the confirmation, is whole, on as many rows as it needs, since
+  is reported as any other is. A label shown after such a refusal
+  is whole, on as many rows as it needs, since
   two labels cut to one row can look the same. `i` opens the client key import form
   (`ViewImportClientKey`: a public-key file on this machine plus an optional
   label). Labels and remote addresses come from the client, so
-  this screen and its revoke dialog draw them escaped, as the enrollment
+  this screen and its dialogs draw them escaped, as the enrollment
   popup does. The screen has no manual refresh: it re-fetches both
   lists on every `enrollment_changed` notification while it, one of its
   sub-views, or a popup raised over it is showing, so requests arriving over
@@ -2216,7 +2048,7 @@ identifies the current screen. The enum has families for:
   disconnecting appear on their own. The enrollment popup queues requests announced while
   one is on screen and shows them in turn; a request announced again at
   login is shown once, unless its answer is in flight. Each answer, from
-  the popup, the confirmation or the list, is sent under its own request
+  the popup or the list, is sent under its own request
   ID, so the daemon's untyped error for it, or a send that failed, settles
   it as a refusal would and is reported where the operator is looking.
   Every reply settles only the answer its ID names, so a late reply to an
@@ -2235,8 +2067,8 @@ identifies the current screen. The enum has families for:
   when each request comes into view, the next queued one included, and each
   request opens with Reject focused whatever the focus was on the request
   before it. Text the client sent can never draw a line that reads like a
-  field: every field row of the popup, the agent confirmation, the Enrolled
-  Clients details, the revoke dialog and `apapprover`'s enrollment output is
+  field: every field row of the popup, the Enrolled
+  Clients details, its dialogs and `apapprover`'s enrollment output is
   drawn by
   `termsafe.Field` or `termsafe.QuotedField` (or, for a label after
   `enrollment_label_changed`, `termsafe.QuotedRows`, which quotes each row
@@ -2255,9 +2087,7 @@ identifies the current screen. The enum has families for:
   marked the same way, so no value can start a line of its own. `apapprover` reads whole lines, which the
   terminal buffers until Enter, so instead of a delay it shows each request
   with a fresh four-digit code and approves only `y <code>` for the request on
-  screen. It answers client enrollment requests only, approving them as
-  clients; an agent's request is shown as one line saying it waits in
-  apadmin, which shows the role and the key's generated count. Both clients
+  screen. Both clients
   authenticate with the same passphrase, so the signer cannot tell an
   apapprover session from an apadmin one and does not try: the limit is the
   client's
@@ -2345,10 +2175,10 @@ identifies the current screen. The enum has families for:
   with the reply's error, which names the defect to
   repair before the reconcile, whether the pushed `status` opened the screen
   first (making the reply late) or not.
-- Agent changes (`ViewChanges`, opened with `a` from the key list,
+- Changes (`ViewChanges`, opened with `a` from the key list,
   `internal/signerapp/signertui/changes_*.go`): every change in the queue,
-  under a heading per agent naming its key's whole fingerprint and its
-  enrolled label, the agent with the newest change first. An agent's open
+  under a heading per client naming its key's whole fingerprint and its
+  enrolled label, the client with the newest change first. A client's open
   changes come first and its ended ones after them, dimmed, as receipts;
   each row is a mark box (pending changes only), the change ID, its state
   (`pending (stale)` for a change whose base moved), its keys (the node
@@ -2359,12 +2189,10 @@ identifies the current screen. The enum has families for:
   than any asset a chain has made, keeps both its ends), or, for a
   reference change, `reference` and its name, escaped, and when a pending
   change expires or how long ago an ended one ended. The selected change's
-  details sit under the list: its agent's whole fingerprint and label (the
-  agent's heading scrolls away above a long list), filing and expiry or end
+  details sit under the list: its client's whole fingerprint and label (the
+  client's heading scrolls away above a long list), filing and expiry or end
   times, with who decided an ended one on its end's row (`decided_by`:
-  "decided by the operator", or "decided by its agent (direct)" for a
-  change its agent applied under `agent_changes: direct`; a value apadmin
-  does not know names no one),
+  "decided by the operator"; a value apadmin does not know names no one),
   its first two keys whole with their labels, its asset's ID, network and
   unit, or its reference's name, Witness Key ID and key type, its
   generation and its reason. A label too long for its
@@ -2382,7 +2210,7 @@ identifies the current screen. The enum has families for:
   character escaped (`policyreview.EscapeChange`; only the diff's arrow is
   kept, and line breaks). An asset change's review shows the asset as the
   node observed it, the issuer's name, unit and URL quoted, and each
-  collision as a warning. Text an agent or an asset's issuer wrote, or that
+  collision as a warning. Text a client or an asset's issuer wrote, or that
   may quote it, is written in ASCII before that, a diff's description or URL
   quoted (`%+q`), so the only arrow left is a diff's own separator. The
   review is shown in the policy apply review's pager, which breaks a word
@@ -2415,7 +2243,7 @@ identifies the current screen. The enum has families for:
   change. A status the unlocked signer pushes when its alerts change leaves
   the screen, and a run on it, where it is. `x` opens the rejection
   (`ViewChangeReject`): an optional reason, at most 256 bytes, which the
-  agent reads, typed into a field that takes every printable key, then
+  client reads, typed into a field that takes every printable key, then
   REJECT. Lock, recovery and the session's end close the pane and drop what
   it waits for, except the reply to an approval in flight, which still
   lands: after a lock or recovery the run is shown as it stood, with that
@@ -2427,9 +2255,9 @@ identifies the current screen. The enum has families for:
 - Deployment inspection (`ViewInspectPick` and `ViewInspection`, opened with
   `v` from the key list, `internal/signerapp/signertui/inspect_view.go`):
   read-only. The first screen offers the keys the key list shows now, so a
-  filter chooses them, and each agent `list_deployment_agents` names, by its
-  whole fingerprint. The second shows the agent, the node (role, generation,
-  `agent_changes`, the default policy's digest, the counts of other keys), a
+  filter chooses them, and each client `list_deployment_clients` names, by its
+  whole fingerprint. The second shows the client, the node (role, generation,
+  the default policy's digest, the counts of other keys), a
   notice for anything that could not be read or is not saved, the keys
   selected, each marked `own`, `default` or `not served`, and the selected
   key's facts: label, key type, what its signing contract limits (transfer
@@ -2538,20 +2366,6 @@ signer settings and status:
 - `lock_on_disconnect`
 - `passphrase_timeout`
 - Color theme
-- `agent_changes`; switching to `direct` opens a confirmation that says
-  what the switch delegates (every agent enrolled now or later; the node
-  default and the keys it governs; assets added to the ASA set; cosigner
-  references imported; a policy check an agent removes, or an external
-  lookup it adds that sends transaction facts to a server it names, while a
-  source token goes only where the operator set it for), then lists the
-  enrolled agents and the keys following the node default, read when it
-  opens, and sends nothing until both reads have answered. Each list shows
-  as many as the window leaves room for under the effects and above the
-  buttons, at least one, with the rest counted ("and N more"), a list's
-  last member taking the row its count would. At 80x24 under a status bar
-  of one row the effects, the buttons and at least one member of each list
-  fit without scrolling; under a taller status bar the popup scrolls, and
-  each opening starts at its title and effects
 - `require_contained` and `require_cosigner`, on signer nodes
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
 - A `Policy defaults` row that opens Policy Defaults

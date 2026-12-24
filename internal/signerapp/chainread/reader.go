@@ -2,10 +2,9 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package chainread gives the signer its own view of chain state: an
-// account's on-chain authorizer, for the rotating signing flow and for an
-// agent checking who authorizes an account (any account: the key the agent
-// names admits the agent, not the accounts, and an authorizer is public
-// chain data); an asset's parameters, for an operator confirming it into the
+// account's on-chain authorizer, for the rotating signing flow and for a
+// client checking who authorizes an account (any account: an authorizer is
+// public chain data); an asset's parameters, for an operator confirming it into the
 // node's ASA set; and the balance of each account a sign request touches,
 // for the review an operator is asked to approve. /plan never reads the
 // chain. /sign reads it for a rotating spend, and for a review only once the

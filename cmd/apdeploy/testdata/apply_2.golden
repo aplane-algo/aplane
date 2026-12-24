@@ -4,9 +4,9 @@ Writes
   gen:vault.treasury  generate  created  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
   pol:vault           file      pending  change chg_0000000000000003
 
-NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
-control  cosigner  ok    unlocked  review   0       control ssh://control:PORT
-vault    signer    ok    unlocked  review   1       vault ssh://vault:PORT
+NODE     ROLE      READ  STATE     ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  0       control ssh://control:PORT
+vault    signer    ok    unlocked  1       vault ssh://vault:PORT
 
 NETWORK   GENESIS                                       AGREED BY
 localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault

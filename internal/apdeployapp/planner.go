@@ -142,7 +142,7 @@ func (p *planner) readTarget(target planTarget) {
 	})
 	summary.Read = code
 	if view != nil && view.status != nil {
-		summary.NodeRole, summary.State, summary.AgentChanges = view.status.NodeRole, view.status.State, view.status.AgentChanges
+		summary.NodeRole, summary.State = view.status.NodeRole, view.status.State
 	}
 	if err != nil {
 		summary.Detail = err.Error()
@@ -197,6 +197,9 @@ func (p *planner) nodeBlocked(op *Op, node string) bool {
 		return true
 	case summary.Read == NodeLocked:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeLocked, summary.Detail
+		return true
+	case summary.Read == NodeDeployNotAllowed:
+		op.Status, op.Code, op.Detail = StatusBlocked, CodeDeployNotAllowed, node+": "+summary.Detail
 		return true
 	case p.patience[node] <= 0:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeSlow, node+": "+summary.Detail

@@ -38,22 +38,18 @@ its own, which replaces the default for that key as a whole. A new key follows
 the default until a document of its own is in place.
 
 **You are an agent, not an admin.** You reach a node with an SSH key its
-operator enrolled as an agent's. You can read, generate keys, and file
-**changes**: proposals to put policy documents in place, to add an asset to the
-node's ASA set, or to import a cosigner reference. The node decides how they
-take effect, `agent_changes` in its status:
+operator enrolled as a client's and let deploy. You can read, generate keys, and
+file **changes**: proposals to put policy documents in place, to add an asset to the
+node's ASA set, or to import a cosigner reference. The node's operator approves
+or rejects each change in `apadmin`, and none takes effect before that.
 
-- `review`: the node's operator approves or rejects each change in `apadmin`.
-- `direct`: the node applies a change at once, with nobody's review. Check with
-  the person you work for before you write to such a node.
-
-Keys you generate exist at once in either mode.
+Keys you generate exist at once.
 
 **People.** Different people may hold these parts, or one may hold them all:
 
 | Who | Does |
 |---|---|
-| A node's operator | Unlocks the node, enrolls agents, reviews changes, enables key types, adds networks, compares and backs up the node |
+| A node's operator | Unlocks the node, enrolls clients and says which may deploy, reviews changes, enables key types, adds networks, compares and backs up the node |
 | The person who runs apdeploy | Makes its SSH key, adds nodes and trusts their host keys, asks for enrollment, gives you the workspace |
 | An account's holder | Funds it, rekeys it, spends from it |
 | Whoever owns the deployment | Decides what it should be, and settles a conflict |
@@ -94,7 +90,7 @@ end. Closing the connection does stop it.
 | Tool | Use |
 |---|---|
 | `nodes` | The nodes you work with, by the name every tool takes |
-| `node_status` | Whether each node answers, its role, whether it is locked, and its `agent_changes` |
+| `node_status` | Whether each node answers, its role, and whether it is locked |
 | `list_keys` | A node's keys: selector, label, type, public facts |
 | `list_keytypes` | The key types a node generates, and their parameters |
 | `list_references` | A signer's cosigner references |
@@ -166,12 +162,12 @@ with its `line`), `problems` (of a deployment file),
 | `not_converged` | No resolved manifest was written: the deployment is not in place yet | Follow the status in `result` |
 | `files_changed` | Nothing was written: the files changed after they were read, or shown to the person | Call again |
 | `not_enrolled` | The node does not know this agent's key | The person runs `apdeploy enroll`, and the operator approves it |
-| `not_agent` | The node holds the key in another role | The operator enrolls it as an agent's |
 | `host_key_unknown` | No host key is pinned for the node | The person removes the node and adds it again |
 | `host_key_mismatch` | The node's host key is not the pinned one: perhaps an interception | Stop, and tell the person to check with the operator |
 | `unavailable` | The node did not answer, or cannot now | Try later |
 | `unsettled` | The node kept changing while it was read | Try later |
 | `locked` | The node is locked or in recovery | Its operator unlocks or restores it |
+| `deploy_not_allowed` | The node's operator has not let your key deploy there. The detail names the key | The operator turns on "may deploy" for it in apadmin |
 | `node_refused` | The node refused the request: see `node_code` | As the detail says |
 | `outcome_unknown` | A write was not answered: the node may have done it | `list_keys` or `list_changes` shows whether it did |
 | `answer_too_large` | The result was too large to give. What the tool did stands | Ask for less |
@@ -294,7 +290,7 @@ there for anything the statements above can say.
    their yes. An apply does what can be done now and says in `next` who acts.
 8. On `review_changes`, give the operator the change IDs, and stop. When they
    are done, apply again. References and assets come first and policies after,
-   so under review this takes two rounds or more. If they rejected a change,
+   so this takes two rounds or more. If they rejected a change,
    tell the person, with the reason, and apply again only once they have
    decided (rule 6): an apply files the same content again.
 9. When nothing but rekeys is left, `deployment_status` gives `human_steps`.
@@ -389,6 +385,7 @@ An operation has an `id`, a `kind`, a `status`, and mostly a `code` and a
 | `node_unavailable` | The node did not answer, twice, or could not do it, as for an asset it cannot read |
 | `node_unhealthy` | The node failed: its operator looks at it |
 | `agent_revoked` | The node no longer enrolls your key |
+| `deploy_not_allowed` | The node's operator has not let your key deploy there: they turn on "may deploy" for it in apadmin |
 | `network_unknown` | The node maps no such network |
 | `network_genesis_differs` | Two nodes take the network's name for different chains |
 | `label_ambiguous` | Several keys have the label |
@@ -449,7 +446,7 @@ A change, as `list_changes` gives it, has a `state`:
 | `withdrawn` | You withdrew it |
 | `expired` | Nobody decided it in time |
 | `stale` | What it was written against has changed. A `pending` one may be marked `stale` too: it cannot be approved |
-| `revoked` | Your enrollment was revoked while it waited |
+| `revoked` | Your key was revoked, or may no longer deploy |
 
 `unresolved` lists checks not made in full:
 
@@ -478,7 +475,8 @@ A change, as `list_changes` gives it, has a `state`:
 ## 7. What only people do
 
 No tool does these, and none can be made to: making the agent's key, adding or
-removing a node and trusting its host key, enrolling, approving a change,
+removing a node and trusting its host key, enrolling, letting a key deploy,
+approving a change,
 unlocking a node, funding, signing and rekeying. Tell the person the command or
 the step, and who does it. A node is an endpoint in the person's `apshell`:
 

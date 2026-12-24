@@ -420,7 +420,7 @@ func TestKeyMovedToAnotherRoleDuringHandshakeIsRefused(t *testing.T) {
 	srv.SetAPIHandoff(func(conn *APIConn) error { _ = conn.Close(); return nil })
 	_, pub, identityPath := generateClientIdentityFile(t, tmpDir)
 	set.add(pub)
-	srv.testAfterAuthBeforeTrack = func() { set.addAs(pub, auth.RoleAgent) }
+	srv.testAfterAuthBeforeTrack = func() { set.addAs(pub, auth.Role("another")) }
 	host, port, known := startServer(t, srv, tmpDir)
 
 	client := NewClient(host, port, identityPath, known)

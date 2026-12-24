@@ -5,8 +5,6 @@ package tui
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 // queueEnrollmentRequest shows the popup of an enrollment request, announced
@@ -75,13 +73,12 @@ func (m *Model) settleEnrollmentAnswer(id string) PendingEnrollmentRequest {
 	return settled
 }
 
-// reshowRelabelled shows the popup of a client's request again, as it waits
-// now, after the signer refused its approval because the request no longer
-// carries the label the popup showed. It reports whether it did: an agent's
-// confirmation shows its own (takeAgentApprovalResult), and a request
-// answered again meanwhile is not shown.
+// reshowRelabelled shows a request's popup again, as it waits now, after the
+// signer refused its approval because the request no longer carries the
+// label the popup showed. It reports whether it did: a request answered
+// again meanwhile is not shown.
 func (m *Model) reshowRelabelled(request PendingEnrollmentRequest, msg ApproveEnrollmentResultMsg) bool {
-	if msg.Waiting == nil || request.Role != auth.RoleClient {
+	if msg.Waiting == nil {
 		return false
 	}
 	request.Label, request.RemoteAddr = msg.Waiting.Label, msg.Waiting.RemoteAddr
@@ -99,12 +96,8 @@ func relabelledText(label string) string {
 }
 
 // enrollmentAnswerInFlight reports whether fingerprint's request is being
-// answered: an answer sent for it is not settled, or an agent's
-// confirmation is open for it.
+// answered: an answer sent for it is not settled.
 func (m Model) enrollmentAnswerInFlight(fingerprint string) bool {
-	if m.approvalPending(ViewAgentEnrollmentConfirm) && m.agentEnrollment.fingerprint == fingerprint {
-		return true
-	}
 	for _, answer := range m.enrollmentApproval.answering {
 		if answer.request.SSHFingerprint == fingerprint {
 			return true
@@ -116,7 +109,7 @@ func (m Model) enrollmentAnswerInFlight(fingerprint string) bool {
 // sendEnrollmentAnswer approves or rejects a request as the operator was
 // shown it, recording the answer in flight until its reply, or a failure
 // naming its id, settles it, and drops other announcements of the request.
-func (m *Model) sendEnrollmentAnswer(shown PendingEnrollmentRequest, approve bool) (string, tea.Cmd) {
+func (m *Model) sendEnrollmentAnswer(shown PendingEnrollmentRequest, approve bool) tea.Cmd {
 	answer := enrollmentAnswer{request: shown, approve: approve}
 	var cmd tea.Cmd
 	if approve {
@@ -128,13 +121,12 @@ func (m *Model) sendEnrollmentAnswer(shown PendingEnrollmentRequest, approve boo
 	}
 	m.enrollmentApproval.answering = append(append([]enrollmentAnswer(nil), m.enrollmentApproval.answering...), answer)
 	m.dropQueuedEnrollment(shown.SSHFingerprint)
-	return answer.id, cmd
+	return cmd
 }
 
 // failEnrollmentAnswer takes an untyped failure of the answer id names, the
 // signer's error or a send that failed, as that answer's result: it settles
-// the answer, closes an agent's confirmation waiting on it, and is
-// reported as a refusal is.
+// the answer and is reported as a refusal is.
 func (m Model) failEnrollmentAnswer(id string, err error) (Model, tea.Cmd, bool) {
 	if id == "" {
 		return m, nil, false
@@ -191,12 +183,7 @@ func (m Model) handleClientEnrollmentPopupKeys(msg tea.KeyMsg) (tea.Model, tea.C
 			if approved && !approvalArmed(m.enrollmentApproval.shownAt) {
 				return m, m.setApprovalArmingNotice()
 			}
-			// An agent's approval is sent from its confirmation, which
-			// shows the keys it gives.
-			if approved && req.Role == auth.RoleAgent {
-				return m.confirmAgentFromPopup(req)
-			}
-			_, answer := m.sendEnrollmentAnswer(req, approved)
+			answer := m.sendEnrollmentAnswer(req, approved)
 			return m.leaveEnrollmentPopup(answer)
 		})
 	// The focus moved for the request the key was pressed on. Once that

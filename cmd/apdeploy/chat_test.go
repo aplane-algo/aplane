@@ -54,7 +54,7 @@ func testConsent(payer *jsonrpc.ProviderPayer, tee bool) *apdeployapp.ChatConsen
 		Scope:  apdeployapp.ChatScope{Provider: "model-a", Workspace: "/work"},
 		Status: jsonrpc.ProviderStatus{Model: "model-" + hostileText, SettingsRevision: "1", TEERequired: tee, Payer: payer},
 		Nodes: []apdeployapp.NodeStatus{
-			{Node: "finance-signer", Code: apdeployapp.NodeOK, NodeRole: "signer" + hostileText, AgentChanges: "review"},
+			{Node: "finance-signer", Code: apdeployapp.NodeOK, NodeRole: "signer" + hostileText},
 			{Node: "finance-cosigner", Code: apdeployapp.NodeUnavailable},
 		},
 	}

@@ -17,8 +17,8 @@ import (
 )
 
 // Enroll asks the node, over SSH with the agent's own key, to enroll that key
-// in the agent role, and returns as soon as the node has the request.
-func TestEnrollAsksForTheAgentRole(t *testing.T) {
+// and returns as soon as the node has the request.
+func TestEnrollAsksForTheClientRole(t *testing.T) {
 	agent, identity := initAgent(t)
 	node := serveNode(t, nil, true)
 	addNode(t, agent, "vault", node)
@@ -32,7 +32,7 @@ func TestEnrollAsksForTheAgentRole(t *testing.T) {
 		t.Fatalf("Enroll() = %+v, want %+v", result, want)
 	}
 	requests := node.EnrollmentRequests()
-	wantRequests := []sshtest.EnrollmentRequest{{Fingerprint: identity.Fingerprint, Role: auth.RoleAgent, Label: "builder"}}
+	wantRequests := []sshtest.EnrollmentRequest{{Fingerprint: identity.Fingerprint, Role: auth.RoleClient, Label: "builder"}}
 	if !reflect.DeepEqual(requests, wantRequests) {
 		t.Fatalf("the node received %+v, want %+v", requests, wantRequests)
 	}

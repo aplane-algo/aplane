@@ -78,10 +78,9 @@ func ProtocolApproveEnrollmentResultMessage(id, fingerprint string, approved adm
 			Type: protocol.MsgTypeApproveEnrollmentResult,
 			ID:   id,
 		},
-		Success:              err == nil,
-		Fingerprint:          fingerprint,
-		Label:                approved.Label,
-		EnrollmentDelegation: ProtocolEnrollmentDelegation(approved.EnrollmentDelegation),
+		Success:     err == nil,
+		Fingerprint: fingerprint,
+		Label:       approved.Label,
 	}
 	if waiting := approved.Waiting; waiting != nil {
 		result.Waiting = &protocol.WaitingEnrollment{
@@ -93,21 +92,6 @@ func ProtocolApproveEnrollmentResultMessage(id, fingerprint string, approved adm
 		result.Error = err.Error()
 	}
 	return result
-}
-
-// ProtocolEnrollmentDelegation projects what an enrollment approval gives,
-// for its result, a request's listing and its announcement alike.
-func ProtocolEnrollmentDelegation(delegation adminproto.EnrollmentDelegation) protocol.EnrollmentDelegation {
-	out := protocol.EnrollmentDelegation{
-		DelegatedOmitted:    delegation.DelegatedOmitted,
-		AgentChanges:        delegation.AgentChanges,
-		AgentChangesUnsaved: delegation.AgentChangesUnsaved,
-		DelegationDigest:    delegation.DelegationDigest,
-	}
-	for _, key := range delegation.Delegated {
-		out.Delegated = append(out.Delegated, protocol.EnrollmentKey{Selector: key.Selector, KeyType: key.KeyType, Label: key.Label})
-	}
-	return out
 }
 
 func ProtocolRejectEnrollmentResultMessage(id, fingerprint string, err error) protocol.RejectEnrollmentResultMessage {
@@ -153,6 +137,23 @@ func ProtocolRevokeEnrolledKeyResultMessage(id string, closedConnections int, er
 		},
 		Success:           err == nil,
 		ClosedConnections: closedConnections,
+	}
+	if err != nil {
+		result.Code = protocol.CodeForError(err)
+		result.Error = err.Error()
+	}
+	return result
+}
+
+func ProtocolSetClientDeployResultMessage(id, fingerprint string, mayDeploy bool, err error) protocol.SetClientDeployResultMessage {
+	result := protocol.SetClientDeployResultMessage{
+		BaseMessage: protocol.BaseMessage{
+			Type: protocol.MsgTypeSetClientDeployResult,
+			ID:   id,
+		},
+		Success:     err == nil,
+		Fingerprint: fingerprint,
+		MayDeploy:   mayDeploy,
 	}
 	if err != nil {
 		result.Code = protocol.CodeForError(err)
@@ -314,15 +315,13 @@ func ProtocolRestorePreviewMessage(id string, result adminproto.RestorePreviewRe
 			Type: protocol.MsgTypeRestorePreview,
 			ID:   id,
 		},
-		ArchivePath:         publicFileName(result.ArchivePath),
-		ArchiveCreatedAt:    result.ArchiveCreatedAt,
-		AgentChanges:        result.AgentChanges,
-		AgentChangesUnsaved: result.AgentChangesUnsaved,
-		Keys:                protocolRestoreKeyInfos(result.Keys),
-		Skipped:             protocolRestoreSkipped(result.Skipped),
-		SkippedOmitted:      result.SkippedOmitted,
-		Code:                result.Code,
-		Error:               result.Error,
+		ArchivePath:      publicFileName(result.ArchivePath),
+		ArchiveCreatedAt: result.ArchiveCreatedAt,
+		Keys:             protocolRestoreKeyInfos(result.Keys),
+		Skipped:          protocolRestoreSkipped(result.Skipped),
+		SkippedOmitted:   result.SkippedOmitted,
+		Code:             result.Code,
+		Error:            result.Error,
 	}
 }
 
@@ -343,8 +342,6 @@ func ProtocolRestoreBackupResultMessage(id string, result adminproto.RestoreBack
 		SkippedOmitted:       result.SkippedOmitted,
 		PoliciesRestored:     result.PoliciesRestored,
 		SourceTokensRestored: result.SourceTokensRestored,
-		Delegated:            protocolRestoreDelegations(result.Delegated),
-		DelegatedOmitted:     result.DelegatedOmitted,
 		KeyCount:             result.KeyCount,
 		Code:                 result.Code,
 		Error:                result.Error,
@@ -353,18 +350,13 @@ func ProtocolRestoreBackupResultMessage(id string, result adminproto.RestoreBack
 
 func ProtocolRollbackRestoreResultMessage(id string, result adminproto.RollbackRestoreResult) protocol.RollbackRestoreResultMessage {
 	return protocol.RollbackRestoreResultMessage{
-		BaseMessage:         protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestoreResult, ID: id},
-		Success:             result.Success,
-		OperationID:         result.OperationID,
-		GenerationID:        result.GenerationID,
-		KeyCount:            result.KeyCount,
-		Delegated:           protocolRestoreDelegations(result.Delegated),
-		DelegatedOmitted:    result.DelegatedOmitted,
-		AgentChanges:        result.AgentChanges,
-		AgentChangesUnsaved: result.AgentChangesUnsaved,
-		DelegationDigest:    result.DelegationDigest,
-		Code:                result.Code,
-		Error:               result.Error,
+		BaseMessage:  protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestoreResult, ID: id},
+		Success:      result.Success,
+		OperationID:  result.OperationID,
+		GenerationID: result.GenerationID,
+		KeyCount:     result.KeyCount,
+		Code:         result.Code,
+		Error:        result.Error,
 	}
 }
 
@@ -463,19 +455,7 @@ func protocolRestoreKeyInfos(items []adminproto.RestoreKeyInfo) []protocol.Resto
 			Label:               item.Label,
 			LabelHeldBy:         item.LabelHeldBy,
 			LabelHeldByOmitted:  item.LabelHeldByOmitted,
-			DelegatesTo:         item.DelegatesTo,
 		}
-	}
-	return out
-}
-
-func protocolRestoreDelegations(items []adminproto.Delegation) []protocol.RestoreDelegation {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]protocol.RestoreDelegation, len(items))
-	for i, item := range items {
-		out[i] = protocol.RestoreDelegation{Selector: item.Selector, Fingerprint: item.Fingerprint}
 	}
 	return out
 }
@@ -497,7 +477,6 @@ func ProtocolAdminSettingsMessage(requestID string, settings adminproto.AdminSet
 		UserAutoApprove:      settings.UserAutoApprove,
 		RequireContained:     settings.RequireContained,
 		RequireCosigner:      settings.RequireCosigner,
-		AgentChanges:         settings.AgentChanges,
 		LockOnDisconnect:     settings.LockOnDisconnect,
 		PassphraseTimeout:    settings.PassphraseTimeout,
 		PassphraseMethod:     settings.PassphraseMethod,
@@ -1209,13 +1188,12 @@ func ProtocolClientEnrollmentRequestMessage(req signerapproval.ClientEnrollmentR
 			Type: protocol.MsgTypeClientEnrollmentRequest,
 			ID:   req.ID,
 		},
-		SSHFingerprint:       req.SSHFingerprint,
-		Role:                 req.Role,
-		Label:                req.Label,
-		RemoteAddr:           req.RemoteAddr,
-		Timestamp:            req.Timestamp,
-		GeneratedKeys:        req.GeneratedKeys,
-		EnrollmentDelegation: ProtocolEnrollmentDelegation(req.Delegation),
+		SSHFingerprint: req.SSHFingerprint,
+		Role:           req.Role,
+		Label:          req.Label,
+		RemoteAddr:     req.RemoteAddr,
+		Timestamp:      req.Timestamp,
+		GeneratedKeys:  req.GeneratedKeys,
 	}
 }
 

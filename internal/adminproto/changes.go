@@ -5,8 +5,8 @@ package adminproto
 
 import "time"
 
-// FileChangeRequest is an agent's proposal: for kind policies, documents
-// to put in place, judged against the base the agent read; for kind asset,
+// FileChangeRequest is a client's proposal: for kind policies, documents
+// to put in place, judged against the base the client read; for kind asset,
 // the asset to add to the ASA set, which the node reads itself; for kind
 // reference, a cosigner reference to import, a name and a public witness
 // envelope, as the operator's import takes it.
@@ -21,7 +21,7 @@ type FileChangeRequest struct {
 	Reference           ImportCosignerReferenceRequest
 }
 
-// ChangeAsset names the asset an asset change adds: the network the agent
+// ChangeAsset names the asset an asset change adds: the network the client
 // named, the chain it named then, and the asset ID. UnitName is the unit
 // the node observed, while the change is open.
 type ChangeAsset struct {
@@ -64,8 +64,7 @@ type ChangeSummary struct {
 	// reference change mints none.
 	GenerationID string
 	// DecidedBy is who decided a change: ChangeDecidedByOperator for one
-	// the operator approved or rejected, ChangeDecidedByAgent for one its
-	// agent applied under agent_changes direct; empty for a change no one
+	// the operator approved or rejected; empty for a change no one
 	// decided.
 	DecidedBy string
 	Reason    string
@@ -74,15 +73,9 @@ type ChangeSummary struct {
 	Stale bool
 }
 
-// The deciders a change summary names (ChangeSummary.DecidedBy).
-const (
-	// ChangeDecidedByOperator decided a change the operator approved or
-	// rejected.
-	ChangeDecidedByOperator = "operator"
-	// ChangeDecidedByAgent decided a change its own agent applied, filed
-	// under agent_changes direct.
-	ChangeDecidedByAgent = "agent"
-)
+// ChangeDecidedByOperator decided a change the operator approved or
+// rejected (ChangeSummary.DecidedBy).
+const ChangeDecidedByOperator = "operator"
 
 // ChangeResult answers a request about one change. Documents, an asset
 // change's observation and when the node made it, or a reference change's
@@ -263,16 +256,6 @@ type ApproveChangeRequest struct {
 // decision and the import concern the same change; nil refuses.
 type ReferenceAuthorizer func(name string) bool
 
-// DirectChangeCharger counts one direct change that mints a generation
-// against its agent's budget of them. It returns why the budget refuses
-// it, or refund, which takes the count back. The HTTP handler passes it
-// beside a FileChangeRequest; the filing calls it under the store mutation
-// lock, only once that hold has decided to apply the change at once and
-// judged it, and refunds it when the queue then files nothing: a filing
-// the queue refuses, or a publish that fails outright. A change filed is
-// charged whatever becomes of it, failed included. nil refuses.
-type DirectChangeCharger func() (refund func(), err error)
-
 // ApproveChangeResult reports an approval. On success the change was
 // committed as GenerationID and the node runs it, or for a reference
 // change, which mints no generation, its reference imported;
@@ -295,7 +278,7 @@ type ApproveChangeResult struct {
 }
 
 // RejectChangeRequest rejects a pending change with a short public reason
-// its agent reads.
+// its client reads.
 type RejectChangeRequest struct {
 	ID     string
 	Reason string

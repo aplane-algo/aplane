@@ -60,11 +60,11 @@ func (p Paths) ProductDir() string {
 	return p.productDir
 }
 
-// ChangeQueueName is the agents' change queue in the product directory,
+// ChangeQueueName is the clients' change queue in the product directory,
 // outside the generation tree.
 const ChangeQueueName = "pending_changes.json"
 
-// ChangeQueuePath is the agents' change queue: daemon state, which apstore
+// ChangeQueuePath is the clients' change queue: daemon state, which apstore
 // only ever deletes.
 func (p Paths) ChangeQueuePath() string {
 	return filepath.Join(p.productDir, ChangeQueueName)

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "codes": [
+    "deploy_not_allowed",
+    "policy_snapshot_changed",
+    "asset_in_set",
+    "rate_limited",
+    "policy_invalid",
+    "no_change",
+    "change_conflict",
+    "change_queue_full",
+    "change_not_pending",
+    "reference_in_use"
+  ]
+}

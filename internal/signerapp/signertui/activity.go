@@ -68,13 +68,6 @@ func (m *Model) clearSessionSecrets(keepActiveImport bool) {
 }
 
 func (m *Model) applySignerLockedState() {
-	// An undo whose confirmation is open has no request in flight, so no
-	// outcome will come back to the Backups page; one in flight keeps the
-	// flag for its late reply.
-	if m.viewState == ViewRollbackDelegationConfirm {
-		m.backups.undoPending = false
-	}
-	m.restore.rollbackConfirm = rollbackDelegationConfirm{}
 	m.clearSessionSecrets(false)
 	m.clearPendingApprovals()
 	m.manualLock = manualLockState{returnView: ViewKeyList}
@@ -145,9 +138,6 @@ func (m *Model) enterRecovery() tea.Cmd {
 // until every marker is resolved.
 func (m *Model) applySignerRecoveryState() {
 	m.clearSessionSecrets(true)
-	// The signer refuses an agent's approval in recovery. Enrollment
-	// popups stay: a client's approval goes on.
-	m.closeAgentEnrollmentConfirm()
 	m.manualLock = manualLockState{returnView: ViewKeyList}
 	m.signerState = signerRuntimeRecovery
 	m.clearPolicyWorkflow()

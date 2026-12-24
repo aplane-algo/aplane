@@ -502,15 +502,13 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 	}),
 	MsgTypeRestorePreview: decodeAs(func(preview RestorePreviewMessage) tea.Msg {
 		return RestorePreviewMsg{
-			ID:                  preview.ID,
-			ArchivePath:         preview.ArchivePath,
-			ArchiveCreatedAt:    preview.ArchiveCreatedAt,
-			AgentChanges:        preview.AgentChanges,
-			AgentChangesUnsaved: preview.AgentChangesUnsaved,
-			Keys:                preview.Keys,
-			Skipped:             preview.Skipped,
-			SkippedOmitted:      preview.SkippedOmitted,
-			Error:               preview.Error,
+			ID:               preview.ID,
+			ArchivePath:      preview.ArchivePath,
+			ArchiveCreatedAt: preview.ArchiveCreatedAt,
+			Keys:             preview.Keys,
+			Skipped:          preview.Skipped,
+			SkippedOmitted:   preview.SkippedOmitted,
+			Error:            preview.Error,
 		}
 	}),
 	MsgTypeRestoreBackupResult: decodeAs(func(restored RestoreBackupResultMessage) tea.Msg {
@@ -538,7 +536,7 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 	}),
 	MsgTypeApproveEnrollmentResult: decodeAs(func(result ApproveEnrollmentResultMessage) tea.Msg {
 		return ApproveEnrollmentResultMsg{ID: result.ID, Success: result.Success, Code: result.Code, Error: result.Error,
-			Fingerprint: result.Fingerprint, Label: result.Label, Waiting: result.Waiting, Delegation: result.EnrollmentDelegation}
+			Fingerprint: result.Fingerprint, Label: result.Label, Waiting: result.Waiting}
 	}),
 	MsgTypeRejectEnrollmentResult: decodeAs(func(result RejectEnrollmentResultMessage) tea.Msg {
 		return RejectEnrollmentResultMsg{ID: result.ID, Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint}
@@ -553,6 +551,9 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 			Error:             result.Error,
 			ClosedConnections: result.ClosedConnections,
 		}
+	}),
+	MsgTypeSetClientDeployResult: decodeAs(func(result SetClientDeployResultMessage) tea.Msg {
+		return SetClientDeployResultMsg{Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint, MayDeploy: result.MayDeploy}
 	}),
 	MsgTypeRevokeAllEnrolledKeysResult: decodeAs(func(result RevokeAllEnrolledKeysResultMessage) tea.Msg {
 		return RevokeAllEnrolledKeysResultMsg{
@@ -705,7 +706,6 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 				RemoteAddr:     req.RemoteAddr,
 				Timestamp:      time.Unix(req.Timestamp, 0),
 				GeneratedKeys:  req.GeneratedKeys,
-				Delegation:     req.EnrollmentDelegation,
 			},
 		}
 	}),
@@ -755,7 +755,6 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 				EndpointAdvertiseURL: settings.EndpointAdvertiseURL,
 				EndpointDisplayURL:   settings.EndpointDisplayURL,
 				Theme:                settings.Theme,
-				AgentChanges:         settings.AgentChanges,
 				UnsavedSettings:      settings.UnsavedSettings,
 			},
 		}
@@ -990,17 +989,14 @@ func (m Model) sendSignResponseCmd(requestID string, approved bool) tea.Cmd {
 
 // sendApproveEnrollmentCmd enrolls the key of a waiting enrollment request
 // in the role and under the label the operator was shown, which the signer
-// compares with the request's, under request ID id. An agent's approval
-// confirms what it gives, the agent_changes mode with any aplane keys, with
-// its digest, which an agent given no key has too; a client's has none.
+// compares with the request's, under request ID id.
 func (m Model) sendApproveEnrollmentCmd(id string, shown PendingEnrollmentRequest) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(ApproveEnrollmentMessage{
-			BaseMessage:      BaseMessage{Type: MsgTypeApproveEnrollment, ID: id},
-			Fingerprint:      shown.SSHFingerprint,
-			Role:             string(shown.Role),
-			ShownLabel:       shown.Label,
-			DelegationDigest: shown.Delegation.DelegationDigest,
+			BaseMessage: BaseMessage{Type: MsgTypeApproveEnrollment, ID: id},
+			Fingerprint: shown.SSHFingerprint,
+			Role:        string(shown.Role),
+			ShownLabel:  shown.Label,
 		})
 	})
 }
@@ -1124,7 +1120,6 @@ func (m Model) sendRestoreBackupCmd(
 	addresses []string,
 	exportPassphrase []byte,
 	replaceExisting bool,
-	delegationDigest string,
 	id string,
 ) tea.Cmd {
 	selectedAddresses := append([]string(nil), addresses...)
@@ -1136,17 +1131,15 @@ func (m Model) sendRestoreBackupCmd(
 				Addresses:        selectedAddresses,
 				ExportPassphrase: SensitiveBytes(p),
 				ReplaceExisting:  replaceExisting,
-				DelegationDigest: delegationDigest,
 			})
 		})
 	})
 }
 
-// sendRollbackRestoreCmd undoes the latest restore, confirming with
-// delegationDigest the keys it gives to agents, as a refusal reported them.
-func (m Model) sendRollbackRestoreCmd(id, delegationDigest string) tea.Cmd {
+// sendRollbackRestoreCmd undoes the latest restore.
+func (m Model) sendRollbackRestoreCmd(id string) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
-		return c.sendMessage(RollbackRestoreMessage{BaseMessage: BaseMessage{Type: MsgTypeRollbackRestore, ID: id}, DelegationDigest: delegationDigest})
+		return c.sendMessage(RollbackRestoreMessage{BaseMessage: BaseMessage{Type: MsgTypeRollbackRestore, ID: id}})
 	})
 }
 
@@ -1208,6 +1201,17 @@ func (m Model) sendRevokeEnrolledKeyCmd(fingerprint string) tea.Cmd {
 		return c.sendMessage(RevokeEnrolledKeyMessage{
 			BaseMessage: BaseMessage{Type: MsgTypeRevokeEnrolledKey, ID: clockRequestID("revoke")},
 			Fingerprint: fingerprint,
+		})
+	})
+}
+
+// sendSetClientDeployCmd lets one enrolled client key deploy, or stops it.
+func (m Model) sendSetClientDeployCmd(fingerprint string, mayDeploy bool) tea.Cmd {
+	return ipcCmd(m.adminClient, func(c *IPCClient) error {
+		return c.sendMessage(SetClientDeployMessage{
+			BaseMessage: BaseMessage{Type: MsgTypeSetClientDeploy, ID: clockRequestID("deploy")},
+			Fingerprint: fingerprint,
+			MayDeploy:   mayDeploy,
 		})
 	})
 }

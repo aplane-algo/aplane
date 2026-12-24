@@ -6,9 +6,9 @@ Writes
   asset:vault/mainnet/1234567  file      pending  change chg_0000000000000001
   ref:vault/ops-cosigner       file      pending  change chg_0000000000000002
 
-NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
-control  cosigner  ok    unlocked  review   0       control ssh://control:PORT
-vault    signer    ok    unlocked  review   2       vault ssh://vault:PORT
+NODE     ROLE      READ  STATE     ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  0       control ssh://control:PORT
+vault    signer    ok    unlocked  2       vault ssh://vault:PORT
 
 NETWORK   GENESIS                                       AGREED BY
 localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault

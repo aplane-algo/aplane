@@ -38,6 +38,7 @@ const (
 	KindLabelInUse               Kind = signerapi.ErrCodeLabelInUse
 	KindPolicySnapshotChanged    Kind = signerapi.ErrCodePolicySnapshotChanged
 	KindAssetInSet               Kind = signerapi.ErrCodeAssetInSet
+	KindDeployNotAllowed         Kind = signerapi.ErrCodeDeployNotAllowed
 	KindRateLimited              Kind = signerapi.ErrCodeRateLimited
 	KindPolicyInvalid            Kind = signerapi.ErrCodePolicyInvalid
 	KindNoChange                 Kind = signerapi.ErrCodeNoChange
@@ -45,7 +46,6 @@ const (
 	KindChangeQueueFull          Kind = signerapi.ErrCodeChangeQueueFull
 	KindChangeNotPending         Kind = signerapi.ErrCodeChangeNotPending
 	KindReferenceInUse           Kind = signerapi.ErrCodeReferenceInUse
-	KindAgentChangesChanged      Kind = signerapi.ErrCodeAgentChangesChanged
 	KindKeyDeleteRefused         Kind = signerapi.ErrCodeKeyDeleteRefused
 	KindDeletedArchiveFull       Kind = signerapi.ErrCodeDeletedArchiveFull
 
@@ -76,7 +76,7 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusBadRequest
 	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent, KindLabelInUse,
 		KindPolicySnapshotChanged, KindAssetInSet, KindNoChange, KindChangeConflict, KindChangeNotPending,
-		KindReferenceInUse, KindAgentChangesChanged, KindDeletedArchiveFull:
+		KindReferenceInUse, KindDeletedArchiveFull:
 		return http.StatusConflict
 	case KindPolicyInvalid:
 		return http.StatusUnprocessableEntity
@@ -84,7 +84,7 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusTooManyRequests
 	case KindUnauthorized:
 		return http.StatusUnauthorized
-	case KindForbidden, KindLocked, KindRekeyTargetNotValid, KindKeyDeleteRefused:
+	case KindForbidden, KindLocked, KindRekeyTargetNotValid, KindKeyDeleteRefused, KindDeployNotAllowed:
 		return http.StatusForbidden
 	case KindNotFound:
 		return http.StatusNotFound

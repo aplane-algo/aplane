@@ -109,7 +109,7 @@ APLANE_INSTALL_ROOT=/path/to/my/aplane ./install.sh
 │   └── identities/default/ # Keystore (created during install)
 │       ├── store-root.enc
 │       ├── .keystore
-│       └── .ssh/          # authorized_keys and agent_keys: enrolled SSH keys
+│       └── .ssh/          # authorized_keys: enrolled SSH keys
 ├── apclient/              # Client data directory ($APCLIENT_DATA)
 │   ├── bin/               # apshell, aplocalnet, apdeploy
 │   ├── config.yaml        # Client config (network and UI defaults)
@@ -1087,8 +1087,7 @@ $APSIGNER_DATA/identities/default/
 ├── config.yaml       # Product-local runtime setting overrides
 ├── unlock.yaml       # Product-local passphrase helper settings
 ├── .ssh/
-│   ├── authorized_keys  # Product-local enrolled client public keys
-│   └── agent_keys       # Product-local enrolled agent public keys
+│   └── authorized_keys  # Product-local enrolled client public keys
 ├── cosigners/         # Product-local public cosigner references
 ├── generations/<gen-id>/
 │   ├── manifest.json
@@ -1114,9 +1113,9 @@ cosigner node. Every policy apply that changes the policy set commits a new
 generation.
 `config.yaml` and `unlock.yaml` are created on first edit through `apadmin` or
 `appass`. `identities/default/.ssh/authorized_keys` is the daemon-owned
-registry of enrolled client SSH keys, `agent_keys` beside it the registry of
-enrolled agent keys, and `pending_enrollments.json` holds the `enroll` and
-`enroll-agent` requests waiting for approval; do not hand-edit any of them. `passphrase.cred` exists only when `appass` configures auto-unlock with
+registry of enrolled client SSH keys, which also marks those that may
+deploy, and `pending_enrollments.json` holds the `enroll` requests waiting
+for approval; do not hand-edit either. `passphrase.cred` exists only when `appass` configures auto-unlock with
 `systemd-creds`.
 
 Treat `identities/default/` as one filesystem restore unit. Restoring
@@ -1325,9 +1324,9 @@ every retained path with a one-line label. Security-relevant entries:
 - **`identities/default/store-root.enc`** -- the store's cryptographic root and
   active-generation selector; without it no generation has current authority.
 - **`identities/default/.keystore`** -- store format marker.
-- **`identities/default/.ssh/authorized_keys`** and **`agent_keys`** --
-  registries of enrolled client and agent SSH keys; whoever holds a listed
-  private key can reach the signer in that role.
+- **`identities/default/.ssh/authorized_keys`** --
+  registry of enrolled client SSH keys; whoever holds a listed
+  private key can reach the signer as that client.
 - **`audit.log`** -- the signer's audit trail. Retain for compliance and
   forensics unless you have already exported it.
 - **`backups/`** -- encrypted backup tarballs (same protections as keys).

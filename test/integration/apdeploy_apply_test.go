@@ -13,9 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
-	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -53,7 +51,8 @@ func (w *planWorld) requireWrites(result apdeployapp.ApplyResult, want ...string
 }
 
 // approveNext approves what an apply's next steps ask each operator to
-// review, and nothing else.
+// review, and nothing else. A deployment file names a node as the test does; a
+// network file names it by its endpoint (addNode).
 func (w *planWorld) approveNext(result apdeployapp.ApplyResult) {
 	w.t.Helper()
 	for _, step := range result.Next {
@@ -61,21 +60,27 @@ func (w *planWorld) approveNext(result apdeployapp.ApplyResult) {
 			w.t.Fatalf("next = %+v, want reviews only", result.Next)
 		}
 		for _, id := range step.Changes {
-			w.approve(step.Node, id)
+			w.approve(strings.TrimSuffix(step.Node, "-node"), id)
 		}
 	}
 }
 
-func (w *planWorld) setDirect(node string) {
+// settle applies a file and approves what waits for review, until nothing
+// does. It returns the last apply's result with the writes of them all.
+func (w *planWorld) settle(name string) apdeployapp.ApplyResult {
 	w.t.Helper()
-	set := planMessage(protocol.MsgTypeUpdateAdminSetting)
-	var result protocol.UpdateAdminSettingResultMessage
-	ipcRequest(w.t, w.nodes[node].ipc, protocol.UpdateAdminSettingMessage{
-		BaseMessage: set, Key: adminproto.AdminSettingAgentChanges, Value: adminproto.AgentChangesDirect,
-	}, set.ID, protocol.MsgTypeUpdateAdminSettingResult, &result)
-	if !result.Success {
-		w.t.Fatalf("set agent_changes direct on %s = %+v", node, result)
+	var writes []apdeployapp.Write
+	for range 5 {
+		result := w.applyFile(name)
+		writes = append(writes, result.Writes...)
+		if !slices.ContainsFunc(result.Next, func(s apdeployapp.NextStep) bool { return s.Code == apdeployapp.NextReviewChanges }) {
+			result.Writes = writes
+			return result
+		}
+		w.approveNext(result)
 	}
+	w.t.Fatalf("%s is still under review after %+v", name, writes)
+	return apdeployapp.ApplyResult{}
 }
 
 // requireKeys requires how many keys each node holds: none was made twice.
@@ -91,7 +96,7 @@ func (w *planWorld) requireKeys(want map[string]int) {
 
 // apdeploy takes an empty signer and an empty cosigner to a deployment
 // through apply alone, with the operators approving what it asks them to.
-func TestApdeployAppliesUnderReview(t *testing.T) {
+func TestApdeployAppliesADeployment(t *testing.T) {
 	w, text := startPlanWorld(t)
 	assetOp := fmt.Sprintf("asset:vault/%s/%d", w.network, w.assetID)
 	w.write("deployment.yaml", text)
@@ -140,14 +145,13 @@ func TestApdeployAppliesUnderReview(t *testing.T) {
 	}
 }
 
-// Under agent_changes direct one apply does the whole deployment, and one
-// interrupted on the way is taken up by the next with nothing made twice.
-func TestApdeployAppliesDirect(t *testing.T) {
+// An apply interrupted on the way is taken up by the next, with nothing made
+// twice.
+func TestApdeployTakesUpAnInterruptedApply(t *testing.T) {
 	w, text := startPlanWorld(t)
 	w.write("deployment.yaml", text)
 	for _, node := range []string{"vault", "control"} {
 		w.approveAgent(node)
-		w.setDirect(node)
 	}
 
 	// Interrupt a run once its first key exists, wherever it has got to.
@@ -167,10 +171,10 @@ func TestApdeployAppliesDirect(t *testing.T) {
 	}
 	t.Logf("interrupted after %+v", interrupted.Writes)
 
-	result := w.apply()
+	result := w.settle("deployment.yaml")
 	for _, write := range result.Writes {
-		if write.Kind == apdeployapp.WriteFile && write.Result != apdeployapp.WriteApplied || write.Kind == apdeployapp.WriteWithdraw {
-			t.Errorf("write %+v, want it applied", write)
+		if write.Kind == apdeployapp.WriteWithdraw {
+			t.Errorf("withdrew %+v", write)
 		}
 	}
 	w.requireConverged(*result.Plan)
@@ -203,7 +207,7 @@ func (w *planWorld) applyManualsAnchorAccounts() {
 	w.write("policies/b-guard.json", strings.NewReplacer("@vault.a", "@vault.b", "@vault.b", "@vault.a").Replace(guard))
 	w.write("deployment.yaml", here.Replace(strings.TrimPrefix(blocks[1], "yaml\n")))
 
-	result := w.apply()
+	result := w.settle("deployment.yaml")
 	if len(result.Writes) != 6 || !result.Plan.Settled() || len(result.Plan.Warnings) != 0 {
 		w.t.Fatalf("writes %+v, warnings %+v", result.Writes, result.Plan.Warnings)
 	}

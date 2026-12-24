@@ -4,11 +4,9 @@
 package keyadmin
 
 import (
-	"context"
 	"fmt"
 	"slices"
 
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -55,8 +53,8 @@ type Comparison struct {
 }
 
 // CompareGenerateKey compares the key at address with the account a
-// generation request would create, so an agent applying a deployment can
-// tell whether a key it already holds is the one it would make. The request
+// generation request would create, so a client applying a deployment can
+// tell whether a key the node already holds is the one it would make. The request
 // is prepared as PrepareGenerateKey prepares it, with every check generation
 // makes before it builds the key, so a request generation would refuse is
 // refused here too, unless only building the key (rendering and compiling
@@ -65,20 +63,14 @@ type Comparison struct {
 // holding the label still refuses it. Like preparation, it creates nothing
 // and changes no store state.
 //
-// The key must be one the caller may act on as its own
-// (auth.Identity.OwnsKey): an agent compares only keys it generated. It is
-// read from the store under the mutation lock, which every key write takes,
+// The key is read from the store under the mutation lock, which every key
+// write takes,
 // never from the published index, which a reload that failed after a key
 // write leaves behind the store: a key deleted and made again under the same
 // selector would otherwise answer with the record the store no longer holds.
-func (s Service) CompareGenerateKey(ctx context.Context, keyType string, params map[string]string, label, address string) (*Comparison, *Error) {
-	agent, err := checkGenerationRequest(ctx, label, params)
-	if err != nil {
+func (s Service) CompareGenerateKey(keyType string, params map[string]string, label, address string) (*Comparison, *Error) {
+	if err := checkLabel(label); err != nil {
 		return nil, err
-	}
-	identity := auth.IdentityFromContext(ctx)
-	if identity == nil {
-		return nil, &Error{Kind: ErrorInternal, Message: "request has no identity"}
 	}
 	if err := checkKeySelector(s.Runtime.NodeRole(), address); err != nil {
 		return nil, err
@@ -92,7 +84,7 @@ func (s Service) CompareGenerateKey(ctx context.Context, keyType string, params 
 	if err != nil {
 		return nil, err
 	}
-	// As an agent's enrollment approval does: an entry that does not read
+	// An entry that does not read
 	// leaves the store defective, a reload sends it to recovery, and what it
 	// records is not known, so no answer about the key at address is sound,
 	// not found among them.
@@ -104,13 +96,10 @@ func (s Service) CompareGenerateKey(ctx context.Context, keyType string, params 
 	if !ok {
 		return nil, &Error{Kind: ErrorNotFound, Message: "the node holds no such key"}
 	}
-	if !identity.OwnsKey(held.GeneratedBy) {
-		return nil, &Error{Kind: ErrorForbidden, Message: "an agent compares only keys it generated"}
-	}
 	if err := labelFreeIn(stored.Keys, label, address); err != nil {
 		return nil, err
 	}
-	prepared, err := s.prepareLocked(keyType, params, agent)
+	prepared, err := s.prepareLocked(keyType, params)
 	if err != nil {
 		return nil, err
 	}

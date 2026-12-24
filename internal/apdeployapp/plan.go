@@ -76,7 +76,7 @@ const (
 	// CodeDependency: waiting on the operations DependsOn lists.
 	CodeDependency OpCode = "dependency"
 	// CodeNodeUnreadable: the node could not be read: unreachable, its host
-	// key not the one pinned, or the agent not enrolled there as an agent.
+	// key not the one pinned, or the agent not enrolled there.
 	CodeNodeUnreadable OpCode = "node_unreadable"
 	// CodeNodeUnsettled: the node's keys, policy or changes kept changing
 	// while it was read, or while an apply wrote to it.
@@ -85,6 +85,9 @@ const (
 	// keys either; Detail says which when the node does. Its operator unlocks
 	// or restores it.
 	CodeNodeLocked OpCode = "node_locked"
+	// CodeDeployNotAllowed: the node's operator has not let the agent's key
+	// deploy there. Detail names the key.
+	CodeDeployNotAllowed OpCode = "deploy_not_allowed"
 	// CodeNodeRoleMismatch: the node's role is not the one the file
 	// declares.
 	CodeNodeRoleMismatch OpCode = "node_role_mismatch"
@@ -291,9 +294,8 @@ type NodeSummary struct {
 	Read   NodeStatusCode `json:"read"`
 	Detail string         `json:"detail,omitempty"`
 	// The node's /status, when it was read.
-	NodeRole     string `json:"node_role,omitempty"`
-	State        string `json:"state,omitempty"`
-	AgentChanges string `json:"agent_changes,omitempty"`
+	NodeRole string `json:"node_role,omitempty"`
+	State    string `json:"state,omitempty"`
 	// DefaultSHA256 is the live node default's digest: the document a key
 	// follows from its generation until its own is live.
 	DefaultSHA256 string `json:"default_sha256,omitempty"`
@@ -311,6 +313,9 @@ const (
 	NodeUnsettled NodeStatusCode = "unsettled"
 	// NodeLocked: the node is locked, or in recovery.
 	NodeLocked NodeStatusCode = "locked"
+	// NodeDeployNotAllowed: the node's operator has not let the agent's key
+	// deploy there, so it shows none of its policy.
+	NodeDeployNotAllowed NodeStatusCode = "deploy_not_allowed"
 )
 
 // NetworkSummary is a network the deployment names: its chain, which every
@@ -523,7 +528,7 @@ func (a *Agent) principal() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return auth.RoleAgent.PrincipalID(public.Fingerprint), nil
+	return auth.RoleClient.PrincipalID(public.Fingerprint), nil
 }
 
 // connect opens a connection to each declared node, and returns the function

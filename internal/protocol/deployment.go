@@ -4,21 +4,21 @@
 package protocol
 
 // Deployment inspection: what a node serves and enforces for the keys an
-// agent generated, or for keys named by selector, as one state. Read-only.
+// client generated, or for keys named by selector, as one state. Read-only.
 const (
-	MsgTypeListDeploymentAgents = "list_deployment_agents" // Client → server: the agents an inspection can select
-	MsgTypeDeploymentAgents     = "deployment_agents"      // Server → client: those agents
-	MsgTypeInspectDeployment    = "inspect_deployment"     // Client → server: inspect an agent's keys, or named ones
-	MsgTypeDeploymentInspection = "deployment_inspection"  // Server → client: a page of the inspection
+	MsgTypeListDeploymentClients = "list_deployment_clients" // Client → server: the clients an inspection can select
+	MsgTypeDeploymentClients     = "deployment_clients"      // Server → client: those clients
+	MsgTypeInspectDeployment     = "inspect_deployment"      // Client → server: inspect a client's keys, or named ones
+	MsgTypeDeploymentInspection  = "deployment_inspection"   // Server → client: a page of the inspection
 )
 
-type ListDeploymentAgentsMessage struct {
+type ListDeploymentClientsMessage struct {
 	BaseMessage
 }
 
-// DeploymentAgentWire is an agent an inspection can select. Label is the
-// enrolled label, the agent's or the operator's text.
-type DeploymentAgentWire struct {
+// DeploymentClientWire is a client an inspection can select. Label is the
+// enrolled label, the client's or the operator's text.
+type DeploymentClientWire struct {
 	Fingerprint string `json:"fingerprint"`
 	Label       string `json:"label,omitempty"`
 	Enrolled    bool   `json:"enrolled"`
@@ -26,23 +26,23 @@ type DeploymentAgentWire struct {
 	OpenChanges int    `json:"open_changes"`
 }
 
-type DeploymentAgentsMessage struct {
+type DeploymentClientsMessage struct {
 	BaseMessage
-	Success bool                  `json:"success"`
-	Agents  []DeploymentAgentWire `json:"agents"`
-	Omitted int                   `json:"omitted,omitempty"`
+	Success bool                   `json:"success"`
+	Clients []DeploymentClientWire `json:"clients"`
+	Omitted int                    `json:"omitted,omitempty"`
 	// ChangesUnknown says the change queue could not be read.
 	ChangesUnknown bool   `json:"changes_unknown,omitempty"`
 	Code           string `json:"code,omitempty"`
 	Error          string `json:"error,omitempty"`
 }
 
-// InspectDeploymentMessage sets exactly one of Agent, an agent's key
+// InspectDeploymentMessage sets exactly one of Client, a client's key
 // fingerprint, and Selectors. Cursor and State, from the page before,
 // continue an inspection.
 type InspectDeploymentMessage struct {
 	BaseMessage
-	Agent     string   `json:"agent,omitempty"`
+	Client    string   `json:"client,omitempty"`
 	Selectors []string `json:"selectors,omitempty"`
 	Cursor    string   `json:"cursor,omitempty"`
 	State     string   `json:"state,omitempty"`
@@ -55,13 +55,11 @@ type DeploymentInspectionMessage struct {
 	Success              bool                `json:"success"`
 	NodeRole             string              `json:"node_role,omitempty"`
 	GenerationID         string              `json:"generation_id,omitempty"`
-	AgentChanges         string              `json:"agent_changes,omitempty"`
-	AgentChangesUnsaved  bool                `json:"agent_changes_unsaved,omitempty"`
-	AgentEnrolled        bool                `json:"agent_enrolled,omitempty"`
-	AgentLabel           string              `json:"agent_label,omitempty"`
+	ClientEnrolled       bool                `json:"client_enrolled,omitempty"`
+	ClientLabel          string              `json:"client_label,omitempty"`
 	OpenChanges          int                 `json:"open_changes,omitempty"`
 	ChangesUnknown       bool                `json:"changes_unknown,omitempty"`
-	AgentUnknown         bool                `json:"agent_unknown,omitempty"`
+	ClientUnknown        bool                `json:"client_unknown,omitempty"`
 	DefaultPolicySHA256  string              `json:"default_policy_sha256,omitempty"`
 	PolicySnapshotSHA256 string              `json:"policy_snapshot_sha256,omitempty"`
 	State                string              `json:"state,omitempty"`

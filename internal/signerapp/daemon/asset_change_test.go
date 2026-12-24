@@ -16,7 +16,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	asaregistry "github.com/aplane-algo/aplane/internal/asa/registry"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
@@ -28,12 +27,12 @@ import (
 )
 
 // assetTestSigner is routeTestSigner reading testnet assets from node.
-func assetTestSigner(t *testing.T) (server *Signer, client, agent string, node *algodAssets) {
+func assetTestSigner(t *testing.T) (server *Signer, client, deployer string, node *algodAssets) {
 	t.Helper()
-	server, client, agent = routeTestSigner(t)
+	server, client, deployer = routeTestSigner(t)
 	node = &algodAssets{}
 	serveAlgod(server, node)
-	return server, client, agent, node
+	return server, client, deployer, node
 }
 
 func assetProposal(requestID string, assetID uint64) signerapi.FileChangeRequest {
@@ -63,18 +62,15 @@ func inASASet(t *testing.T, server *Signer, assetID uint64) bool {
 }
 
 // An asset filing names a network and an asset; the node reads the asset
-// from its own algod and files what it read, which the agent reads back
-// while the change is open. An agent can't send an observation of its own.
+// from its own algod and files what it read, which the client reads back
+// while the change is open. A client can't send an observation of its own.
 // A network the node does not know, an asset the set has, one the node's
 // algod does not have and a failed read are refused as the lookup refuses
-// them; the same agent proposes an asset once at a time, and another agent
+// them; the same client proposes an asset once at a time, and another client
 // may propose it as well.
 func TestAssetFilingRunsTheFirstLookup(t *testing.T) {
-	server, client, agent, node := assetTestSigner(t)
-	routeError(t, "a client's filing", serveAs(server, client, auth.RoleClient, http.MethodPost, "/changes", assetProposal("", 777)),
-		http.StatusForbidden, signerapi.ErrCodeForbidden)
-
-	filed := fileAs(t, server, agent, assetProposal("a1", 777), http.StatusCreated)
+	server, _, deployer, node := assetTestSigner(t)
+	filed := fileAs(t, server, deployer, assetProposal("a1", 777), http.StatusCreated)
 	if filed.Kind != signerapi.ChangeKindAsset || filed.State != signerapi.ChangeStatePending || filed.Selectors == nil || len(filed.Selectors) != 0 ||
 		filed.Asset == nil || filed.Asset.Network != "testnet" || filed.Asset.GenesisHash != testnetGenesisB64 || filed.Asset.AssetID != 777 ||
 		filed.Asset.Observation != nil || filed.Policies != nil {
@@ -83,7 +79,7 @@ func TestAssetFilingRunsTheFirstLookup(t *testing.T) {
 	if node.readCount() != 1 {
 		t.Fatalf("asset reads = %d, want 1", node.readCount())
 	}
-	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)).Change
+	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)).Change
 	if a := got.Asset; a == nil || a.Observation == nil || a.Observation.Name != "Widget" || a.Observation.UnitName != "WDG" ||
 		a.Observation.Total != "18446744073709551615" || a.Observation.AssetID != 777 || a.ObservedAt.IsZero() {
 		t.Fatalf("GET /changes/{id} = %+v %+v", got, got.Asset)
@@ -93,14 +89,14 @@ func TestAssetFilingRunsTheFirstLookup(t *testing.T) {
 	}
 
 	builtin, _ := builtinTestnetAsset()
-	other := enrollTestAgent(t, server, "other")
+	other := enrollTestDeployer(t, server, "other")
 	reads := node.readCount()
 	for name, tc := range map[string]struct {
 		req    any
 		status int
 		code   string
 	}{
-		"an observation of the agent's own": {map[string]any{"kind": "asset", "asset": map[string]any{
+		"an observation of the client's own": {map[string]any{"kind": "asset", "asset": map[string]any{
 			"network": "testnet", "asset_id": 778, "observation": map[string]any{"name": "Widget"}}}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
 		"policies with an asset": {map[string]any{"kind": "asset", "asset": map[string]any{"network": "testnet", "asset_id": 778},
 			"policies": map[string]any{}}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
@@ -108,30 +104,30 @@ func TestAssetFilingRunsTheFirstLookup(t *testing.T) {
 		"unknown network": {signerapi.FileChangeRequest{Kind: signerapi.ChangeKindAsset, Asset: &signerapi.AssetChangeRequest{Network: "nowhere", AssetID: 778}}, http.StatusBadRequest, signerapi.ErrCodeBadRequest},
 		"a built-in":      {assetProposal("", builtin), http.StatusConflict, signerapi.ErrCodeAssetInSet},
 	} {
-		routeError(t, name, serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", tc.req), tc.status, tc.code)
+		routeError(t, name, serveAs(server, deployer, http.MethodPost, "/changes", tc.req), tc.status, tc.code)
 	}
 	if node.readCount() != reads {
 		t.Fatal("a filing refused before its read read the asset")
 	}
-	routeError(t, "an asset the node's algod does not have", serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("", 404)),
+	routeError(t, "an asset the node's algod does not have", serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("", 404)),
 		http.StatusNotFound, signerapi.ErrCodeNotFound)
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("", 500))
+	w := serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("", 500))
 	routeError(t, "a failed read", w, http.StatusServiceUnavailable, signerapi.ErrCodeUnavailable)
 	if body := w.Body.String(); strings.Contains(body, "SECRET") || strings.Contains(body, "mock-algod") {
-		t.Fatalf("a failed read told the agent about the node's algod: %s", body)
+		t.Fatalf("a failed read told the client about the node's algod: %s", body)
 	}
-	routeError(t, "the same asset again", serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("", 777)),
+	routeError(t, "the same asset again", serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("", 777)),
 		http.StatusConflict, signerapi.ErrCodeChangeConflict)
 	if theirs := fileAs(t, server, other, assetProposal("", 777), http.StatusCreated); theirs.ID == filed.ID {
-		t.Fatal("another agent's proposal is the first agent's")
+		t.Fatal("another client's proposal is the first client's")
 	}
 
-	w = serveAs(server, agent, auth.RoleAgent, http.MethodDelete, "/changes/"+filed.ID, nil)
+	w = serveAs(server, deployer, http.MethodDelete, "/changes/"+filed.ID, nil)
 	receipt := decodeRouteReply[signerapi.ChangeResponse](t, w).Change
 	if w.Code != http.StatusOK || receipt.State != signerapi.ChangeStateWithdrawn || receipt.Asset == nil || receipt.Asset.AssetID != 777 || receipt.Asset.Observation != nil {
 		t.Fatalf("withdrawn = %d %+v", w.Code, receipt)
 	}
-	if got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)).Change; got.Asset == nil || got.Asset.Observation != nil || got.Asset.AssetID != 777 {
+	if got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)).Change; got.Asset == nil || got.Asset.Observation != nil || got.Asset.AssetID != 777 {
 		t.Fatalf("the receipt = %+v", got.Asset)
 	}
 }
@@ -140,59 +136,59 @@ func TestAssetFilingRunsTheFirstLookup(t *testing.T) {
 // chain and the asset, without reading the chain again: not even once the
 // asset is gone. Another asset under the same request ID is a conflict.
 func TestAnAssetRetryIsReplayedWithoutARead(t *testing.T) {
-	server, _, agent, node := assetTestSigner(t)
-	filed := fileAs(t, server, agent, assetProposal("a1", 777), http.StatusCreated)
+	server, _, deployer, node := assetTestSigner(t)
+	filed := fileAs(t, server, deployer, assetProposal("a1", 777), http.StatusCreated)
 	node.set(func(a *algodAssets) { a.gone = true })
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("a1", 777))
+	w := serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("a1", 777))
 	if reply := decodeRouteReply[signerapi.ChangeResponse](t, w); w.Code != http.StatusOK || !reply.Replayed || reply.Change.ID != filed.ID {
 		t.Fatalf("replay = %d %+v", w.Code, reply)
 	}
 	if node.readCount() != 1 {
 		t.Fatalf("asset reads = %d, want only the filing's", node.readCount())
 	}
-	routeError(t, "another asset under the request ID", serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("a1", 778)),
+	routeError(t, "another asset under the request ID", serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("a1", 778)),
 		http.StatusConflict, signerapi.ErrCodeChangeConflict)
-	routeError(t, "a policies change under the request ID", serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes",
-		proposal(policyBase(t, server, agent), "a1", signerapi.PolicyChangeDocument{Selector: policy.DefaultKey, Document: testSignerPolicy})),
+	routeError(t, "a policies change under the request ID", serveAs(server, deployer, http.MethodPost, "/changes",
+		proposal(policyBase(t, server, deployer), "a1", signerapi.PolicyChangeDocument{Selector: policy.DefaultKey, Document: testSignerPolicy})),
 		http.StatusConflict, signerapi.ErrCodeChangeConflict)
 }
 
-// An asset filing counts against the agent's change-write budget and its
+// An asset filing counts against the client's change-write budget and its
 // chain-read budget both.
 func TestAnAssetFilingChargesBothBudgets(t *testing.T) {
-	server, _, agent, _ := assetTestSigner(t)
+	server, _, deployer, _ := assetTestSigner(t)
 	lookup := func(fingerprint string) *httptest.ResponseRecorder {
-		return serveAs(server, fingerprint, auth.RoleAgent, http.MethodPost, "/assets/lookup", signerapi.AssetLookupRequest{Network: "testnet", AssetID: 777})
+		return serveAs(server, fingerprint, http.MethodPost, "/assets/lookup", signerapi.AssetLookupRequest{Network: "testnet", AssetID: 777})
 	}
-	fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+	fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 	for i := 1; i < 20; i++ {
-		if w := lookup(agent); w.Code != http.StatusOK {
+		if w := lookup(deployer); w.Code != http.StatusOK {
 			t.Fatalf("lookup %d = %d %s", i+1, w.Code, w.Body.String())
 		}
 	}
-	routeError(t, "a lookup past the filing's share", lookup(agent), http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
-	routeError(t, "an asset filing past the lookups", serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("", 779)),
+	routeError(t, "a lookup past the filing's share", lookup(deployer), http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
+	routeError(t, "an asset filing past the lookups", serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("", 779)),
 		http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
 
-	other := enrollTestAgent(t, server, "other")
+	other := enrollTestDeployer(t, server, "other")
 	fileAs(t, server, other, assetProposal("", 778), http.StatusCreated)
 	for i := 1; i < 30; i++ {
-		if w := serveAs(server, other, auth.RoleAgent, http.MethodDelete, "/changes/chg-0000000000000000", nil); w.Code != http.StatusNotFound {
+		if w := serveAs(server, other, http.MethodDelete, "/changes/chg-0000000000000000", nil); w.Code != http.StatusNotFound {
 			t.Fatalf("withdrawal %d = %d %s", i+1, w.Code, w.Body.String())
 		}
 	}
-	routeError(t, "a withdrawal past the filing's share", serveAs(server, other, auth.RoleAgent, http.MethodDelete, "/changes/chg-0000000000000000", nil),
+	routeError(t, "a withdrawal past the filing's share", serveAs(server, other, http.MethodDelete, "/changes/chg-0000000000000000", nil),
 		http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
 }
 
 // The operator approves an asset change: the node reads the asset again,
 // finds it as filed, and adds it to the ASA set in a generation carrying
-// the change's operation ID. The agent reads it applied, and the audit log
+// the change's operation ID. The client reads it applied, and the audit log
 // names the asset at every step.
 func TestOperatorApprovesAnAssetChange(t *testing.T) {
-	server, _, agent, node := assetTestSigner(t)
+	server, _, deployer, node := assetTestSigner(t)
 	auditPath := useTestAuditLog(t, server)
-	filed := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+	filed := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 	approved := approve(server, filed)
 	if !approved.Success || approved.GenerationID == "" || approved.Change.State != string(changequeue.StateApplied) || approved.PolicySetSHA256 != "" {
 		t.Fatalf("approval = %+v", approved)
@@ -206,9 +202,9 @@ func TestOperatorApprovesAnAssetChange(t *testing.T) {
 	if !inASASet(t, server, 777) {
 		t.Fatal("the asset is not in the ASA set")
 	}
-	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)).Change
+	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)).Change
 	if got.State != signerapi.ChangeStateApplied || got.GenerationID != approved.GenerationID || got.Asset == nil || got.Asset.Observation != nil {
-		t.Fatalf("the agent reads %+v", got)
+		t.Fatalf("the client reads %+v", got)
 	}
 	entries := auditEntries(t, auditPath, "CHANGE_FILED", "CHANGE_APPLY_INTENT", "CHANGE_APPLIED")
 	if len(entries) != 3 {
@@ -220,14 +216,14 @@ func TestOperatorApprovesAnAssetChange(t *testing.T) {
 		}
 	}
 	// The asset is in the set now: a new proposal of it is refused.
-	routeError(t, "a proposal of an asset in the set", serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/changes", assetProposal("", 777)),
+	routeError(t, "a proposal of an asset in the set", serveAs(server, deployer, http.MethodPost, "/changes", assetProposal("", 777)),
 		http.StatusConflict, signerapi.ErrCodeAssetInSet)
 }
 
 // An approval reads the asset again and compares every field with what the
 // filing observed: a changed field, or an asset the node's algod no longer
 // has, makes the change stale and mints nothing. The operator, and the
-// audit log, read which fields changed; the agent reads only that the
+// audit log, read which fields changed; the client reads only that the
 // change is stale.
 func TestAssetApprovalComparesEveryField(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -239,9 +235,9 @@ func TestAssetApprovalComparesEveryField(t *testing.T) {
 		"a destroyed asset": {func(a *algodAssets) { a.gone = true }, "no longer has the asset"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			server, _, agent, node := assetTestSigner(t)
+			server, _, deployer, node := assetTestSigner(t)
 			auditPath := useTestAuditLog(t, server)
-			filed := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+			filed := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 			before := currentOperationID(t, server)
 			node.set(tc.change)
 			result := approve(server, filed)
@@ -252,9 +248,9 @@ func TestAssetApprovalComparesEveryField(t *testing.T) {
 			if currentOperationID(t, server) != before || inASASet(t, server, 777) {
 				t.Fatal("a stale approval minted a generation")
 			}
-			w := serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+filed.ID, nil)
+			w := serveAs(server, deployer, http.MethodGet, "/changes/"+filed.ID, nil)
 			if got := decodeRouteReply[signerapi.ChangeResponse](t, w).Change; got.State != signerapi.ChangeStateStale || strings.Contains(w.Body.String(), tc.names) {
-				t.Fatalf("the agent reads %s", w.Body.String())
+				t.Fatalf("the client reads %s", w.Body.String())
 			}
 			stale := auditEntries(t, auditPath, "CHANGE_STALE")
 			if len(stale) != 1 || stale[0]["result_code"] != protocol.ResultCodeASAConfirmationStale || !strings.Contains(stale[0]["reason"].(string), tc.names) ||
@@ -268,9 +264,9 @@ func TestAssetApprovalComparesEveryField(t *testing.T) {
 // A read that fails at approval refuses it with nothing reserved, and the
 // change stays pending for the operator to approve again.
 func TestAFailedReadAtApprovalLeavesTheChangePending(t *testing.T) {
-	server, _, agent, node := assetTestSigner(t)
+	server, _, deployer, node := assetTestSigner(t)
 	useTestAuditLog(t, server)
-	filed := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+	filed := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 	node.set(func(a *algodAssets) { a.failing = true })
 	result := approve(server, filed)
 	if result.Success || result.Code != protocol.ResultCodeASALookupFailed {
@@ -289,10 +285,10 @@ func TestAFailedReadAtApprovalLeavesTheChangePending(t *testing.T) {
 // makes the proposal stale: the list says so, and its approval marks it
 // stale without reading the chain's answer into the set again.
 func TestAnAssetTheOperatorAddedMakesItsProposalStale(t *testing.T) {
-	server, _, agent, _ := assetTestSigner(t)
+	server, _, deployer, _ := assetTestSigner(t)
 	useTestAuditLog(t, server)
 	app := server.adminServices().adminApp()
-	filed := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+	filed := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 	looked := app.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "testnet", AssetID: 777})
 	if added := app.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset}); !added.Success {
 		t.Fatalf("AddASA() = %+v", added)
@@ -317,7 +313,7 @@ func TestAnAssetTheOperatorAddedMakesItsProposalStale(t *testing.T) {
 // The approval's second read happens before the store lock: while algod
 // holds it, the store can be inspected. So does the filing's first read.
 func TestAssetApprovalReadsOutsideTheStoreLock(t *testing.T) {
-	server, _, agent, node := assetTestSigner(t)
+	server, _, deployer, node := assetTestSigner(t)
 	useTestAuditLog(t, server)
 	deps := signerAdminAppDeps{signer: server}
 	hold := func(read func()) {
@@ -347,7 +343,7 @@ func TestAssetApprovalReadsOutsideTheStoreLock(t *testing.T) {
 		}
 	}
 	var filed signerapi.Change
-	hold(func() { filed = fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated) })
+	hold(func() { filed = fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated) })
 	var result adminproto.ApproveChangeResult
 	hold(func() { result = approve(server, filed) })
 	if !result.Success {
@@ -359,16 +355,16 @@ func TestAssetApprovalReadsOutsideTheStoreLock(t *testing.T) {
 // change's snapshot digests: each reads as stale at once, and its approval
 // is refused as one.
 func TestApprovingAnAssetStalesPendingPolicyChanges(t *testing.T) {
-	server, _, agent, _ := assetTestSigner(t)
+	server, _, deployer, _ := assetTestSigner(t)
 	useTestAuditLog(t, server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
-	policies := fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
-	asset := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
+	policies := fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	asset := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 	if approved := approve(server, asset); !approved.Success {
 		t.Fatalf("asset approval = %+v", approved)
 	}
-	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+policies.ID, nil)).Change
+	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, deployer, http.MethodGet, "/changes/"+policies.ID, nil)).Change
 	if !got.Stale {
 		t.Fatalf("the policy change after the asset's approval = %+v", got)
 	}
@@ -399,13 +395,13 @@ func failRenameAfter(t *testing.T, name string, skip int) {
 // applied with its generation, one whose commit never ran failed, and one
 // whose lineage a missing prior cuts off unknown.
 func TestAnInterruptedAssetApprovalIsResolvedFromTheLineage(t *testing.T) {
-	server, _, agent, _ := assetTestSigner(t)
+	server, _, deployer, _ := assetTestSigner(t)
 	useTestAuditLog(t, server)
 	app := server.adminServices().adminApp()
 	ir := server.productRuntime()
-	other := enrollTestAgent(t, server, "other")
-	landed := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
-	never := fileAs(t, server, agent, assetProposal("", 778), http.StatusCreated)
+	other := enrollTestDeployer(t, server, "other")
+	landed := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
+	never := fileAs(t, server, deployer, assetProposal("", 778), http.StatusCreated)
 	cutOff := fileAs(t, server, other, assetProposal("", 779), http.StatusCreated)
 
 	// The first one's commit lands, and the queue write recording its
@@ -450,7 +446,7 @@ func TestAnInterruptedAssetApprovalIsResolvedFromTheLineage(t *testing.T) {
 	reserve(cutOff.ID)
 	var minted []string
 	for _, fee := range []string{"7000", "8000"} {
-		base := policyBase(t, server, agent)
+		base := policyBase(t, server, deployer)
 		committed := app.ApplyPolicy(adminproto.ApplyPolicyRequest{
 			Documents: []adminproto.PolicyDocument{{Key: policy.DefaultKey,
 				Document: policytest.MustDocument(noderole.RoleSigner, policy.DefaultKey, `{"max_fee_microalgos":"`+fee+`"}`)}},
@@ -479,9 +475,9 @@ func TestAnInterruptedAssetApprovalIsResolvedFromTheLineage(t *testing.T) {
 // syncs the root and reads its outcome from the lineage, under the ASA
 // set's operation.
 func TestAnUncertainAssetApprovalWaitsForTheReconcile(t *testing.T) {
-	server, _, agent, _ := assetTestSigner(t)
+	server, _, deployer, _ := assetTestSigner(t)
 	useTestAuditLog(t, server)
-	filed := fileAs(t, server, agent, assetProposal("", 777), http.StatusCreated)
+	filed := fileAs(t, server, deployer, assetProposal("", 777), http.StatusCreated)
 	failDirSyncAfter(t, "store-root.enc", true)
 	result := approve(server, filed)
 	fsutil.TestHook = nil

@@ -49,49 +49,47 @@ const (
 	ViewGenerateReview  // Reviews a bounded account before generating it
 	ViewGenerateReviewDetails
 	ViewImportForm
-	ViewImportParams              // Parameter input modal for DSA hybrids with params
-	ViewImporting                 // Loading state while importing
-	ViewImportDisplay             // Shows import success confirmation
-	ViewBackupConfirm             // Confirm export passphrase and create managed backup
-	ViewBackingUp                 // Loading state while creating backup
-	ViewBackupDisplay             // Shows created backup archive path
-	ViewBackups                   // Backups page: the signer's backup repository
-	ViewBackupDeleteConfirm       // Confirm deleting one backup
-	ViewBackupUndoConfirm         // Confirm undoing the latest restore
-	ViewRollbackDelegationConfirm // Confirms the keys an undo gives to agents
-	ViewBackupExport              // Export one backup to a local directory
-	ViewBackupImport              // Import a local archive into the repository
-	ViewRestorePassphrase         // Enter export passphrase before previewing restore metadata
-	ViewRestorePreview            // Select keys to restore from a backup archive
-	ViewRestoring                 // Loading state while restoring backup keys
-	ViewRestoreDisplay            // Shows backup restore result
-	ViewDeleteConfirm             // Delete confirmation dialog
-	ViewDeleting                  // Loading state while deleting
-	ViewEnrolledClients           // Enrolled client keys with per-key revocation
-	ViewRevokeClientConfirm       // Client key revocation confirmation dialog
-	ViewAgentEnrollmentConfirm    // Confirms an agent's approval and the keys it gives
-	ViewImportClientKey           // Pre-enroll a client public key from a file
-	ViewLockConfirm               // Manual signer lock confirmation dialog
-	ViewDisplaceConfirm           // Confirmation modal for displacing existing client
-	ViewAdminPanel                // Admin control panel
-	ViewAgentChangesConfirm       // Confirms switching agent_changes to direct
-	ViewAutoApproveConfirm        // Confirms turning User Auto-Approve on
-	ViewChanges                   // Agents' changes: those waiting for review, and receipts
-	ViewChangeReview              // One change's review: its documents against the node's policy
-	ViewChangeApprove             // Confirms, then runs, the approval of a fixed list of changes
-	ViewChangeReject              // Rejects one change, with an optional reason
-	ViewInspectPick               // Chooses the keys a deployment inspection reads
-	ViewInspection                // What the node serves and enforces for the keys chosen
-	ViewPolicies                  // Read-only list of the node's policy documents
-	ViewPolicyDocument            // Read-only view of one policy document
-	ViewPolicyApplyForm           // File path prompt for loading a policy file
-	ViewPolicyApplyReview         // Diff review and confirmation before a policy apply
-	ViewPolicyEdit                // In-place editor for one policy document: the form, or its JSON
-	ViewPolicyPresetPick          // Starting-text choice before editing a policy
-	ViewPolicyPresetSource        // What a new node preset starts from
-	ViewPolicyPresetName          // Name prompt when a new node preset is saved
-	ViewPolicyExportForm          // Directory prompt for exporting the active policy
-	ViewTemplateLibrary           // Browse optional KeyType Library entries
+	ViewImportParams        // Parameter input modal for DSA hybrids with params
+	ViewImporting           // Loading state while importing
+	ViewImportDisplay       // Shows import success confirmation
+	ViewBackupConfirm       // Confirm export passphrase and create managed backup
+	ViewBackingUp           // Loading state while creating backup
+	ViewBackupDisplay       // Shows created backup archive path
+	ViewBackups             // Backups page: the signer's backup repository
+	ViewBackupDeleteConfirm // Confirm deleting one backup
+	ViewBackupUndoConfirm   // Confirm undoing the latest restore
+	ViewBackupExport        // Export one backup to a local directory
+	ViewBackupImport        // Import a local archive into the repository
+	ViewRestorePassphrase   // Enter export passphrase before previewing restore metadata
+	ViewRestorePreview      // Select keys to restore from a backup archive
+	ViewRestoring           // Loading state while restoring backup keys
+	ViewRestoreDisplay      // Shows backup restore result
+	ViewDeleteConfirm       // Delete confirmation dialog
+	ViewDeleting            // Loading state while deleting
+	ViewEnrolledClients     // Enrolled client keys with per-key revocation
+	ViewRevokeClientConfirm // Client key revocation confirmation dialog
+	ViewDeployConfirm       // Confirms letting a client key deploy
+	ViewImportClientKey     // Pre-enroll a client public key from a file
+	ViewLockConfirm         // Manual signer lock confirmation dialog
+	ViewDisplaceConfirm     // Confirmation modal for displacing existing client
+	ViewAdminPanel          // Admin control panel
+	ViewAutoApproveConfirm  // Confirms turning User Auto-Approve on
+	ViewChanges             // Clients' changes: those waiting for review, and receipts
+	ViewChangeReview        // One change's review: its documents against the node's policy
+	ViewChangeApprove       // Confirms, then runs, the approval of a fixed list of changes
+	ViewChangeReject        // Rejects one change, with an optional reason
+	ViewInspectPick         // Chooses the keys a deployment inspection reads
+	ViewInspection          // What the node serves and enforces for the keys chosen
+	ViewPolicies            // Read-only list of the node's policy documents
+	ViewPolicyDocument      // Read-only view of one policy document
+	ViewPolicyApplyForm     // File path prompt for loading a policy file
+	ViewPolicyApplyReview   // Diff review and confirmation before a policy apply
+	ViewPolicyEdit          // In-place editor for one policy document: the form, or its JSON
+	ViewPolicyPresetPick    // Starting-text choice before editing a policy
+	ViewPolicyPresetSource  // What a new node preset starts from
+	ViewPolicyPresetName    // Name prompt when a new node preset is saved
+	ViewPolicyExportForm    // Directory prompt for exporting the active policy
+	ViewTemplateLibrary     // Browse optional KeyType Library entries
 	ViewTemplateInstallConfirm
 	ViewTemplateInstalling
 	ViewLibraryTemplateDetails // Full-screen view of a library entry's source (YAML or synthesized parameters)
@@ -164,9 +162,6 @@ type PendingEnrollmentRequest struct {
 	RemoteAddr     string
 	Timestamp      time.Time
 	GeneratedKeys  *int // nil while the signer is locked
-	// Delegation is what approving an agent's request gives it, empty when
-	// nothing or while the signer is locked.
-	Delegation protocol.EnrollmentDelegation
 	// relabelled says the signer refused an approval of the request under
 	// the label it had, which Label replaced.
 	relabelled bool
@@ -231,14 +226,11 @@ type enrollmentApprovalState struct {
 	// approvalArmDelay after it (see handleClientEnrollmentPopupKeys).
 	shownAt time.Time
 	// queue holds requests announced while another was on screen; each is
-	// shown in turn once the operator answers the current one. While an
-	// agent's confirmation is open, request too waits behind it, unshown
-	// (approvalPending).
+	// shown in turn once the operator answers the current one.
 	queue []PendingEnrollmentRequest
-	// answering lists the answers in flight, from the popup, an agent's
-	// confirmation or the Enrolled Clients list. A request announced again
-	// meanwhile (at login, or by a replay), or while its confirmation is
-	// open, is not shown a second time; the signer's result, or a failure
+	// answering lists the answers in flight, from the popup or the Enrolled
+	// Clients list. A request announced again meanwhile (at login, or by a
+	// replay) is not shown a second time; the signer's result, or a failure
 	// naming the answer's id, settles it.
 	answering []enrollmentAnswer
 }
@@ -257,21 +249,12 @@ type backupState struct {
 
 // restoreState is the backup browse/preview/restore flow.
 type restoreState struct {
-	backups          []BackupInfo
-	backupsLoaded    bool
-	backupsListErr   string // why the last list failed; a list that arrives clears it
-	selectedBackup   int
-	archivePath      string
-	archiveCreatedAt int64 // sealed creation time from the preview
-	// agentChanges is the node's agent_changes mode the preview reported,
-	// which a restore that gives keys to agents confirms with them;
-	// agentChangesUnsaved says it is in effect but not saved, so the signer
-	// refuses such a restore until it is.
-	agentChanges        string
-	agentChangesUnsaved bool
-	// rollbackConfirm is what an undo refused for the keys it gives to
-	// agents reported, for the operator to confirm.
-	rollbackConfirm     rollbackDelegationConfirm
+	backups             []BackupInfo
+	backupsLoaded       bool
+	backupsListErr      string // why the last list failed; a list that arrives clears it
+	selectedBackup      int
+	archivePath         string
+	archiveCreatedAt    int64 // sealed creation time from the preview
 	passphrase          []byte
 	passphraseError     string
 	previewing          bool
@@ -453,7 +436,6 @@ type adminPanelState struct {
 	// panel, for the last update result that left its setting in effect
 	// without a completed save.
 	settingWarning settingResultWarning
-	agentConfirm   agentChangesConfirm
 	// autoApproveFocus is the User Auto-Approve confirmation's button:
 	// 0 = cancel, 1 = turn on.
 	autoApproveFocus int
@@ -470,14 +452,18 @@ type settingResultWarning struct {
 
 // clientsState is the enrolled-clients screen and its revocation dialog.
 type clientsState struct {
-	pending      []protocol.PendingEnrollmentInfo // requests waiting for approval, listed first
-	keys         []protocol.EnrolledKeyInfo
-	selected     int // row over pending then keys
+	pending  []protocol.PendingEnrollmentInfo // requests waiting for approval, listed first
+	keys     []protocol.EnrolledKeyInfo
+	selected int // row over pending then keys
+	// awaited is the fingerprint of the key the cursor was on when the lists
+	// stopped holding it. No row is selected until a list has it again, as
+	// when an approval moves it to the enrolled keys, or the cursor moves.
+	awaited      string
 	loading      bool
 	status       string
-	confirmFocus int    // 0 = cancel, 1 = revoke
+	confirmFocus int    // 0 = cancel, 1 = the dialog's action
 	confirmAll   bool   // the dialog revokes every key
-	confirmKey   string // fingerprint the dialog revokes when confirmAll is false
+	confirmKey   string // fingerprint the dialog is about when confirmAll is false
 	confirmLabel string
 	importPath   string // key import form
 	importLabel  string
@@ -579,7 +565,6 @@ type Model struct {
 	keylist            keyListState
 	signing            signingState
 	enrollmentApproval enrollmentApprovalState
-	agentEnrollment    agentEnrollmentConfirm
 	approval           approvalOverlay
 	operation          pendingOperation
 	backup             backupState
@@ -850,9 +835,8 @@ type PendingEnrollmentsListMsg struct {
 }
 
 // ApproveEnrollmentResultMsg is sent when an enrollment approval completes.
-// Delegation is what an agent's approval gives it, or, refused with
-// enrollment_delegation_mismatch, what it would give now. Waiting is the
-// request as it waits now, refused with enrollment_label_changed.
+// Waiting is the request as it waits now, refused with
+// enrollment_label_changed.
 type ApproveEnrollmentResultMsg struct {
 	ID          string
 	Success     bool
@@ -861,7 +845,6 @@ type ApproveEnrollmentResultMsg struct {
 	Fingerprint string
 	Label       string
 	Waiting     *protocol.WaitingEnrollment
-	Delegation  protocol.EnrollmentDelegation
 }
 
 // RejectEnrollmentResultMsg is sent when an enrollment rejection completes.
@@ -891,6 +874,15 @@ type RevokeEnrolledKeyResultMsg struct {
 	ClosedConnections int
 }
 
+// SetClientDeployResultMsg is sent when letting a client key deploy, or
+// stopping it, completes.
+type SetClientDeployResultMsg struct {
+	Success     bool
+	Error       string
+	Fingerprint string
+	MayDeploy   bool
+}
+
 // RevokeAllEnrolledKeysResultMsg is sent when revoking every client key
 // completes.
 type RevokeAllEnrolledKeysResultMsg struct {
@@ -917,15 +909,13 @@ type BackupsListMsg struct {
 
 // RestorePreviewMsg is sent when a backup archive preview completes.
 type RestorePreviewMsg struct {
-	ID                  string
-	ArchivePath         string
-	ArchiveCreatedAt    int64
-	AgentChanges        string
-	AgentChangesUnsaved bool
-	Keys                []RestoreKeyInfo
-	Skipped             []RestoreSkipped
-	SkippedOmitted      int
-	Error               string
+	ID               string
+	ArchivePath      string
+	ArchiveCreatedAt int64
+	Keys             []RestoreKeyInfo
+	Skipped          []RestoreSkipped
+	SkippedOmitted   int
+	Error            string
 }
 
 // RestoreDisplayResult is the local post-restore display model.
@@ -994,7 +984,6 @@ type AdminSettings struct {
 	EndpointAdvertiseURL string
 	EndpointDisplayURL   string
 	Theme                string
-	AgentChanges         string
 	// UnsavedSettings are the settings the signer holds in effect but not
 	// saved; the panel's warning is drawn from them.
 	UnsavedSettings []string

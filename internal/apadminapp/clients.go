@@ -11,14 +11,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-const clientsUsage = "usage: apadmin clients <list|approve|reject|import|revoke>"
+const clientsUsage = "usage: apadmin clients <list|approve|reject|import|revoke|deploy>"
+
+// MayDeployEffect is what letting a client key deploy does, shown by the
+// Enrolled Clients screen's confirmation and by apadmin clients deploy on.
+const MayDeployEffect = "The key may then read this node's policies, assets and cosigner references, compare the keys the node holds, " +
+	"and file changes to them. Each change waits for your review."
 
 // maxClientPublicKeyBytes bounds a public-key file before it is read.
 const maxClientPublicKeyBytes = 16 * 1024
@@ -36,18 +40,12 @@ func parseClients(args []string) (catalogCommand, error) {
 		}
 		return observerCommand(Catalog.listClients), nil
 	case "approve":
-		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "role", "shown-label", "label", "delegation-digest")
+		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "shown-label", "label")
 		if err != nil {
 			return catalogCommand{}, err
 		}
-		role := auth.RoleClient
-		if value, set := flags["role"]; set {
-			if role = auth.Role(value); !role.Known() {
-				return catalogCommand{}, fmt.Errorf("unknown role %q: use client or agent", value)
-			}
-		}
 		return unlockedCommand(func(c Catalog) error {
-			return c.approveClient(fingerprint, role, flags["shown-label"], flags["label"], flags["delegation-digest"])
+			return c.approveClient(fingerprint, flags["shown-label"], flags["label"])
 		}), nil
 	case "reject":
 		fingerprint, _, err := parseClientsFingerprintArgs("reject", args[1:])
@@ -61,6 +59,16 @@ func parseClients(args []string) (catalogCommand, error) {
 			return catalogCommand{}, err
 		}
 		return unlockedCommand(func(c Catalog) error { return c.revokeClient(fingerprint) }), nil
+	case "deploy":
+		const usage = "usage: apadmin clients deploy <on|off> <fingerprint>"
+		if len(args) < 2 || (args[1] != "on" && args[1] != "off") {
+			return catalogCommand{}, errors.New(usage)
+		}
+		fingerprint, _, err := parseClientsFingerprintArgs("deploy <on|off>", args[2:])
+		if err != nil {
+			return catalogCommand{}, err
+		}
+		return unlockedCommand(func(c Catalog) error { return c.setClientDeploy(fingerprint, args[1] == "on") }), nil
 	case "import":
 		path, label, err := parseClientsImportArgs(args[1:])
 		if err != nil {
@@ -78,7 +86,7 @@ func parseClients(args []string) (catalogCommand, error) {
 func parseClientsFingerprintArgs(verb string, args []string, flagNames ...string) (fingerprint string, flags map[string]string, err error) {
 	usage := fmt.Sprintf("usage: apadmin clients %s <fingerprint>", verb)
 	for _, name := range flagNames {
-		usage += fmt.Sprintf(" [--%s <%s>]", name, clientsFlagValue[name])
+		usage += fmt.Sprintf(" [--%s <text>]", name)
 	}
 	positional, flags, err := SplitFlags(args, flagNames...)
 	if err != nil || len(positional) != 1 {
@@ -90,9 +98,6 @@ func parseClientsFingerprintArgs(verb string, args []string, flagNames ...string
 	}
 	return fingerprint, flags, nil
 }
-
-// clientsFlagValue names each clients flag's value in a usage line.
-var clientsFlagValue = map[string]string{"role": "client|agent", "shown-label": "text", "label": "text", "delegation-digest": "hex"}
 
 func parseClientsImportArgs(args []string) (path, label string, err error) {
 	const usage = "usage: apadmin clients import <public-key-file|-> [--label <text>]"
@@ -170,11 +175,7 @@ func (c Catalog) listClients() error {
 			_, _ = fmt.Fprintln(out, termsafe.Line(line))
 			printClientLabel(out, req.Label)
 			printShownLabelArgument(out, req.Label)
-			if auth.Role(req.Role) == auth.RoleAgent {
-				printAgentGives(out, req)
-			} else {
-				_, _ = fmt.Fprintln(out, generatedKeysLine(req.GeneratedKeys))
-			}
+			_, _ = fmt.Fprintln(out, generatedKeysLine(req.GeneratedKeys))
 		}
 	}
 	if len(enrolled.Keys) == 0 {
@@ -184,6 +185,9 @@ func (c Catalog) listClients() error {
 	c.info("%d enrolled key(s)", len(enrolled.Keys))
 	for _, key := range enrolled.Keys {
 		line := fmt.Sprintf("  enrolled  %-6s  %s  %s", key.Role, key.Fingerprint, key.KeyType)
+		if key.MayDeploy {
+			line += "  (may deploy)"
+		}
 		if key.Connected {
 			line += "  (connected)"
 		}
@@ -194,72 +198,12 @@ func (c Catalog) listClients() error {
 }
 
 // generatedKeysLine says how many aplane keys on the node a requesting key
-// generated: approving it restores its management of them.
+// generated, in this or an earlier enrollment.
 func generatedKeysLine(count *int) string {
 	if count == nil {
 		return "            generated keys unknown while the signer is locked"
 	}
 	return fmt.Sprintf("            generated %d aplane key(s) here", *count)
-}
-
-// printAgentGives says what approving an agent's request gives it, and the
-// digest to approve with; the keys it gives are the keys it generated, so
-// they are not counted twice. GeneratedKeys is nil when the keys could not
-// be read.
-func printAgentGives(out io.Writer, req protocol.PendingEnrollmentInfo) {
-	switch {
-	case req.GeneratedKeys == nil:
-		_, _ = fmt.Fprintln(out, "            what approving gives the agent is unknown while the signer is locked")
-	case printGiven(out, "approving gives the agent", req.EnrollmentDelegation):
-		_, _ = fmt.Fprintln(out, termsafe.Line("            to approve, add --role agent --delegation-digest "+req.DelegationDigest))
-	}
-}
-
-// printGiven prints what an agent's approval gives it, after what: the
-// aplane keys it is recorded as generating, none included, and the
-// agent_changes mode it is enrolled under, with what that does to its
-// changes; then each key on a row of its own with its key type and its
-// label quoted on a line under it, as a client's label is, and the count
-// of those not listed. It prints nothing and reports false for what
-// carries no digest: a client's approval, which gives nothing.
-func printGiven(out io.Writer, what string, given protocol.EnrollmentDelegation) bool {
-	if given.DelegationDigest == "" {
-		return false
-	}
-	keys := "no aplane key"
-	if total := len(given.Delegated) + given.DelegatedOmitted; total > 0 {
-		keys = fmt.Sprintf("%d aplane key(s)", total)
-	}
-	_, _ = fmt.Fprintln(out, termsafe.Line(fmt.Sprintf("            %s %s, under agent_changes %s", what, keys, given.AgentChanges)))
-	if effect := AgentChangesEffect(given.AgentChanges); effect != "" {
-		_, _ = fmt.Fprintln(out, "            its changes are "+effect)
-	}
-	if given.AgentChangesUnsaved {
-		_, _ = fmt.Fprintln(out, "            agent_changes is not saved: the signer refuses the approval until it is")
-	}
-	for _, key := range given.Delegated {
-		_, _ = fmt.Fprintln(out, termsafe.Line("              "+key.Selector+"  "+key.KeyType))
-		if key.Label != "" {
-			_, _ = fmt.Fprintln(out, termsafe.QuotedField("                label ", key.Label, clientLabelWidth))
-		}
-	}
-	if given.DelegatedOmitted > 0 {
-		_, _ = fmt.Fprintf(out, "              and %d more not listed\n", given.DelegatedOmitted)
-	}
-	return true
-}
-
-// AgentChangesEffect says, to an operator approving an agent, what the
-// agent_changes mode it is enrolled under does with the changes it files;
-// empty for a mode it does not know.
-func AgentChangesEffect(mode string) string {
-	switch mode {
-	case adminproto.AgentChangesReview:
-		return "held for your review"
-	case adminproto.AgentChangesDirect:
-		return "applied without your review"
-	}
-	return ""
 }
 
 // clientLabelWidth is the width a client's label line fits: the narrowest
@@ -296,19 +240,15 @@ func printShownLabelArgument(out io.Writer, label string) {
 	_, _ = fmt.Fprintln(out, strings.Repeat(" ", min(12, clientLabelWidth-len(argument)))+argument)
 }
 
-// approveClient approves the waiting request of a key as role, which must
-// be the role the request asks for: approving an agent is stated, never a
-// default. shownLabel is the request's label as the operator read it, and a
+// approveClient approves the waiting request of a key as a client, which
+// must be the role the request asks for. shownLabel is the request's label as the operator read it, and a
 // refusal because the request carries another now prints that one; label,
-// when set, replaces it. An agent's approval confirms the keys it gives,
-// none included, and the agent_changes mode with digest, as clients list
-// reported it; a refusal for what it gives names the keys, the mode and the
-// digest that confirms them.
-func (c Catalog) approveClient(fingerprint string, role auth.Role, shownLabel, label, digest string) error {
+// when set, replaces it.
+func (c Catalog) approveClient(fingerprint, shownLabel, label string) error {
 	var result protocol.ApproveEnrollmentResultMessage
 	if err := c.Client.Request(protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: c.requestID("clients-approve")},
-		Fingerprint: fingerprint, Role: string(role), ShownLabel: shownLabel, Label: label, DelegationDigest: digest,
+		Fingerprint: fingerprint, Role: string(auth.RoleClient), ShownLabel: shownLabel, Label: label,
 	}, &result); err != nil {
 		return err
 	}
@@ -316,17 +256,13 @@ func (c Catalog) approveClient(fingerprint string, role auth.Role, shownLabel, l
 		if result.Code == protocol.ResultCodeEnrollmentLabelChanged && result.Waiting != nil {
 			c.printWaitingLabel(*result.Waiting)
 		}
-		if result.Code == protocol.ResultCodeEnrollmentDelegationMismatch && printGiven(c.Streams.Stderr, "approving gives the agent", result.EnrollmentDelegation) {
-			c.info("to approve, add --delegation-digest %s", result.DelegationDigest)
-		}
 		return resultError("enrollment approval failed", result.Code, result.Error)
 	}
 	if result.Label != "" {
-		c.info("%s key %s enrolled (label %s)", role, result.Fingerprint, termsafe.ResultLabel(result.Label))
+		c.info("client key %s enrolled (label %s)", result.Fingerprint, termsafe.ResultLabel(result.Label))
 	} else {
-		c.info("%s key %s enrolled", role, result.Fingerprint)
+		c.info("client key %s enrolled", result.Fingerprint)
 	}
-	printGiven(c.Streams.Stderr, "gave the agent", result.EnrollmentDelegation)
 	return nil
 }
 
@@ -371,6 +307,55 @@ func (c Catalog) revokeClient(fingerprint string) error {
 	}
 	c.info("key %s revoked; closed %d connection(s)", fingerprint, result.ClosedConnections)
 	return nil
+}
+
+// setClientDeploy lets a client key deploy, once the operator confirms it on
+// the terminal, or stops it. A key that may deploy already is not asked about.
+func (c Catalog) setClientDeploy(fingerprint string, mayDeploy bool) error {
+	if mayDeploy {
+		var enrolled protocol.EnrolledKeysListMessage
+		if err := c.Client.Request(protocol.ListEnrolledKeysMessage{
+			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListEnrolledKeys, ID: c.requestID("clients-list")},
+		}, &enrolled); err != nil {
+			return err
+		}
+		index := slices.IndexFunc(enrolled.Keys, func(key protocol.EnrolledKeyInfo) bool { return key.Fingerprint == fingerprint })
+		if index < 0 {
+			return fmt.Errorf("key %s is not enrolled", fingerprint)
+		}
+		if key := enrolled.Keys[index]; !key.MayDeploy {
+			confirmed, err := c.ConfirmOnTerminal(fmt.Sprintf("LET A CLIENT KEY DEPLOY\nKey: %s\nLabel: %s\n%s\nLet it deploy? [y/N]: ",
+				fingerprint, termsafe.ResultLabel(key.Label), MayDeployEffect))
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				return fmt.Errorf("key %s not changed", fingerprint)
+			}
+		}
+	}
+	var result protocol.SetClientDeployResultMessage
+	if err := c.Client.Request(protocol.SetClientDeployMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSetClientDeploy, ID: c.requestID("clients-deploy")},
+		Fingerprint: fingerprint, MayDeploy: mayDeploy,
+	}, &result); err != nil {
+		return err
+	}
+	if !result.Success {
+		return resultError(DeployState(fingerprint, result.MayDeploy)+" now", result.Code, result.Error)
+	}
+	c.info("%s", DeployState(fingerprint, result.MayDeploy))
+	return nil
+}
+
+// DeployState says whether a client key may deploy. The signer answers a
+// change that failed, or is not yet saved for certain, with the state in
+// effect too.
+func DeployState(fingerprint string, mayDeploy bool) string {
+	if mayDeploy {
+		return fmt.Sprintf("key %s may deploy", fingerprint)
+	}
+	return fmt.Sprintf("key %s may not deploy", fingerprint)
 }
 
 // importClient pre-enrolls a public key from a file, or from stdin when path

@@ -29,7 +29,7 @@ Each line is a JSON object with the following fields:
 | `approver_principal` | string | Principal approving or rejecting the action |
 | `admin_session_id` | string | Admin protocol session ID |
 | `transport` | string | Admin or signing transport, such as `ipc`, `ssh`, or `http` |
-| `role` | string | On an enrolled key's SSH session and enrollment events: the role, `client` or `agent`, the key holds or asks for |
+| `role` | string | On an enrolled key's SSH session and enrollment events: the role, `client`, the key holds or asks for |
 | `outcome` | string | Event outcome, such as `requested`, `approved`, `rejected`, `failed`, or `connected` |
 | `txn_auth` | string | Signing key address (auth addr). Omitted on an entry for a position the signer does not sign: a passthrough or foreign position in a `SIGN_REJECTED`, for example |
 | `txn_sender` | string | Transaction sender (if different from auth addr) |
@@ -44,15 +44,12 @@ Each line is a JSON object with the following fields:
 | `reason` | string | Event-specific free text, such as why a request was refused or failed, or a recovery grant's budget. A key type, key file, client fingerprint, setting, backup, authorization resource or recovery grant is written in its own field |
 | `policy_rule_id` | string | Matching policy rule for a rejection, forced review, or explicit auto-approval |
 | `approval_source` | string | On client-signing `SIGN_APPROVED`: how the signature was authorized (`human`, `user_auto_approve`, or `always_approve`) |
-| `witness_key_id` | string | Public witness authority affected by a cosigner-reference mutation, or that an agent's reference change names |
+| `witness_key_id` | string | Public witness authority affected by a cosigner-reference mutation, or that a client's reference change names |
 | `ssh_fingerprint` | string | On an SSH client's `SESSION_CONNECTED` and `SESSION_DISCONNECTED`: the SHA256 fingerprint of the client key that opened the connection (for an `enroll` connection, the key asking to be enrolled). On the `CLIENT_*` events: the client key asked for, enrolled, rejected or revoked |
 | `key_count` | int | Number of keys: loaded, on start, reload, unlock and reconcile events; restored, on a restore outcome; that a restore would admit, on a restore preview |
 | `archive_sha256` | string | SHA-256 digest of a backup/restore archive |
 | `skipped_keys` | string[] | On a restore outcome, a restore preview or a backup import: the archived keys the node cannot admit, which the restore skipped (or would skip, or, on a refusal for them, would have skipped), selectors only, at most 64 |
 | `skipped_keys_omitted` | int | Keys left out of `skipped_keys` |
-| `delegated_keys` | string[] | On a restore or rollback outcome: each key it gives to an agent enrolled on the node, as `<selector> agent:<fingerprint>`, at most 64. Given on success and on `result_code` `recovery_blocked`, perhaps given on `restore_rollback_failed`, not given on any other refusal. On `CLIENT_ENROLLED`, each key an agent's enrollment gives it |
-| `delegated_keys_omitted` | int | Keys left out of `delegated_keys` |
-| `agent_changes` | string | On an agent's `CLIENT_ENROLLED`: the `agent_changes` mode, `review` or `direct`, that the approval's delegation digest confirmed and the agent was enrolled under, with or without keys. On an entry of a decided agent change: the mode it was decided under, as the change queue records it, `direct` for a change its agent's filing applied under `agent_changes: direct`, `review` for one the operator approved or rejected (see [Agent Changes](#agent-changes)) |
 | `replace_existing` | bool | Whether a credential restore was authorized to replace existing entries |
 | `operation_id` | string | Durable restore operation identifier, or the request ID of a policy, ASA set or policy preset change, or the ID of a signing or planning request (the client's `request_id` when it sent one, else a random ID the signer minted; see [Signing](#signing)) |
 | `result_code` | string | Result code of a failed or uncertain policy, ASA set or policy preset change, and of a failed unlock, reconcile, backup deletion, key type change, credential restore or restore rollback |
@@ -64,7 +61,7 @@ Each line is a JSON object with the following fields:
 | `byte_count` | int | On `BACKUP_IMPORTED`: the archive's size. On the generation quarantine, quarantine prune, abandoned-generation discard and deleted-archive prune entries: the encoded bytes of what they name |
 | `key_file` | string | On `KEY_REJECTED` and `KEY_DELETED`: the name of the key file skipped or deleted |
 | `authorization_action`, `resource_type`, `resource_id` | string | On `AUTHORIZATION_DENIED`: the action refused, and the resource it was asked on (`resource_id` when the resource has one) |
-| `cosigner_action`, `cosigner_name` | string | On `COSIGNER_REFERENCE_CHANGED`: `import` or `remove`, also when `outcome` is `failed`, and the reference's name. On an agent's reference change entries, `cosigner_name` alone: the name it proposes |
+| `cosigner_action`, `cosigner_name` | string | On `COSIGNER_REFERENCE_CHANGED`: `import` or `remove`, also when `outcome` is `failed`, and the reference's name. On a client's reference change entries, `cosigner_name` alone: the name it proposes |
 | `grant_id` | int | On `ROTATING_RECOVERY`: the recovery grant started or cancelled; left out of a cancel that found none |
 | `migrated` | object | On `PASSPHRASE_CHANGED`: the counts of what the change rewrapped, `keys`, `templates`, `policy_sidecars` and `source_token_files`, each written also when `0`. The entry's only nested object |
 | `generation_id` | string | Generation a change minted, also when its commit is uncertain |
@@ -73,7 +70,7 @@ Each line is a JSON object with the following fields:
 | `expected_policy_set_sha256`, `expected_snapshot_sha256` | string | The digests an apply request expects: the request's claim, not verified state |
 | `base_policy_set_sha256`, `policy_set_sha256` | string | The verified policy set an apply changed, and the set it left |
 | `asa_action` | string | `add` or `remove` |
-| `network`, `genesis_hash`, `asset_id` | | The asset an ASA set change, or an agent's asset change, names; on an ASA set outcome, the chain it was resolved to |
+| `network`, `genesis_hash`, `asset_id` | | The asset an ASA set change, or a client's asset change, names; on an ASA set outcome, the chain it was resolved to |
 | `policy_preset_action` | string | `save`, `delete`, or `delete-all` (`apadmin policy preset clear`) |
 | `policy_preset` | string | The preset a save or delete names |
 | `expected_policy_preset_sha256` | string | The document a replace or delete expects: the request's claim, not verified state |
@@ -132,10 +129,9 @@ Fields are omitted when empty.
 | `KEY_TYPE_CHANGED` | A template was installed, imported or removed, or a key type activated or deactivated (`key_type_action`), or could not be (`outcome` `failed`) |
 
 Credential restore entries may include `archive_sha256`, `operation_id`,
-`replace_existing`, `key_count` (the keys restored), `skipped_keys`, and
-`delegated_keys`, in addition to normal session/principal/transport
-attribution. A `CREDENTIAL_RESTORE_ROLLBACK` entry carries `delegated_keys`
-too. The intent also
+`replace_existing`, `key_count` (the keys restored), and
+`skipped_keys`, in addition to normal session/principal/transport
+attribution. The intent also
 names the archive as requested, in `archive`.
 
 ### Generation and Deleted-Archive Maintenance
@@ -197,34 +193,17 @@ outcome, after a crash, is not proof that the change failed: the store's
 generation records say what committed. Offline `apadmin policy rescue` and
 `apstore policy sign` run without the daemon and write no audit entries.
 
-### Agent Changes
+### Client Changes
 
-An enrolled agent's change, policy documents, an asset to add to the ASA
+A change filed by a client that may deploy, policy documents, an asset to add to the ASA
 set, or a cosigner reference to import, moves through the change queue;
-each transition is one entry naming the change by `change_id`, the agent as
+each transition is one entry naming the change by `change_id`, the client as
 `requester_principal`, its target (the selectors a policies change names
 as `policy_updates`, an asset change's `network`, `genesis_hash` and
 `asset_id`, or a reference change's `cosigner_name` and `witness_key_id`),
 and its `content_sha256`, never a document, what the node observed of an
 asset, or a public key. Once a change is decided, its entries name the
-decider as `approver_principal` and the mode it was decided under as
-`agent_changes`: `review` for the operator's approval or rejection,
-`direct` for a change its agent applied under `agent_changes: direct`,
-whose `approver_principal` is the agent's own principal; the mode is the
-one the change queue recorded with the change when it was filed, not the
-node's mode when the entry is written. A direct change is filed already
-decided, so it has no `CHANGE_FILED`: its entries are
-`CHANGE_APPLY_INTENT` and then its outcome, and a refusal before its
-commit is `CHANGE_APPLY_FAILED`, not `CHANGE_RELEASED`. A refusal before
-the intent is written (the audit write failed, or the change's
-reservation was not durable) is `CHANGE_APPLY_FAILED` alone. When the
-queue cannot record a direct change's outcome, the outcome's entry, or for
-a refusal before the intent the change's only entry, is written when a
-later filing, approval or unlock records the outcome. The detail of a
-failed direct change, which its agent does not read, is also written to the
-daemon's log, so it survives a failure of the audit log itself, and of the
-queue: that later entry does not have the detail of a refusal the queue
-could not record, and the daemon's log has both. An approved asset change
+operator as `approver_principal`. An approved asset change
 writes no ASA set entry of its own, and an approved reference change no
 `COSIGNER_REFERENCE_CHANGED`: their change entries are their record. A
 reference change mints no generation, so its entries carry no
@@ -232,13 +211,13 @@ reference change mints no generation, so its entries carry no
 
 | Event | Description |
 |-------|-------------|
-| `CHANGE_FILED` | An agent filed a change for review, with its base as `base_policy_set_sha256` and `expected_snapshot_sha256` |
-| `CHANGE_WITHDRAWN` | Its agent withdrew a pending change |
-| `CHANGE_REJECTED` | The operator rejected it, with the reason the agent reads |
+| `CHANGE_FILED` | A client filed a change for review, with its base as `base_policy_set_sha256` and `expected_snapshot_sha256` |
+| `CHANGE_WITHDRAWN` | Its client withdrew a pending change |
+| `CHANGE_REJECTED` | The operator rejected it, with the reason the client reads |
 | `CHANGE_EXPIRED` | A pending change lapsed after 7 days; the node's entry |
 | `CHANGE_STALE` | No approval can apply the change: the node moved from its base, an approval found its asset changed or gone, or its reference's name used or its key under another name. The change an approval was refused for is the operator's entry, under the approving session, with `result_code` (`policy_snapshot_changed`, `confirmation_stale` for an asset, or `reference_in_use` for a reference) and a `reason` naming what moved, the fields that changed, or that the asset is gone; every other change it, or a filing, marks stale is the node's entry |
-| `CHANGE_REVOKED` | Its agent's key was revoked, or is being enrolled again |
-| `CHANGE_APPLY_INTENT` | The operator approved it, or under `direct` its agent filed it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
+| `CHANGE_REVOKED` | Its client's key was revoked or may no longer deploy, or is being enrolled or let deploy again |
+| `CHANGE_APPLY_INTENT` | The operator approved it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
 | `CHANGE_APPLIED` | It was committed as `generation_id`, or, for a reference, imported |
 | `CHANGE_APPLY_FAILED` | It was not committed, with `result_code` and `reason` |
 | `CHANGE_APPLY_UNKNOWN` | The store's lineage cannot tell whether an interrupted approval's commit landed, or a reference's name holds another key or an entry that is not a valid reference |
@@ -296,17 +275,19 @@ LogicSig argument values.
 
 | Event | Description |
 |-------|-------------|
-| `SESSION_CONNECTED` | IPC admin session established, or SSH client connection opened (`transport` `ssh`). On IPC, `reason` is empty for the session that owns the signer and `auth_only` for an observer (apadmin's read-only batch commands, `apadmin rotate recover`, which starts or cancels a recovery grant, and `apadmin lock`), which never owns it. On SSH, `reason` is `ssh` for an enrolled key (principal `client:<ssh_fingerprint>` or `agent:<ssh_fingerprint>`, with its `role`), `ssh-enroll` for an `enroll` connection, whichever role it asks for (unenrolled key; no principal; rate limited, see [Authentication](#authentication)), and `ssh_fingerprint` names the key |
+| `SESSION_CONNECTED` | IPC admin session established, or SSH client connection opened (`transport` `ssh`). On IPC, `reason` is empty for the session that owns the signer and `auth_only` for an observer (apadmin's read-only batch commands, `apadmin rotate recover`, which starts or cancels a recovery grant, and `apadmin lock`), which never owns it. On SSH, `reason` is `ssh` for an enrolled key (principal `client:<ssh_fingerprint>`, with its `role`), `ssh-enroll` for an `enroll` connection (unenrolled key; no principal; rate limited, see [Authentication](#authentication)), and `ssh_fingerprint` names the key |
 | `SESSION_DISCONNECTED` | Session or SSH client connection ended, with its `SESSION_CONNECTED`'s `reason`, or `displaced` for an owner another admin session took the signer over from; written for an `enroll` connection exactly when its `SESSION_CONNECTED` was |
 | `IDENTITY_LOCKED` | Signing authority locked by a request from an authenticated admin session, with that request's `reason`, or, when `lock_on_disconnect` is set, by the end of the session responsible for the signer with no owner left (the owner, or one whose login unlocked the signer and was never promoted), with `reason` `lock_on_disconnect` and that session's principal. The second is written only when the signer was unlocked or in recovery: a session that locked before it ended has its own entry |
 | `IDENTITY_UNLOCKED` | How an unlock ended (`outcome` `unlocked`, `recovery` or `failed`), whether an admin login, an `unlock` command or the startup asked for it |
 | `SETTING_CHANGE_INTENT` | Durable intent written before saving a non-restrictive admin setting change (`setting`, `old_value`, `new_value`); failure refuses the update |
 | `SETTING_CHANGED` | Admin setting change saved (`setting`, `old_value`, `new_value`) |
 | `SETTING_SAVE_ERROR` | An admin setting change could not be saved: `setting`, the value in `new_value`, `in_effect` (`true` with `outcome` `applied`: a restrictive value left in effect, which a restart reverts; `false` with `outcome` `failed`: nothing changed), and the cause in `reason` |
-| `CLIENT_ENROLLMENT_REQUESTED` | A key asked to be enrolled, as a client (`enroll`) or an agent (`enroll-agent`); the request waits for the operator (`role` is the role asked for, principal `client:<fingerprint>` or `agent:<fingerprint>` to match, `client_label` carries the requested label) |
-| `CLIENT_ENROLLED` | SSH key enrolled by the operator in `role`, by approving its request or importing the key (imports are always `client`; `client_label` carries its display label; `remote_addr` is empty for an import). An agent's carries `agent_changes`, the mode the operator confirmed it is enrolled under, and `delegated_keys`, the aplane keys recording it as their generator that the operator confirmed it would manage, if any |
+| `CLIENT_ENROLLMENT_REQUESTED` | A key asked to be enrolled (`enroll`); the request waits for the operator (`role` is the role asked for, principal `client:<fingerprint>`, `client_label` carries the requested label) |
+| `CLIENT_ENROLLED` | SSH key enrolled by the operator in `role`, by approving its request or importing the key (`client_label` carries its display label; `remote_addr` is empty for an import) |
 | `CLIENT_ENROLLMENT_REJECTED` | The operator rejected a waiting enrollment request (`role` is the role it asked for) |
-| `CLIENT_KEY_REVOKED` | Enrolled SSH key, of either `role`, revoked by the operator; its connections were flagged and closed |
+| `CLIENT_DEPLOY_INTENT` | Durable intent written before the operator lets an enrolled key deploy (`outcome` `requested`); failure refuses it |
+| `CLIENT_DEPLOY_CHANGED` | An enrolled key may deploy (`outcome` `allowed`) or no longer may (`removed`), set by the operator |
+| `CLIENT_KEY_REVOKED` | Enrolled SSH key revoked by the operator; its connections were flagged and closed |
 
 ## Log Rotation
 

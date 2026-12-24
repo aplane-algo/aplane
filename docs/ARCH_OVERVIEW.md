@@ -286,7 +286,7 @@ A restart reconstructs runtime state from the authenticated store. Live sign
 requests are not a persistent work queue. Client enrollment requests are
 different: the pending enrollment queue is durable so an operator can approve
 them later, and so is the change queue of the policy, asset and cosigner
-reference changes agents file for review, or apply at once under `agent_changes: direct`. Audit records describe releases and operational events;
+reference changes clients that may deploy file for review. Audit records describe releases and operational events;
 rotating release records also rebuild advisory alerts. They do not replace
 chain state or credential authority.
 
@@ -543,7 +543,7 @@ All under `cmd/`:
 | `appass-systemd-creds` | Production passphrase helper |  |
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver | Installer helper + admin protocol probe |
 | `appolicy` | Offline policy file check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `policyexport` context selection |
-| `apdeploy` | Deployment client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, a deployment file's plan, apply and status, and the same as MCP tools. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apdeployapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
+| `apdeploy` | Deployment client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, a deployment file's plan, apply and status, and the same as MCP tools. It reaches nodes only over SSH as an enrolled client that may deploy, never as an admin | UI (CLI) + `apdeployapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
 | `applugin-checksum` | Plugin integrity helper |  |
 
 Documentation notes:
@@ -605,10 +605,10 @@ aplane/
 │   │   ├── storemut/              # Signer-owned persistent mutation service
 │   │   ├── backupadmin/           # Signer-managed backup/restore admin workflows
 │   │   ├── rest/                  # Signer REST service layer
-│   │   ├── clientregistry/        # Enrolled-key registry format (authorized_keys, agent_keys)
+│   │   ├── clientregistry/        # Enrolled-key registry format (authorized_keys)
 │   │   ├── enrollment/            # Client enrollment requests, approval, and audit
 │   │   ├── enrollqueue/           # Persisted pending-enrollment queue (pending_enrollments.json)
-│   │   ├── changequeue/           # Agents' policy, asset and reference changes and receipts (pending_changes.json)
+│   │   ├── changequeue/           # Clients' policy, asset and reference changes and receipts (pending_changes.json)
 │   │   └── templates/             # Template reload and state reporting
 │   ├── adminproto/                # Admin service vocabulary and framed server connection
 │   ├── protocol/                  # IPC/admin wire message definitions
@@ -940,9 +940,9 @@ The Go, TypeScript, and Python SDKs live in the separate MIT-licensed
 `aplane-algo/aplanesdk` repository. The SDKs are for spender clients:
 transaction signing and account inventory. This repo owns the signer HTTP API
 DTOs in `pkg/signerapi` and the golden fixtures in `test/contracts/signerapi/`
-that the SDK repo mirrors for compatibility testing. The agent-only routes are
+that the SDK repo mirrors for compatibility testing. The deployment routes are
 not in the SDKs: apdeploy, which ships from this repo, uses `pkg/signerapi`
-directly, and their fixtures are in `test/contracts/agentapi/`. In-repo
+directly, and their fixtures are in `test/contracts/deployapi/`. In-repo
 callers import `pkg/signerapi` directly; there is no internal alias layer.
 `pkg/signerapi/error_codes.go` remains the sole error-code source.
 The SDK client shape, the SDK-native prep layer, the AlgoKit Utils adapters,
@@ -1035,7 +1035,7 @@ accept no runtime locator.
 Startup performs a no-follow check that rejects any direct `identities/`
 entry other than a real `default` directory before loading secrets or starting
 watchers. HTTP authentication maps the enrolled key of the request's SSH connection to
-`client:<fingerprint>` or `agent:<fingerprint>`, by the registry that holds
+`client:<fingerprint>`, by the registry that holds
 it. SSH accepts only `aplane` and `enroll`;
 an `aplane` connection must present an enrolled key, and every API channel it
 opens carries that key's identity.
@@ -1258,8 +1258,8 @@ Authorization is a separate concern through `auth.Authorizer`. Runtime code uses
 the explicit product action allowlist documented in
 [ARCH_SECURITY.md](ARCH_SECURITY.md). In product mode,
 admin credentials map to the reserved `system:product-admin` principal;
-enrolled API clients map to `client:<fingerprint>` with role `client`, and
-enrolled agents to `agent:<fingerprint>` with role `agent`.
+enrolled API clients map to `client:<fingerprint>` with role `client`. A
+client whose key the operator let deploy has the deployment actions besides.
 Each has an explicit action allowlist and reaches the one fixed product store;
 authentication does not bypass authorization.
 
@@ -1311,8 +1311,8 @@ admin idle timeout is enforced by `apadmin` as a disconnect; the signer applies
 ### Authentication
 
 - HTTP: connection auth. The enrolled key that authenticated the SSH
-  connection becomes the request's `client:<fingerprint>` or
-  `agent:<fingerprint>` principal, by the registry that holds it; requests
+  connection becomes the request's `client:<fingerprint>`
+  principal, by the registry that holds it; requests
   carry no credential, and handlers use the one product runtime.
 - IPC: passphrase auth. The admin protocol has no runtime selector and
   binds to the product runtime after passphrase verification.
@@ -1734,7 +1734,7 @@ in both modes. See [ARCH_COSIGNED.md](ARCH_COSIGNED.md).
 | Persisted alias/set name validation and normalization | `internal/refname` |
 | Address/key-type terminal display formatting | `internal/addressdisplay` |
 | Signer connection, tunnel lifecycle, signer-facing HTTP | `internal/engine/connect` |
-| Signer HTTP client (plan, sign, keys, the agent routes) | `internal/signerclient` |
+| Signer HTTP client (plan, sign, keys, the deployment routes) | `internal/signerclient` |
 | Semantic result vocabulary | `internal/appresult`, `internal/apshellapp` |
 | Shared ASA metadata, reference, and amount handling | `internal/asa` |
 | Command registry, parsing adapters, rendering, plugin arg normalization, command-specific safe machine projections | `internal/apshellcli` |
@@ -2614,8 +2614,8 @@ The repo uses:
   re-encryption, seal, and retained-disk costs,
 - analysis tools for security properties,
 - signer API and SDK contract tests backed by JSON fixtures in `test/contracts/signerapi/`
-  and `test/contracts/agentapi/`. The first pins SDK-exposed HTTP DTOs; the second pins
-  the agent-only routes, which are not in the SDKs. SDK package tests are owned by the external
+  and `test/contracts/deployapi/`. The first pins SDK-exposed HTTP DTOs; the second pins
+  the deployment routes, which are not in the SDKs. SDK package tests are owned by the external
   `aplane-algo/aplanesdk` repository; that repository also owns cross-language
   prepared-request parity fixtures for the SDK prep layer. `/status` is
   SDK-facing because clients use `keyset_revision` for refresh decisions and

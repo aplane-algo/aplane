@@ -32,7 +32,7 @@ func waitForStatus(conn handshakeConn, timeout time.Duration) (*protocol.StatusM
 	defer conn.ClearReadDeadline()
 
 	// The daemon makes the session the active one before it sends the
-	// status, so a notification to the active session, such as an agent's
+	// status, so a notification to the active session, such as a client's
 	// changes_changed, can come first. It is skipped: a batch client reads
 	// no notification, and the status says whether to unlock.
 	for {

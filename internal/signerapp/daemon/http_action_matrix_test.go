@@ -33,50 +33,50 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// routeAccess is one request to a route, and who may make it. A route with no
-// action is public.
+// routeAccess is one request to a route, and the action it needs. A route
+// with no action is public.
 type routeAccess struct {
 	pattern      string
 	method, path string
 	body         string
 	action       auth.Action
-	client       bool
-	agent        bool
 }
 
 // httpActionMatrix is every route of the REST API, with each method it
-// answers, against the roles; a route answers no method it isn't listed with.
+// answers; a route answers no method it isn't listed with. A client may take
+// every action a route needs but the deployment actions
+// (authz.DeploymentActions), which one the operator lets deploy may take too.
 // A request without an identity is refused everywhere but on the public route.
 // What a handler answers a request it was allowed is for the route's own tests.
 var httpActionMatrix = []routeAccess{
-	{"/health", http.MethodGet, "/health", "", "", true, true},
+	{"/health", http.MethodGet, "/health", "", ""},
 
-	{"/status", http.MethodGet, "/status", "", auth.ActionIdentityView, true, true},
-	{"/keys", http.MethodGet, "/keys", "", auth.ActionKeysView, true, true},
-	{"/keytypes", http.MethodGet, "/keytypes", "", auth.ActionKeyTypesView, true, true},
-	{"/admin/generate", http.MethodPost, "/admin/generate", "{}", auth.ActionKeysGenerate, true, true},
-	{"/admin/generate/prepare", http.MethodPost, "/admin/generate/prepare", "{}", auth.ActionKeysGenerate, true, true},
+	{"/status", http.MethodGet, "/status", "", auth.ActionIdentityView},
+	{"/keys", http.MethodGet, "/keys", "", auth.ActionKeysView},
+	{"/keytypes", http.MethodGet, "/keytypes", "", auth.ActionKeyTypesView},
+	{"/admin/generate", http.MethodPost, "/admin/generate", "{}", auth.ActionKeysGenerate},
+	{"/admin/generate/prepare", http.MethodPost, "/admin/generate/prepare", "{}", auth.ActionKeysGenerate},
 
-	{"/sign", http.MethodPost, "/sign", "{}", auth.ActionSignRequest, true, false},
-	{"/sign/component", http.MethodPost, "/sign/component", "{}", auth.ActionSignComponent, true, false},
-	{"/sign/assemble", http.MethodPost, "/sign/assemble", "{}", auth.ActionSignAssemble, true, false},
-	{"/sign/rotating/prepare", http.MethodPost, "/sign/rotating/prepare", "{}", auth.ActionSignRequest, true, false},
-	{"/sign/rotating/sign", http.MethodPost, "/sign/rotating/sign", "{}", auth.ActionSignRequest, true, false},
-	{"/sign/cancel", http.MethodPost, "/sign/cancel", "{}", auth.ActionSignRequest, true, false},
-	{"/plan", http.MethodPost, "/plan", "{}", auth.ActionSignRequest, true, false},
-	{"/admin/keys", http.MethodDelete, "/admin/keys?address=NONE", "", auth.ActionKeysDelete, true, false},
+	{"/sign", http.MethodPost, "/sign", "{}", auth.ActionSignRequest},
+	{"/sign/component", http.MethodPost, "/sign/component", "{}", auth.ActionSignComponent},
+	{"/sign/assemble", http.MethodPost, "/sign/assemble", "{}", auth.ActionSignAssemble},
+	{"/sign/rotating/prepare", http.MethodPost, "/sign/rotating/prepare", "{}", auth.ActionSignRequest},
+	{"/sign/rotating/sign", http.MethodPost, "/sign/rotating/sign", "{}", auth.ActionSignRequest},
+	{"/sign/cancel", http.MethodPost, "/sign/cancel", "{}", auth.ActionSignRequest},
+	{"/plan", http.MethodPost, "/plan", "{}", auth.ActionSignRequest},
+	{"/admin/keys", http.MethodDelete, "/admin/keys?address=NONE", "", auth.ActionKeysDelete},
 
-	{"/cosigners", http.MethodGet, "/cosigners", "", auth.ActionCosignersView, false, true},
-	{"/policy/context", http.MethodGet, "/policy/context", "", auth.ActionPolicyView, false, true},
-	{"/policy/default", http.MethodGet, "/policy/default", "", auth.ActionPolicyView, false, true},
-	{"/policy/keys/{selector}", http.MethodGet, "/policy/keys/NONE", "", auth.ActionPolicyView, false, true},
-	{"/assets/lookup", http.MethodPost, "/assets/lookup", "{}", auth.ActionPolicyView, false, true},
-	{"/accounts/authorizers", http.MethodPost, "/accounts/authorizers", "{}", auth.ActionPolicyView, false, true},
-	{"/admin/generate/compare", http.MethodPost, "/admin/generate/compare", "{}", auth.ActionKeysCompare, false, true},
-	{"/changes", http.MethodGet, "/changes", "", auth.ActionChangesPropose, false, true},
-	{"/changes", http.MethodPost, "/changes", "{}", auth.ActionChangesPropose, false, true},
-	{"/changes/{id}", http.MethodGet, "/changes/NONE", "", auth.ActionChangesPropose, false, true},
-	{"/changes/{id}", http.MethodDelete, "/changes/NONE", "", auth.ActionChangesPropose, false, true},
+	{"/cosigners", http.MethodGet, "/cosigners", "", auth.ActionCosignersView},
+	{"/policy/context", http.MethodGet, "/policy/context", "", auth.ActionPolicyView},
+	{"/policy/default", http.MethodGet, "/policy/default", "", auth.ActionPolicyView},
+	{"/policy/keys/{selector}", http.MethodGet, "/policy/keys/NONE", "", auth.ActionPolicyView},
+	{"/assets/lookup", http.MethodPost, "/assets/lookup", "{}", auth.ActionPolicyView},
+	{"/accounts/authorizers", http.MethodPost, "/accounts/authorizers", "{}", auth.ActionPolicyView},
+	{"/admin/generate/compare", http.MethodPost, "/admin/generate/compare", "{}", auth.ActionKeysCompare},
+	{"/changes", http.MethodGet, "/changes", "", auth.ActionChangesPropose},
+	{"/changes", http.MethodPost, "/changes", "{}", auth.ActionChangesPropose},
+	{"/changes/{id}", http.MethodGet, "/changes/NONE", "", auth.ActionChangesPropose},
+	{"/changes/{id}", http.MethodDelete, "/changes/NONE", "", auth.ActionChangesPropose},
 }
 
 // requestMethods is what every route is asked with.
@@ -175,9 +175,9 @@ func newSSHKey(t *testing.T) (ssh.PublicKey, string) {
 	return key, path
 }
 
-// Every route, asked with every method by a client, an agent and a caller
-// without an identity, answers as httpActionMatrix says. The enrolled keys ask
-// with a plain HTTP client through a real SSH tunnel. The status alone does not
+// Every route, asked with every method by a client, by one that may deploy and
+// by a caller without an identity, answers as httpActionMatrix says. The enrolled
+// keys ask with a plain HTTP client through a real SSH tunnel. The status alone does not
 // decide: an allowed request is one the authorizer allowed, for that principal
 // and the route's action, and that the handler answered. requireAuth keeps the
 // connection open only for those (closeUnlessAuthenticated), and only the
@@ -224,11 +224,11 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 	if _, _, err := ir.ImportClientKey(clientKey, "laptop"); err != nil {
 		t.Fatal(err)
 	}
-	agentKey, agentFile := newSSHKey(t)
-	if _, _, err := ir.QueueEnrollment(agentKey, auth.RoleAgent, "builder", ""); err != nil {
+	deployerKey, deployerFile := newSSHKey(t)
+	if _, _, err := ir.ImportClientKey(deployerKey, "builder"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agentKey), auth.RoleAgent, "builder", ""); err != nil {
+	if _, err := ir.SetClientDeploy(ssh.FingerprintSHA256(deployerKey), true); err != nil {
 		t.Fatal(err)
 	}
 	// Only an enrolled key gets a tunnel, so a request without an identity can
@@ -238,18 +238,15 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 		t.Fatal("a key that is not enrolled got a tunnel")
 	}
 
-	if got, want := auth.Roles(), []auth.Role{auth.RoleClient, auth.RoleAgent}; !slices.Equal(got, want) {
-		t.Fatalf("the roles are %v, and the matrix has columns for %v", got, want)
-	}
 	for _, caller := range []struct {
 		name      string
 		transport http.RoundTripper
 		principal string
-		allowed   func(routeAccess) bool
+		mayDeploy bool
 	}{
-		{"client", overTunnel(clientFile), auth.RoleClient.PrincipalID(ssh.FingerprintSHA256(clientKey)), func(r routeAccess) bool { return r.client }},
-		{"agent", overTunnel(agentFile), auth.RoleAgent.PrincipalID(ssh.FingerprintSHA256(agentKey)), func(r routeAccess) bool { return r.agent }},
-		{"no identity", &http.Transport{}, "", nil},
+		{"client", overTunnel(clientFile), auth.RoleClient.PrincipalID(ssh.FingerprintSHA256(clientKey)), false},
+		{"deployer", overTunnel(deployerFile), auth.RoleClient.PrincipalID(ssh.FingerprintSHA256(deployerKey)), true},
+		{"no identity", &http.Transport{}, "", false},
 	} {
 		for _, route := range matrixRequests() {
 			t.Run(caller.name+" "+route.method+" "+route.pattern, func(t *testing.T) {
@@ -273,17 +270,22 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 
 				var want []decision
 				refused, authorized := 0, false
+				refusalCode := ""
 				switch {
 				case route.action == "":
 				case caller.principal == "":
 					refused = http.StatusUnauthorized
-				case caller.allowed(route.routeAccess):
-					want, authorized = []decision{{caller.principal, route.action, nil}}, true
+				case !caller.mayDeploy && slices.Contains(authz.DeploymentActions(), route.action):
+					want = []decision{{caller.principal, route.action, auth.ErrDeployNotAllowed}}
+					refused, refusalCode = http.StatusForbidden, signerapi.ErrCodeDeployNotAllowed
 				default:
-					want, refused = []decision{{caller.principal, route.action, auth.ErrForbidden}}, http.StatusForbidden
+					want, authorized = []decision{{caller.principal, route.action, nil}}, true
 				}
 				if refused == 0 && !route.listed {
 					refused = http.StatusMethodNotAllowed
+				}
+				if refused != 0 && refusalCode == "" {
+					refusalCode = refusalCodes[refused]
 				}
 				if got := authorizer.take(); !slices.Equal(got, want) {
 					t.Errorf("the authorizer decided %+v, want %+v", got, want)
@@ -305,8 +307,8 @@ func TestHTTPActionMatrixOverTheTunnel(t *testing.T) {
 				if err := json.Unmarshal(body, &answer); err != nil {
 					t.Fatalf("decode %q: %v", body, err)
 				}
-				if refused != 0 && answer.Code != refusalCodes[refused] {
-					t.Errorf("refusal code = %q, want %q", answer.Code, refusalCodes[refused])
+				if answer.Code != refusalCode && refused != 0 {
+					t.Errorf("refusal code = %q, want %q", answer.Code, refusalCode)
 				}
 			})
 		}

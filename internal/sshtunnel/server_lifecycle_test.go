@@ -66,7 +66,7 @@ func TestProductAuthChecksKeyAfterFixedUsernameValidation(t *testing.T) {
 	checked := false
 	srv.enrolledRole = func(ssh.PublicKey) (auth.Role, bool) {
 		checked = true
-		return auth.RoleAgent, true
+		return auth.RoleClient, true
 	}
 
 	perms, err := srv.handlePublicKeyAuth(testConnMetadata{user: productSSHUsername}, pub)
@@ -74,7 +74,7 @@ func TestProductAuthChecksKeyAfterFixedUsernameValidation(t *testing.T) {
 		t.Fatalf("handlePublicKeyAuth() error = %v", err)
 	}
 	if !checked || perms.Extensions["auth_method"] != "publickey" || perms.Extensions["key_fingerprint"] != ssh.FingerprintSHA256(pub) ||
-		perms.Extensions["role"] != string(auth.RoleAgent) {
+		perms.Extensions["role"] != string(auth.RoleClient) {
 		t.Fatalf("product binding = checked %v permissions %#v", checked, perms)
 	}
 }
@@ -85,7 +85,7 @@ func TestProductAuthRejectsNonProductUsernameBeforeKeyCheck(t *testing.T) {
 	checked := false
 	srv.enrolledRole = func(ssh.PublicKey) (auth.Role, bool) {
 		checked = true
-		return auth.RoleAgent, true
+		return auth.RoleClient, true
 	}
 
 	for _, username := range []string{"other-identity", "enroll:other-identity"} {

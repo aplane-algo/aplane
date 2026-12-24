@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 18
+const AdminProtocolVersion = 19
 
 // Admin protocol message type constants
 const (
@@ -86,6 +86,8 @@ const (
 	MsgTypeEnrolledKeysList            = "enrolled_keys_list"
 	MsgTypeRevokeEnrolledKey           = "revoke_enrolled_key"
 	MsgTypeRevokeEnrolledKeyResult     = "revoke_enrolled_key_result"
+	MsgTypeSetClientDeploy             = "set_client_deploy"
+	MsgTypeSetClientDeployResult       = "set_client_deploy_result"
 	MsgTypeRevokeAllEnrolledKeys       = "revoke_all_enrolled_keys"
 	MsgTypeRevokeAllEnrolledKeysResult = "revoke_all_enrolled_keys_result"
 
@@ -133,7 +135,7 @@ const (
 	MsgTypeKeysChanged       = "keys_changed"       // Sent when keys are reloaded
 	MsgTypeSignerLocked      = "signer_locked"      // Sent when signer locks
 	MsgTypeEnrollmentChanged = "enrollment_changed" // Sent when the enrollment queue or client registry changes
-	MsgTypeChangesChanged    = "changes_changed"    // Sent when the agent change queue changes
+	MsgTypeChangesChanged    = "changes_changed"    // Sent when the change queue changes
 
 	// Admin settings message types
 	MsgTypeGetAdminSettings         = "get_admin_settings"          // Client → server: request current settings
@@ -486,9 +488,6 @@ type RestoreKeyInfo struct {
 	Label              string `json:"label,omitempty"`
 	LabelHeldBy        string `json:"label_held_by,omitempty"`
 	LabelHeldByOmitted int    `json:"label_held_by_omitted,omitempty"`
-	// DelegatesTo is the fingerprint of the agent enrolled on the node that
-	// restoring this key gives management of it to.
-	DelegatesTo string `json:"delegates_to,omitempty"`
 }
 
 // RestoreSkipped is an archived credential the restore skips because the
@@ -504,18 +503,12 @@ type RestorePreviewMessage struct {
 	BaseMessage
 	ArchivePath string `json:"archive_path,omitempty"`
 	// ArchiveCreatedAt is the creation time from the authenticated manifest.
-	ArchiveCreatedAt int64 `json:"archive_created_at,omitempty"`
-	// AgentChanges is the node's agent_changes mode, part of what a restore
-	// that gives keys to agents confirms. agent_changes_unsaved says it is
-	// in effect but not saved, so such a restore is refused
-	// (agent_changes_unsaved) until it is.
-	AgentChanges        string           `json:"agent_changes,omitempty"`
-	AgentChangesUnsaved bool             `json:"agent_changes_unsaved,omitempty"`
-	Keys                []RestoreKeyInfo `json:"keys,omitempty"`
-	Skipped             []RestoreSkipped `json:"skipped,omitempty"`
-	SkippedOmitted      int              `json:"skipped_omitted,omitempty"`
-	Code                string           `json:"code,omitempty"`
-	Error               string           `json:"error,omitempty"`
+	ArchiveCreatedAt int64            `json:"archive_created_at,omitempty"`
+	Keys             []RestoreKeyInfo `json:"keys,omitempty"`
+	Skipped          []RestoreSkipped `json:"skipped,omitempty"`
+	SkippedOmitted   int              `json:"skipped_omitted,omitempty"`
+	Code             string           `json:"code,omitempty"`
+	Error            string           `json:"error,omitempty"`
 }
 
 type RestoreCredential struct {
@@ -540,16 +533,6 @@ type RestoreBackupMessage struct {
 	Addresses        []string       `json:"addresses,omitempty"`
 	ExportPassphrase SensitiveBytes `json:"export_passphrase"`
 	ReplaceExisting  bool           `json:"replace_existing,omitempty"`
-	// DelegationDigest confirms the keys the restore gives to enrolled
-	// agents and the agent_changes mode, as the preview of the same
-	// selection showed them; omitted when it gives none.
-	DelegationDigest string `json:"delegation_digest,omitempty"`
-}
-
-// RestoreDelegation is a key a restore gives to an enrolled agent.
-type RestoreDelegation struct {
-	Selector    string `json:"selector"`
-	Fingerprint string `json:"fingerprint"`
 }
 
 type RestoreBackupResultMessage struct {
@@ -575,23 +558,13 @@ type RestoreBackupResultMessage struct {
 	// tokens were.
 	PoliciesRestored     []string `json:"policies_restored,omitempty"`
 	SourceTokensRestored []string `json:"source_tokens_restored,omitempty"`
-	// Delegated lists the keys the restore gives to enrolled agents: given
-	// on success and on recovery_blocked, perhaps given on
-	// restore_rollback_failed, and not given on any other refusal. At most
-	// 64; delegated_omitted counts the rest.
-	Delegated        []RestoreDelegation `json:"delegated,omitempty"`
-	DelegatedOmitted int                 `json:"delegated_omitted,omitempty"`
-	KeyCount         int                 `json:"key_count,omitempty"`
-	Code             string              `json:"code,omitempty"`
-	Error            string              `json:"error,omitempty"`
+	KeyCount             int      `json:"key_count,omitempty"`
+	Code                 string   `json:"code,omitempty"`
+	Error                string   `json:"error,omitempty"`
 }
 
 type RollbackRestoreMessage struct {
 	BaseMessage
-	// DelegationDigest confirms the keys the rollback gives to enrolled
-	// agents and the agent_changes mode, as a restore_delegation_mismatch
-	// refusal reported them.
-	DelegationDigest string `json:"delegation_digest,omitempty"`
 }
 
 type RollbackRestoreResultMessage struct {
@@ -600,18 +573,8 @@ type RollbackRestoreResultMessage struct {
 	OperationID  string `json:"operation_id,omitempty"`
 	GenerationID string `json:"generation_id,omitempty"`
 	KeyCount     int    `json:"key_count,omitempty"`
-	// Delegated lists the keys the rollback gives to enrolled agents, as a
-	// restore's result does. A restore_delegation_mismatch refusal adds the
-	// agent_changes mode in force and the delegation_digest confirming both;
-	// it and an agent_changes_unsaved refusal add agent_changes_unsaved
-	// while the mode is in effect but not saved.
-	Delegated           []RestoreDelegation `json:"delegated,omitempty"`
-	DelegatedOmitted    int                 `json:"delegated_omitted,omitempty"`
-	AgentChanges        string              `json:"agent_changes,omitempty"`
-	AgentChangesUnsaved bool                `json:"agent_changes_unsaved,omitempty"`
-	DelegationDigest    string              `json:"delegation_digest,omitempty"`
-	Code                string              `json:"code,omitempty"`
-	Error               string              `json:"error,omitempty"`
+	Code         string `json:"code,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 type ReconcileStoreMessage struct {
@@ -682,63 +645,29 @@ type SignResponseMessage struct {
 type ClientEnrollmentRequestMessage struct {
 	BaseMessage
 	SSHFingerprint string `json:"ssh_fingerprint"` // SSH key fingerprint of requester
-	Role           string `json:"role"`            // Role the key asks for: "client" or "agent"
+	Role           string `json:"role"`            // Role the key asks for
 	Label          string `json:"label,omitempty"` // Display label the client asked for
 	RemoteAddr     string `json:"remote_addr"`     // Remote address of requester
 	Timestamp      int64  `json:"timestamp"`       // Unix timestamp of request
 	// GeneratedKeys is PendingEnrollmentInfo's count, absent while the
 	// signer is locked.
 	GeneratedKeys *int `json:"generated_keys,omitempty"`
-	// EnrollmentDelegation is PendingEnrollmentInfo's.
-	EnrollmentDelegation
 }
 
 // PendingEnrollmentInfo describes one enrollment request waiting for the
 // operator.
 type PendingEnrollmentInfo struct {
 	Fingerprint string `json:"fingerprint"`
-	Role        string `json:"role"` // Role the key asks for: "client" or "agent"
+	Role        string `json:"role"` // Role the key asks for
 	Label       string `json:"label,omitempty"`
 	KeyType     string `json:"key_type"`
 	RemoteAddr  string `json:"remote_addr,omitempty"`
 	RequestedAt int64  `json:"requested_at"` // Unix timestamp
 	// GeneratedKeys counts the aplane keys on the node whose generated_by is
-	// the principal the approval would create: enrolling the same SSH key
-	// again restores its management of them. Absent while the signer is
+	// the principal the approval would create, as a key enrolled here before
+	// leaves them. Absent while the signer is
 	// locked, when the keys can't be counted.
 	GeneratedKeys *int `json:"generated_keys,omitempty"`
-	// EnrollmentDelegation is what approving an agent's request gives it,
-	// read from the published key index: the mode and its digest for every
-	// agent's request, with the keys that record it, if any; absent for a
-	// client's request and while the signer is locked.
-	EnrollmentDelegation
-}
-
-// EnrollmentKey is an aplane key an agent's enrollment gives it management
-// of: a key on the node whose generated_by records the agent.
-type EnrollmentKey struct {
-	Selector string `json:"selector"`
-	KeyType  string `json:"key_type"`
-	Label    string `json:"label,omitempty"`
-}
-
-// EnrollmentDelegation is what approving an agent's enrollment request
-// gives it: the aplane keys it will manage (delegated, at most 64 in
-// selector order, with delegated_omitted counting the rest), the node's
-// agent_changes mode, under which the agent is enrolled, and
-// delegation_digest, the digest of both, which the approval sends back to
-// confirm them. An agent's carries the mode and the digest whether or not
-// any key records it, the digest then being over the mode and no key.
-// agent_changes_unsaved, in a request's listing, says the mode is in effect
-// but not saved, so the approval is refused (agent_changes_unsaved) until
-// it is saved. Every field is absent for a client, whose approval gives
-// nothing.
-type EnrollmentDelegation struct {
-	Delegated           []EnrollmentKey `json:"delegated,omitempty"`
-	DelegatedOmitted    int             `json:"delegated_omitted,omitempty"`
-	AgentChanges        string          `json:"agent_changes,omitempty"`
-	AgentChangesUnsaved bool            `json:"agent_changes_unsaved,omitempty"`
-	DelegationDigest    string          `json:"delegation_digest,omitempty"`
 }
 
 // ListPendingEnrollmentsMessage asks for the enrollment requests waiting for
@@ -760,22 +689,16 @@ type PendingEnrollmentsListMessage struct {
 // operator was shown it, omitted when it had none, and must be the label
 // the request carries now, or the approval is refused
 // (enrollment_label_changed). Label, when set, replaces the label the key
-// asked for. DelegationDigest confirms what the approval gives, as the
-// request's listing or a refusal reported it: required for every agent,
-// one given no key included, and omitted for a client.
+// asked for.
 type ApproveEnrollmentMessage struct {
 	BaseMessage
-	Fingerprint      string `json:"fingerprint"`
-	Role             string `json:"role"`
-	ShownLabel       string `json:"shown_label,omitempty"`
-	Label            string `json:"label,omitempty"`
-	DelegationDigest string `json:"delegation_digest,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Role        string `json:"role"`
+	ShownLabel  string `json:"shown_label,omitempty"`
+	Label       string `json:"label,omitempty"`
 }
 
-// ApproveEnrollmentResultMessage is the response to an approval. Its
-// delegation lists the keys the approval gives; an
-// enrollment_delegation_mismatch refusal lists what it would give, with the
-// mode and the digest that confirms both, for the operator to send back. An
+// ApproveEnrollmentResultMessage is the response to an approval. An
 // enrollment_label_changed refusal carries the request as it waits now.
 type ApproveEnrollmentResultMessage struct {
 	BaseMessage
@@ -786,7 +709,6 @@ type ApproveEnrollmentResultMessage struct {
 	Label       string `json:"label,omitempty"`
 	// Waiting is set only with enrollment_label_changed.
 	Waiting *WaitingEnrollment `json:"waiting,omitempty"`
-	EnrollmentDelegation
 }
 
 // WaitingEnrollment is what the key itself sent with its waiting request,
@@ -845,10 +767,11 @@ type ListEnrolledKeysMessage struct {
 // EnrolledKeyInfo describes one enrolled key.
 type EnrolledKeyInfo struct {
 	Fingerprint string `json:"fingerprint"`
-	Role        string `json:"role"` // The registry that holds the key: "client" or "agent"
+	Role        string `json:"role"` // The role whose registry holds the key
 	Label       string `json:"label,omitempty"`
 	KeyType     string `json:"key_type"`
-	Connected   bool   `json:"connected"` // The key has at least one live SSH connection
+	Connected   bool   `json:"connected"`  // The key has at least one live SSH connection
+	MayDeploy   bool   `json:"may_deploy"` // The operator lets the key deploy
 }
 
 // EnrolledKeysListMessage lists the enrolled client keys.
@@ -871,6 +794,25 @@ type RevokeEnrolledKeyResultMessage struct {
 	Code              string `json:"code,omitempty"`
 	Error             string `json:"error,omitempty"`
 	ClosedConnections int    `json:"closed_connections"`
+}
+
+// SetClientDeployMessage lets an enrolled client key deploy, or stops it:
+// read the node's policies, assets and cosigner references, compare its keys,
+// and file changes for the operator's review.
+type SetClientDeployMessage struct {
+	BaseMessage
+	Fingerprint string `json:"fingerprint"`
+	MayDeploy   bool   `json:"may_deploy"`
+}
+
+// SetClientDeployResultMessage is the response to a set_client_deploy.
+type SetClientDeployResultMessage struct {
+	BaseMessage
+	Success     bool   `json:"success"`
+	Code        string `json:"code,omitempty"`
+	Error       string `json:"error,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	MayDeploy   bool   `json:"may_deploy"` // Whether the key may deploy now, a failure included
 }
 
 // RevokeAllEnrolledKeysMessage removes every enrolled client key and closes
@@ -1379,6 +1321,7 @@ const (
 	EnrollmentChangeImported     = "imported"     // a key was enrolled directly by import
 	EnrollmentChangeRevoked      = "revoked"      // one enrolled key was removed
 	EnrollmentChangeRevokedAll   = "revoked_all"  // every enrolled key was removed
+	EnrollmentChangeDeploy       = "deploy"       // an enrolled key may deploy now, or no longer
 	EnrollmentChangeConnected    = "connected"    // an enrolled key opened a client connection
 	EnrollmentChangeDisconnected = "disconnected" // an enrolled key's client connection closed
 )
@@ -1397,7 +1340,7 @@ type EnrollmentChangedMessage struct {
 // ChangesChangedMessage is sent by the server whenever the change queue
 // list_changes reads changes: a filing, a withdrawal, an approval's
 // reservation, release or outcome, a rejection, a change marked stale or
-// retired with its agent, or an outcome resolved at unlock. A change whose
+// retired with its client, or an outcome resolved at unlock. A change whose
 // time runs out is ended lazily and sends nothing. Admin clients showing
 // the queue re-fetch it on receipt.
 type ChangesChangedMessage struct {
@@ -1423,11 +1366,8 @@ type AdminSettingsMessage struct {
 	// These restrict new accounts of the per-key types, the plain hosts
 	// (aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v1,
 	// aplane.leansphincs-beta.v1), only.
-	RequireContained bool `json:"require_contained,omitempty"`
-	RequireCosigner  bool `json:"require_cosigner,omitempty"`
-	// AgentChanges is how an enrolled agent's policy changes take effect:
-	// review or direct.
-	AgentChanges         string `json:"agent_changes"`
+	RequireContained     bool   `json:"require_contained,omitempty"`
+	RequireCosigner      bool   `json:"require_cosigner,omitempty"`
 	LockOnDisconnect     bool   `json:"lock_on_disconnect"`
 	PassphraseTimeout    string `json:"passphrase_timeout"`
 	PassphraseMethod     string `json:"passphrase_method"`

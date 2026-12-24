@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
 )
 
 const (
@@ -115,6 +116,10 @@ func Parse(data []byte, now time.Time) (*Queue, error) {
 		if !raw.Role.Known() {
 			return nil, fmt.Errorf("enrollment queue: request %d: unknown role %q", i+1, raw.Role)
 		}
+		label, err := clientregistry.NormalizeLabel(raw.Label)
+		if err != nil {
+			return nil, fmt.Errorf("enrollment queue: request %d: %w", i+1, err)
+		}
 		if expired(raw.RequestedAt, now) {
 			continue
 		}
@@ -122,7 +127,7 @@ func Parse(data []byte, now time.Time) (*Queue, error) {
 			Key:         key,
 			Fingerprint: fingerprint,
 			Role:        raw.Role,
-			Label:       strings.TrimSpace(raw.Label),
+			Label:       label,
 			RemoteAddr:  strings.TrimSpace(raw.RemoteAddr),
 			RequestedAt: raw.RequestedAt,
 		})

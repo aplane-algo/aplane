@@ -1,7 +1,7 @@
 # Enrollment Queue Machine-Checkable Model
 
-> Status: TLC checked with `Keys = {k1, k2, k3}`, the client and agent roles,
-> and `MaxPending = 2` under key symmetry; the recorded positive run
+> Status: TLC checked with `Keys = {k1, k2, k3}`, the client role and a
+> second role, and `MaxPending = 2` under key symmetry; the recorded positive run
 > generated 383,740 distinct reachable states at depth 19
 > with no counterexamples, and the deep run (`enrollment_queue_deep.cfg`,
 > four keys, `MaxPending = 3`) 10,662,778 distinct states at depth
@@ -12,9 +12,8 @@
 
 This model checks the daemon-written documents that decide which SSH keys
 may connect and in which role: one enrolled-key registry per role
-(`identities/default/.ssh/authorized_keys` for clients, `agent_keys` for
-agents) and the pending-enrollment queue (`pending_enrollments.json`). A
-key's request to be enrolled in a role is answered at once and waits on
+(`identities/default/.ssh/authorized_keys` for clients) and the
+pending-enrollment queue (`pending_enrollments.json`). A key's request to be enrolled in a role is answered at once and waits on
 disk for the operator; every change to a document is one atomic, durable
 publish that can fail before or after its rename. The model is about what
 the node may tell a key, audit, or act on when such a write fails, what a
@@ -63,17 +62,9 @@ and the packages around it:
 - `Approve`, `Reject`, `Import`, and `Revoke` are `ApproveEnrollment`,
   `RejectEnrollment`, `ImportClientKey`, and `RevokeAuthorizedKey`. An
   approval names the role the operator approved and is refused unless it is
-  the request's (`ErrRoleMismatch`). Before it, in the same hold of the
-  store mutation lock, `enrollment.Service.Approve` ends an agent key's
-  earlier changes durably (`change_queue.tla`'s `Enroll`) and refuses the
-  approval if it cannot, the change queue damaged included; that refusal
-  moves no document here, so it is no step of this model. Before that, an
-  agent key's approval checks what it gives against the delegation digest
-  it was sent and refuses a difference (`recovery_binding.tla`'s RB6),
-  which moves no document here either. Nor does the refusal of an approval
-  of either role shown another label than the request carries
-  (`ErrLabelChanged`, checked beside the role). A client key's approval
-  never reads the change queue or the store. Approval publishes the
+  the request's (`ErrRoleMismatch`). The refusal of an approval shown
+  another label than the request carries (`ErrLabelChanged`, checked beside
+  the role) moves nothing, so it is no step of this model. Approval publishes the
   registry before the queue; a key that reached the live registry is
   audited whether or not the write was durable, and only an early registry
   failure leaves the request untouched. A publish that adds a key first makes every other
@@ -83,14 +74,18 @@ and the packages around it:
   registry holds (`ErrAlreadyEnrolled`), after re-publishing that registry
   if it was left unsynced, since the check reads it. Import enrolls in the
   client role under the same rules as approval and clears a waiting request
-  of either role. Revocation removes the key from the registry that holds
+  of any role. Revocation removes the key from the registry that holds
   it and reads no other. Each operation first re-publishes a file left
   unsynced by an earlier failure (`ensureRegistryDurableLocked`,
   `ensureQueueDurableLocked`), modeled as the `ResyncRegistry` and
   `ResyncQueue` actions that gate the operations.
 - `Crash` is a restart: each file comes back as either what it last held or
   what was last durable, and `LoadRegistries` and `LoadEnrollmentQueue` read
-  them as the state of record. `LoadRegistries` refuses to serve registries
+  them as the state of record. A restart with no power loss reads files that
+  a crash could still take back, so `LoadRegistries` syncs their directory
+  before it counts them as durable; with that sync failed they stay not
+  durable, which is the state before the restart, and `ResyncRegistry` and
+  `ResyncQueue` follow. `LoadRegistries` refuses to serve registries
   that share a key, which EQ7 shows never happens. `Lapse` is
   `enrollqueue.TTL`.
 
@@ -105,9 +100,9 @@ check. Dropping any of these guards flips its flag and TLC reports a
 `Safety` violation.
 
 Validated by mutation: dropping the other registries' sync from
-`AddableTo` violates EQ7 at depth 4 (a revocation from the agent registry
-applies without syncing, the key is approved as a client, and a crash
-brings it back to `agent_keys`); this was a bug in the code, found by this
+`AddableTo` violates EQ7 at depth 4 (a revocation from the second role's
+registry applies without syncing, the key is approved as a client, and a
+crash brings it back to that registry); this was a bug in the code, found by this
 model and fixed with `TestEnrollmentWaitsForOtherRegistriesToBeDurable`.
 Dropping the overlap check from `AddableTo` violates EQ7 at depth 2;
 dropping the role check from `Approve` violates EQ8; dropping the role
@@ -138,9 +133,11 @@ cannot silently stop being load-bearing.
   (`TestApproveEnrollmentRefusesAnotherLabel`,
   `TestAnApprovalIsBoundToTheLabelListed`). One entry per key is a
   `TypeOK` conjunct over the queue's `<<key, role>>` pairs.
-- The roles are the role table's two, client and agent; nothing in the
-  spec depends on there being two, and a further role is a further value of
-  `Roles`. `ImportRole` is the role the operator's import enrolls in.
+- The role table has one role, client. The configurations add a second,
+  `other`, that stands in for a further one: with a single role EQ7 and EQ8
+  hold trivially, and the guards behind them (the overlap check, the other
+  registries' sync, the approval's role check) are kept in the code for the
+  next role. `ImportRole` is the role the operator's import enrolls in.
 - "The view follows the file" is modeled by construction: a single variable
   is both. The code property that makes this sound, a failed publish
   reloading the file and installing whatever it holds, is pinned by

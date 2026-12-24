@@ -134,7 +134,7 @@ func TestAccountAuthorizersRequestValidate(t *testing.T) {
 		}
 		return out
 	}
-	valid := AccountAuthorizersRequest{Network: "testnet", Key: "KEY", Accounts: accounts(MaxAuthorizerAccounts)}
+	valid := AccountAuthorizersRequest{Network: "testnet", Accounts: accounts(MaxAuthorizerAccounts)}
 	tests := []struct {
 		name    string
 		change  func(*AccountAuthorizersRequest)
@@ -142,7 +142,6 @@ func TestAccountAuthorizersRequestValidate(t *testing.T) {
 	}{
 		{name: "valid", change: func(*AccountAuthorizersRequest) {}},
 		{name: "no network", change: func(r *AccountAuthorizersRequest) { r.Network = "" }, wantErr: "network is required"},
-		{name: "no key", change: func(r *AccountAuthorizersRequest) { r.Key = "" }, wantErr: "key is required"},
 		{name: "no accounts", change: func(r *AccountAuthorizersRequest) { r.Accounts = nil }, wantErr: "accounts must name 1 to 16"},
 		{name: "too many accounts", change: func(r *AccountAuthorizersRequest) { r.Accounts = accounts(MaxAuthorizerAccounts + 1) }, wantErr: "accounts must name 1 to 16"},
 		{name: "an account twice", change: func(r *AccountAuthorizersRequest) { r.Accounts = []string{"A", "B", "A"} }, wantErr: "accounts[2] repeats"},

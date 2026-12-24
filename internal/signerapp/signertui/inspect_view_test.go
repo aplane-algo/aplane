@@ -23,12 +23,12 @@ import (
 
 const inspectOther = "YTMNTL7MR62BQBB4ZTBDCGZBOJZNBJEHB4XJH3TNFB7X55MYNFBPW3U4PU"
 
-func inspectedAgents(agents ...protocol.DeploymentAgentWire) protocol.DeploymentAgentsMessage {
-	return protocol.DeploymentAgentsMessage{Success: true, Agents: agents}
+func inspectedClients(clients ...protocol.DeploymentClientWire) protocol.DeploymentClientsMessage {
+	return protocol.DeploymentClientsMessage{Success: true, Clients: clients}
 }
 
-func builderAgent() protocol.DeploymentAgentWire {
-	return protocol.DeploymentAgentWire{Fingerprint: changeAgent, Label: "build-bot", Enrolled: true, Keys: 2}
+func builderClient() protocol.DeploymentClientWire {
+	return protocol.DeploymentClientWire{Fingerprint: changeClient, Label: "build-bot", Enrolled: true, Keys: 2}
 }
 
 // cosignedWire is a cosigned account with a policy of its own.
@@ -50,20 +50,20 @@ func nativeWire(selector string) protocol.DeploymentKeyWire {
 
 func inspectionOf(state string, wires ...protocol.DeploymentKeyWire) protocol.DeploymentInspectionMessage {
 	return protocol.DeploymentInspectionMessage{
-		Success: true, NodeRole: "signer", GenerationID: "gen-1766102400-ab12cd34", AgentChanges: "review", AgentEnrolled: true, AgentLabel: "build-bot",
+		Success: true, NodeRole: "signer", GenerationID: "gen-1766102400-ab12cd34", ClientEnrolled: true, ClientLabel: "build-bot",
 		DefaultPolicySHA256: strings.Repeat("4c1f", 16), PolicySnapshotSHA256: "snapshot-" + state, State: state, Selected: len(wires),
 		OtherKeys: 2, OtherKeysOnDefault: 1, References: adminproto.ReferencesRead, Keys: wires,
 	}
 }
 
-// deliverAgents and deliverInspection answer the read m waits on.
-func deliverAgents(t *testing.T, m Model, agents protocol.DeploymentAgentsMessage) (Model, tea.Cmd) {
+// deliverClients and deliverInspection answer the read m waits on.
+func deliverClients(t *testing.T, m Model, clients protocol.DeploymentClientsMessage) (Model, tea.Cmd) {
 	t.Helper()
 	if m.inspect.readID == "" {
 		t.Fatal("no read pending")
 	}
-	agents.ID = m.inspect.readID
-	return updateForTest(t, m, DeploymentAgentsMsg{Agents: agents})
+	clients.ID = m.inspect.readID
+	return updateForTest(t, m, DeploymentClientsMsg{Clients: clients})
 }
 
 func deliverInspection(t *testing.T, m Model, page protocol.DeploymentInspectionMessage) (Model, tea.Cmd) {
@@ -81,11 +81,11 @@ func inspectKeyList(t *testing.T) Model {
 		keylist: keyListState{keys: []KeyInfo{{Address: changeKey, Label: "treasury"}, {Address: inspectOther, Label: "hot"}}}}, MinWidth, MinHeight)
 }
 
-// inspectingAgent is a model showing the inspection of changeAgent.
-func inspectingAgent(t *testing.T, shown protocol.DeploymentInspectionMessage) Model {
+// inspectingClient is a model showing the inspection of changeClient.
+func inspectingClient(t *testing.T, shown protocol.DeploymentInspectionMessage) Model {
 	t.Helper()
 	m, _ := pressKeys(t, inspectKeyList(t), "v")
-	m, _ = deliverAgents(t, m, inspectedAgents(builderAgent()))
+	m, _ = deliverClients(t, m, inspectedClients(builderClient()))
 	m, _ = pressKeys(t, m, "down", "enter")
 	m, _ = deliverInspection(t, m, shown)
 	if m.viewState != ViewInspection || m.inspect.readID != "" || !m.inspect.shown.Success {
@@ -94,10 +94,10 @@ func inspectingAgent(t *testing.T, shown protocol.DeploymentInspectionMessage) M
 	return m
 }
 
-// v on the key list offers the keys the list shows and each agent; choosing
+// v on the key list offers the keys the list shows and each client; choosing
 // the first inspects the keys the filter leaves, by selector, and choosing
-// an agent inspects its keys by its fingerprint.
-func TestInspectPickChoosesKeysOrAnAgent(t *testing.T) {
+// a client inspects its keys by its fingerprint.
+func TestInspectPickChoosesKeysOrAnClient(t *testing.T) {
 	base := inspectKeyList(t)
 	if !strings.Contains(stripANSI(base.View()), "v: Inspect") {
 		t.Fatal("the key list does not name the inspection's key")
@@ -105,47 +105,47 @@ func TestInspectPickChoosesKeysOrAnAgent(t *testing.T) {
 	base.keylist.filterInput = "hot"
 	m, rec := withRecordingClient(base)
 	m, cmd := pressKeys(t, m, "v")
-	sentOne(t, rec, cmd, protocol.MsgTypeListDeploymentAgents)
-	m, _ = deliverAgents(t, m, inspectedAgents(builderAgent(), protocol.DeploymentAgentWire{Fingerprint: changeOther, Keys: 1, OpenChanges: 2}))
+	sentOne(t, rec, cmd, protocol.MsgTypeListDeploymentClients)
+	m, _ = deliverClients(t, m, inspectedClients(builderClient(), protocol.DeploymentClientWire{Fingerprint: changeOther, Keys: 1, OpenChanges: 2}))
 	view := requireFits(t, m, MinWidth, MinHeight)
 	t.Logf("\n%s", view)
-	for _, want := range []string{`> Keys the key list shows now: 1, filter "hot"`, "  " + changeAgent, `Enrolled; keys here 2; open changes 0  "build-bot"`,
+	for _, want := range []string{`> Keys the key list shows now: 1, filter "hot"`, "  " + changeClient, `Enrolled; keys here 2; open changes 0  "build-bot"`,
 		"  " + changeOther, "Not enrolled; keys here 1; open changes 2"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the choice lacks %q", want)
 		}
 	}
 	if !strings.Contains(strings.Join(strings.Fields(view), " "), "or for at most 7 days after their last change ended") {
-		t.Error("the choice does not say when an agent is listed")
+		t.Error("the choice does not say when a client is listed")
 	}
-	late := inspectedAgents(protocol.DeploymentAgentWire{Fingerprint: "SHA256:late"})
+	late := inspectedClients(protocol.DeploymentClientWire{Fingerprint: "SHA256:late"})
 	late.ID = "another"
-	if same, _ := updateForTest(t, m, DeploymentAgentsMsg{Agents: late}); len(same.inspect.agents.Agents) != 2 {
+	if same, _ := updateForTest(t, m, DeploymentClientsMsg{Clients: late}); len(same.inspect.clients.Clients) != 2 {
 		t.Fatal("a reply to another read was listed")
 	}
 	byKeys, cmd := pressKeys(t, m, "enter")
-	if sent := sentOne(t, rec, cmd, protocol.MsgTypeInspectDeployment); fmt.Sprint(sent["selectors"]) != "["+inspectOther+"]" || sent["agent"] != nil || byKeys.viewState != ViewInspection {
+	if sent := sentOne(t, rec, cmd, protocol.MsgTypeInspectDeployment); fmt.Sprint(sent["selectors"]) != "["+inspectOther+"]" || sent["client"] != nil || byKeys.viewState != ViewInspection {
 		t.Fatalf("the keys shown = %v", sent)
 	}
 	_, cmd = pressKeys(t, m, "down", "enter")
-	if sent := sentOne(t, rec, cmd, protocol.MsgTypeInspectDeployment); sent["agent"] != changeAgent || sent["selectors"] != nil {
-		t.Fatalf("the agent = %v", sent)
+	if sent := sentOne(t, rec, cmd, protocol.MsgTypeInspectDeployment); sent["client"] != changeClient || sent["selectors"] != nil {
+		t.Fatalf("the client = %v", sent)
 	}
-	if sent := sentOne(t, rec, second(pressKeys(t, m, "down", "down", "enter")), protocol.MsgTypeInspectDeployment); sent["agent"] != changeOther {
-		t.Fatalf("the second agent = %v", sent)
+	if sent := sentOne(t, rec, second(pressKeys(t, m, "down", "down", "enter")), protocol.MsgTypeInspectDeployment); sent["client"] != changeOther {
+		t.Fatalf("the second client = %v", sent)
 	}
-	// A refresh keeps the choice on its agent, whatever row it moves to.
+	// A refresh keeps the choice on its client, whatever row it moves to.
 	last, _ := pressKeys(t, m, "down", "down", "r")
-	last, _ = deliverAgents(t, last, inspectedAgents(protocol.DeploymentAgentWire{Fingerprint: changeOther}))
+	last, _ = deliverClients(t, last, inspectedClients(protocol.DeploymentClientWire{Fingerprint: changeOther}))
 	if last.inspect.picked != 1 {
 		t.Fatalf("the choice is on row %d", last.inspect.picked)
 	}
 	if gone, _ := pressKeys(t, last, "r"); true {
-		if gone, _ = deliverAgents(t, gone, inspectedAgents()); gone.inspect.picked != 0 {
-			t.Fatalf("an agent that left keeps row %d", gone.inspect.picked)
+		if gone, _ = deliverClients(t, gone, inspectedClients()); gone.inspect.picked != 0 {
+			t.Fatalf("a client that left keeps row %d", gone.inspect.picked)
 		}
 	}
-	if back, _ := pressKeys(t, m, "esc"); back.viewState != ViewKeyList || back.inspect.agents.Success {
+	if back, _ := pressKeys(t, m, "esc"); back.viewState != ViewKeyList || back.inspect.clients.Success {
 		t.Fatalf("esc went to view %v", back.viewState)
 	}
 }
@@ -161,7 +161,7 @@ func TestInspectPickRefusesNoneAndTooMany(t *testing.T) {
 		m := inspectKeyList(t)
 		m.keylist.keys = list
 		m, _ = pressKeys(t, m, "v")
-		m, _ = deliverAgents(t, m, inspectedAgents())
+		m, _ = deliverClients(t, m, inspectedClients())
 		m, cmd := pressKeys(t, m, "enter")
 		if m.viewState != ViewInspectPick || cmd != nil || !strings.Contains(requireFits(t, m, MinWidth, MinHeight), want) {
 			t.Fatalf("%d keys: view %v\n%s", len(list), m.viewState, stripANSI(m.View()))
@@ -169,15 +169,15 @@ func TestInspectPickRefusesNoneAndTooMany(t *testing.T) {
 	}
 }
 
-// The inspection shows the node, the agent and the selected key's facts
+// The inspection shows the node, the client and the selected key's facts
 // whole: each ID and digest is on one row of the smallest
 // window.
 func TestInspectionShowsASignersDeployment(t *testing.T) {
-	m := inspectingAgent(t, inspectionOf("one", cosignedWire(changeKey), nativeWire(inspectOther)))
+	m := inspectingClient(t, inspectionOf("one", cosignedWire(changeKey), nativeWire(inspectOther)))
 	view := requireFits(t, m, MinWidth, MinHeight)
 	t.Logf("\n%s", view)
 	for _, want := range []string{
-		"Agent " + changeAgent + `  "build-bot"`, "Signer, gen-1766102400-ab12cd34; agent_changes review; open changes 0",
+		"Client " + changeClient + `  "build-bot"`, "Signer, gen-1766102400-ab12cd34; open changes 0",
 		"Node default  " + strings.Repeat("4c1f", 16), "Enrolled; its recorded keys 2; others here 2, 1 on the default",
 		"> " + changeKey, "  own", "  " + inspectOther, `Label:      "treasury" (locates only)`, "Transfers:  pay, axfer, fee limit 2000",
 		"Recipients: 3, inline", "Digest:     " + strings.Repeat("5c", 32), "Cosigner:   Required, aplane.witness-falcon1024.v1", "Witness ID: " + strings.Repeat("9ab27e01", 8),
@@ -205,7 +205,7 @@ func TestInspectionShowsACosigner(t *testing.T) {
 	shown := inspectionOf("one", protocol.DeploymentKeyWire{Selector: id, Served: true, KeyType: "aplane.witness-falcon1024.v1", Category: keys.CategoryWitness, Label: "vault-cosigner",
 		OwnPolicy: true, PolicySHA256: strings.Repeat("e51a", 16)})
 	shown.NodeRole, shown.References = "cosigner", ""
-	view := requireFits(t, inspectingAgent(t, shown), MinWidth, MinHeight)
+	view := requireFits(t, inspectingClient(t, shown), MinWidth, MinHeight)
 	t.Logf("\n%s", view)
 	for _, want := range []string{"Cosigner, gen-", "> " + id + "  own", "Key type:   aplane.witness-falcon1024.v1", "Own policy: " + strings.Repeat("e51a", 16)} {
 		if !strings.Contains(view, want) {
@@ -234,8 +234,8 @@ func TestInspectionFitsWithTheLongestValues(t *testing.T) {
 		wires = append(wires, key)
 	}
 	shown := inspectionOf("one", wires...)
-	shown.AgentLabel, shown.AgentChangesUnsaved, shown.ChangesUnknown, shown.InvalidReferences, shown.PoliciesNotHeld = hostile, true, true, 99, 99
-	base := inspectingAgent(t, shown)
+	shown.ClientLabel, shown.ChangesUnknown, shown.InvalidReferences, shown.PoliciesNotHeld = hostile, true, 99, 99
+	base := inspectingClient(t, shown)
 	base.inspect.status = "The node changed; this is its state as of 14:02:11."
 	failed := base
 	failed.inspect.err = strings.Repeat("long ", 40)
@@ -277,7 +277,7 @@ func TestInspectionFitsWithTheLongestValues(t *testing.T) {
 			for _, view := range views {
 				always := []string{"> " + m.inspect.shown.Keys[at].Selector + "  own", tc.report, "p: Policy"}
 				if !tc.shown.Success {
-					always = append(always, "NOT SAVED", "queue can't be read", "Invalid library entries: 99")
+					always = append(always, "queue can't be read", "Invalid library entries: 99")
 				}
 				for _, row := range always {
 					if !strings.Contains(view, row) {
@@ -304,21 +304,21 @@ func TestInspectionFitsWithTheLongestValues(t *testing.T) {
 		}
 	}
 
-	agents := inspectedAgents()
+	clients := inspectedClients()
 	for i := range 256 {
-		agents.Agents = append(agents.Agents, protocol.DeploymentAgentWire{Fingerprint: fmt.Sprintf("SHA256:%043d", i), Label: hostile, Keys: 99999, OpenChanges: 64})
+		clients.Clients = append(clients.Clients, protocol.DeploymentClientWire{Fingerprint: fmt.Sprintf("SHA256:%043d", i), Label: hostile, Keys: 99999, OpenChanges: 64})
 	}
-	agents.Omitted, agents.ChangesUnknown = 12, true
+	clients.Omitted, clients.ChangesUnknown = 12, true
 	for _, at := range []int{0, 128, 256} {
 		base := inspectKeyList(t)
 		base.keylist.filterInput = hostile
 		m, _ := pressKeys(t, base, "v")
-		m, _ = deliverAgents(t, m, agents)
+		m, _ = deliverClients(t, m, clients)
 		m.inspect.picked, m.inspect.err = at, strings.Repeat("long ", 40)
 		view := requireFits(t, m, MinWidth, MinHeight)
 		want := "> Keys the key list shows now"
 		if at > 0 {
-			want = "> " + agents.Agents[at-1].Fingerprint
+			want = "> " + clients.Clients[at-1].Fingerprint
 		}
 		if !strings.Contains(view, want) || !strings.Contains(view, "Could not read: long") || strings.Contains(view, "\u202e") {
 			t.Errorf("row %d:\n%s", at, view)
@@ -340,7 +340,7 @@ func TestInspectionShowsRecipientsAndLabels(t *testing.T) {
 		key.RecipientList = append(key.RecipientList, recipient)
 	}
 	key.RecipientList[7].Label = strings.Repeat("\u202e", keylabel.MaxBytes/3)
-	m := inspectingAgent(t, inspectionOf("one", key))
+	m := inspectingClient(t, inspectionOf("one", key))
 	views := []string{requireFits(t, m, MinWidth, MinHeight)}
 	for range 6 {
 		m, _ = pressKeys(t, m, "pgdown")
@@ -377,7 +377,7 @@ func TestInspectionPagesAndMoves(t *testing.T) {
 	}
 	start := func() Model {
 		m, _ := pressKeys(t, inspectKeyList(t), "v")
-		m, _ = deliverAgents(t, m, inspectedAgents(builderAgent()))
+		m, _ = deliverClients(t, m, inspectedClients(builderClient()))
 		m, _ = pressKeys(t, m, "down", "enter")
 		return m
 	}
@@ -445,16 +445,16 @@ func TestInspectionPagesAndMoves(t *testing.T) {
 
 var (
 	busyInspection = protocol.DeploymentInspectionMessage{Code: protocol.ResultCodeStoreBusy, Error: "another store operation is in progress"}
-	busyAgents     = protocol.DeploymentAgentsMessage{Code: protocol.ResultCodeStoreBusy, Error: "another store operation is in progress"}
+	busyClients    = protocol.DeploymentClientsMessage{Code: protocol.ResultCodeStoreBusy, Error: "another store operation is in progress"}
 )
 
 // The node announces a change while it still holds the store, so the read
 // that follows is refused as busy at first. Both screens ask again after a
 // while, quietly, and show what the node then says.
 func TestInspectionAsksABusyNodeAgain(t *testing.T) {
-	inspecting := inspectingAgent(t, inspectionOf("one", nativeWire("A")))
+	inspecting := inspectingClient(t, inspectionOf("one", nativeWire("A")))
 	choosing, _ := pressKeys(t, inspectKeyList(t), "v")
-	choosing, _ = deliverAgents(t, choosing, inspectedAgents(builderAgent()))
+	choosing, _ = deliverClients(t, choosing, inspectedClients(builderClient()))
 	for name, tc := range map[string]struct {
 		at      Model
 		request string
@@ -468,11 +468,11 @@ func TestInspectionAsksABusyNodeAgain(t *testing.T) {
 			func(m Model) (Model, tea.Cmd) {
 				return deliverInspection(t, m, inspectionOf("two", nativeWire("A"), nativeWire("NEW")))
 			}, "> A ", "  NEW "},
-		"the choice": {choosing, protocol.MsgTypeListDeploymentAgents,
-			func(m Model) (Model, tea.Cmd) { return deliverAgents(t, m, busyAgents) },
+		"the choice": {choosing, protocol.MsgTypeListDeploymentClients,
+			func(m Model) (Model, tea.Cmd) { return deliverClients(t, m, busyClients) },
 			func(m Model) (Model, tea.Cmd) {
-				return deliverAgents(t, m, inspectedAgents(builderAgent(), protocol.DeploymentAgentWire{Fingerprint: "SHA256:NEW"}))
-			}, changeAgent, "SHA256:NEW"},
+				return deliverClients(t, m, inspectedClients(builderClient(), protocol.DeploymentClientWire{Fingerprint: "SHA256:NEW"}))
+			}, changeClient, "SHA256:NEW"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, rec := withRecordingClient(tc.at)
@@ -536,7 +536,7 @@ func TestInspectionAsksABusyNodeAgain(t *testing.T) {
 // state is another. The selection follows its key. A late or foreign reply
 // changes nothing, and a read that fails leaves what was shown.
 func TestInspectionFollowsTheNode(t *testing.T) {
-	m, rec := withRecordingClient(inspectingAgent(t, inspectionOf("one", nativeWire("A"), nativeWire("B"))))
+	m, rec := withRecordingClient(inspectingClient(t, inspectionOf("one", nativeWire("A"), nativeWire("B"))))
 	m, _ = pressKeys(t, m, "down")
 	for _, notification := range []tea.Msg{KeysChangedMsg{}, ChangesChangedMsg{}, EnrollmentChangedMsg{}} {
 		next, cmd := updateForTest(t, m, notification)
@@ -596,7 +596,7 @@ func second(_ Model, cmd tea.Cmd) tea.Cmd { return cmd }
 // Each returns to the inspection, which is read again. Neither opens for a
 // key the node does not serve.
 func TestInspectionOpensDetailsAndPolicy(t *testing.T) {
-	start := inspectingAgent(t, inspectionOf("one", cosignedWire(changeKey), nativeWire(inspectOther), protocol.DeploymentKeyWire{Selector: "Z"}))
+	start := inspectingClient(t, inspectionOf("one", cosignedWire(changeKey), nativeWire(inspectOther), protocol.DeploymentKeyWire{Selector: "Z"}))
 	m, rec := withRecordingClient(start)
 
 	details, cmd := pressKeys(t, m, "enter")
@@ -663,8 +663,8 @@ func TestInspectionOpensDetailsAndPolicy(t *testing.T) {
 		}
 	}
 	back, cmd = pressKeys(t, m, "esc")
-	sentOne(t, rec, cmd, protocol.MsgTypeListDeploymentAgents)
-	if back.viewState != ViewInspectPick || back.inspect.agent != "" || back.inspect.picked != 1 {
+	sentOne(t, rec, cmd, protocol.MsgTypeListDeploymentClients)
+	if back.viewState != ViewInspectPick || back.inspect.client != "" || back.inspect.picked != 1 {
 		t.Fatalf("esc from the inspection = view %v, %+v", back.viewState, back.inspect)
 	}
 }
@@ -674,15 +674,15 @@ func TestInspectionOpensDetailsAndPolicy(t *testing.T) {
 // esc leaves nothing of an inspection to the next one, which shows its own
 // node's state or that it is being read.
 func TestInspectionEndsWithEsc(t *testing.T) {
-	m := inspectingAgent(t, inspectionOf("one", nativeWire("OLD")))
+	m := inspectingClient(t, inspectionOf("one", nativeWire("OLD")))
 	m.inspect.status, m.inspect.err, m.inspect.factsOffset = "an earlier report", "an earlier failure", 3
 	m, _ = pressKeys(t, m, "esc")
 	if view := requireFits(t, m, MinWidth, MinHeight); strings.Contains(view, "an earlier") || m.inspect.picked != 1 {
 		t.Fatalf("the choice after esc:\n%s", view)
 	}
-	m, _ = deliverAgents(t, m, inspectedAgents(builderAgent()))
+	m, _ = deliverClients(t, m, inspectedClients(builderClient()))
 	m, _ = pressKeys(t, m, "up", "enter")
-	if view := requireFits(t, m, MinWidth, MinHeight); m.inspect.agent != "" || !strings.Contains(view, "Reading...") || strings.Contains(view, "OLD") {
+	if view := requireFits(t, m, MinWidth, MinHeight); m.inspect.client != "" || !strings.Contains(view, "Reading...") || strings.Contains(view, "OLD") {
 		t.Fatalf("the next inspection:\n%s", view)
 	}
 }
@@ -690,7 +690,7 @@ func TestInspectionEndsWithEsc(t *testing.T) {
 // The end of the session closes both screens and a policy opened from them;
 // Key Details opened from one stays, and leads to the key list.
 func TestInspectionEndsWithTheSession(t *testing.T) {
-	inspecting := inspectingAgent(t, inspectionOf("one", nativeWire(changeKey)))
+	inspecting := inspectingClient(t, inspectionOf("one", nativeWire(changeKey)))
 	details, _ := pressKeys(t, inspecting, "enter")
 	details = updateModel(t, details, KeyDetailsMsg{ID: details.details.requestID, Success: true, Address: changeKey, KeyType: "native.ed25519"})
 	for name, m := range map[string]Model{
@@ -713,7 +713,7 @@ func TestInspectionDropsWhatItDidNotAskForAndEndsWithALock(t *testing.T) {
 	m, _ := pressKeys(t, inspectKeyList(t), "enter")
 	asked := m.details.requestID
 	m, _ = pressKeys(t, m, "v")
-	m, _ = deliverAgents(t, m, inspectedAgents(builderAgent()))
+	m, _ = deliverClients(t, m, inspectedClients(builderClient()))
 	m, _ = pressKeys(t, m, "down", "enter")
 	m, _ = deliverInspection(t, m, inspectionOf("one", nativeWire(changeKey)))
 	if late := updateModel(t, m, KeyDetailsMsg{ID: asked, Success: true, Address: inspectOther}); late.viewState != ViewInspection {
@@ -733,26 +733,26 @@ func TestInspectionDropsWhatItDidNotAskForAndEndsWithALock(t *testing.T) {
 }
 
 // The choice offers the keys the key list shows now, not when it opened, and
-// says what its read of the agents gave: none, more than are listed, or a
+// says what its read of the clients gave: none, more than are listed, or a
 // failure, which r reads again.
 func TestInspectPickFollowsTheNode(t *testing.T) {
 	m, rec := withRecordingClient(must(pressKeys(t, inspectKeyList(t), "v")))
 	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "Reading...") || strings.Contains(view, "None.") {
-		t.Fatalf("before the agents are read:\n%s", view)
+		t.Fatalf("before the clients are read:\n%s", view)
 	}
-	refused, cmd := deliverAgents(t, m, protocol.DeploymentAgentsMessage{Code: protocol.ErrCodeSignerLocked, Error: "the signer is locked"})
+	refused, cmd := deliverClients(t, m, protocol.DeploymentClientsMessage{Code: protocol.ErrCodeSignerLocked, Error: "the signer is locked"})
 	if view := requireFits(t, refused, MinWidth, MinHeight); cmd != nil || !strings.Contains(view, "Could not read: ") || !strings.Contains(view, "the signer is locked") || strings.Contains(view, "Reading...") {
 		t.Fatalf("a failed read:\n%s", view)
 	}
 	again, cmd := pressKeys(t, refused, "r")
-	sentOne(t, rec, cmd, protocol.MsgTypeListDeploymentAgents)
-	if again, _ = deliverAgents(t, again, inspectedAgents()); again.inspect.err != "" || !strings.Contains(requireFits(t, again, MinWidth, MinHeight), "  None.") {
-		t.Fatalf("no agent:\n%s", stripANSI(again.View()))
+	sentOne(t, rec, cmd, protocol.MsgTypeListDeploymentClients)
+	if again, _ = deliverClients(t, again, inspectedClients()); again.inspect.err != "" || !strings.Contains(requireFits(t, again, MinWidth, MinHeight), "  None.") {
+		t.Fatalf("no client:\n%s", stripANSI(again.View()))
 	}
 
-	more := inspectedAgents(builderAgent())
+	more := inspectedClients(builderClient())
 	more.Omitted = 7
-	m, _ = deliverAgents(t, m, more)
+	m, _ = deliverClients(t, m, more)
 	m, _ = updateForTest(t, m, KeysListMsg{Keys: []KeyInfo{{Address: changeKey}, {Address: inspectOther}, {Address: "NEW"}}})
 	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "Keys the key list shows now: 3") || !strings.Contains(view, "7 more: apadmin inspect names one by its fingerprint") {
 		t.Fatalf("the choice:\n%s", view)
@@ -764,7 +764,7 @@ func TestInspectPickFollowsTheNode(t *testing.T) {
 	}
 	for _, notification := range []tea.Msg{KeysChangedMsg{}, ChangesChangedMsg{}, EnrollmentChangedMsg{}} {
 		_, cmd := updateForTest(t, m, notification)
-		if sent := fmt.Sprint(sentBy(t, rec, cmd)); !strings.Contains(sent, protocol.MsgTypeListDeploymentAgents) {
+		if sent := fmt.Sprint(sentBy(t, rec, cmd)); !strings.Contains(sent, protocol.MsgTypeListDeploymentClients) {
 			t.Fatalf("%T read %s", notification, sent)
 		}
 	}
@@ -775,7 +775,7 @@ func TestInspectPickFollowsTheNode(t *testing.T) {
 func TestInspectionSelectionAndLibrary(t *testing.T) {
 	shown := inspectionOf("one", nativeWire("A"), nativeWire("B"), cosignedWire(changeKey))
 	shown.References = adminproto.ReferencesNotShown
-	m, _ := pressKeys(t, inspectingAgent(t, shown), "down", "down")
+	m, _ := pressKeys(t, inspectingClient(t, shown), "down", "down")
 	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "Library:    not shown to this session") {
 		t.Fatalf("a hidden library:\n%s", view)
 	}

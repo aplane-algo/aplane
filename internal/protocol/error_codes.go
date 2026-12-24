@@ -103,23 +103,17 @@ const (
 	ResultCodeRestoreRateLimited       = "restore_rate_limited"
 	ResultCodeRestoreFailed            = "restore_failed"
 	ResultCodeRestoreConflict          = "restore_conflict"
-	// ResultCodeRestoreDelegationMismatch refuses a restore whose keys given
-	// to enrolled agents, or the node's agent_changes mode, differ from what
-	// its delegation_digest confirmed. A restore that gives no agent a key
-	// takes no digest: an omitted one confirms that, unlike an agent's
-	// enrollment approval.
-	ResultCodeRestoreDelegationMismatch = "restore_delegation_mismatch"
-	ResultCodeRestoreRollbackFailed     = "restore_rollback_failed"
-	ResultCodeRestoreRollbackRefused    = "restore_rollback_refused"
-	ResultCodeRestoreRollbackDiverged   = "restore_rollback_diverged"
-	ResultCodeRestoreAuditFailed        = "restore_audit_failed"
-	ResultCodeQuarantinePruneFailed     = "quarantine_prune_failed"
-	ResultCodeAbandonedDiscardFailed    = "abandoned_discard_failed"
-	ResultCodeAbandonedAuditFailed      = "abandoned_discard_audit_failed"
-	ResultCodeQuarantineAuditFailed     = "quarantine_audit_failed"
-	ResultCodeArchiveListFailed         = "archive_list_failed"
-	ResultCodeArchivePruneFailed        = "archive_prune_failed"
-	ResultCodeArchiveAuditFailed        = "archive_audit_failed"
+	ResultCodeRestoreRollbackFailed    = "restore_rollback_failed"
+	ResultCodeRestoreRollbackRefused   = "restore_rollback_refused"
+	ResultCodeRestoreRollbackDiverged  = "restore_rollback_diverged"
+	ResultCodeRestoreAuditFailed       = "restore_audit_failed"
+	ResultCodeQuarantinePruneFailed    = "quarantine_prune_failed"
+	ResultCodeAbandonedDiscardFailed   = "abandoned_discard_failed"
+	ResultCodeAbandonedAuditFailed     = "abandoned_discard_audit_failed"
+	ResultCodeQuarantineAuditFailed    = "quarantine_audit_failed"
+	ResultCodeArchiveListFailed        = "archive_list_failed"
+	ResultCodeArchivePruneFailed       = "archive_prune_failed"
+	ResultCodeArchiveAuditFailed       = "archive_audit_failed"
 	// ResultCodeAuditUnavailable refuses a policy or ASA set change because
 	// the daemon has no audit log (it could not be opened at startup);
 	// ResultCodeAuditWriteFailed because the request's intent could not be
@@ -222,48 +216,23 @@ const (
 	ResultCodeChangeQueueUnavailable = "change_queue_unavailable"
 	ResultCodeChangeNotDurable       = "change_not_durable"
 	ResultCodeChangeNotPending       = "change_not_pending"
-	ResultCodeChangeKeyNotOwned      = "change_key_not_owned"
+	ResultCodeChangeKeyNotHeld       = "change_key_not_held"
 	ResultCodeChangeContentMismatch  = "change_content_mismatch"
 	ResultCodeChangeFilerNotEnrolled = "change_filer_not_enrolled"
+	ResultCodeDeployNotAllowed       = "deploy_not_allowed"
 	ResultCodeChangeApplyFailed      = "change_apply_failed"
-
-	// ResultCodeAgentChangesChanged refuses an agent's asset filing whose
-	// two holds of the store mutation lock read different agent_changes
-	// modes, in either direction; nothing was filed.
-	ResultCodeAgentChangesChanged = "agent_changes_changed"
-	// ResultCodeDirectChangeLimit refuses a direct change, one that mints a
-	// generation, over its agent's budget of them; nothing was filed. Only an
-	// agent's POST /changes files a change, which answers it rate_limited.
-	ResultCodeDirectChangeLimit = "direct_change_limit"
 
 	// Cosigner reference change results.
 	ResultCodeReferenceInUse           = "reference_in_use"
 	ResultCodeReferenceNameHeld        = "reference_name_held"
 	ResultCodeReferenceImportUncertain = "reference_import_uncertain"
 
-	// ResultCodeEnrollmentDelegationMismatch refuses an enrollment approval
-	// whose delegation_digest does not confirm what it gives. An agent's
-	// approval gives it the aplane keys that record it, none included, under
-	// the node's agent_changes mode, so it needs the digest of both and an
-	// omitted one is refused; a client's gives nothing, so any digest is.
-	ResultCodeEnrollmentDelegationMismatch = "enrollment_delegation_mismatch"
 	// ResultCodeEnrollmentLabelChanged refuses an enrollment approval of any
 	// role, enrolling nothing and leaving the request waiting, whose
 	// shown_label is not the label the request carries now: the key asked
 	// again under another label since the operator was shown it. The result
 	// carries the request as it waits.
 	ResultCodeEnrollmentLabelChanged = "enrollment_label_changed"
-	// ResultCodeAgentChangesUnsaved refuses an agent's enrollment approval,
-	// or a restore or rollback that gives keys to enrolled agents, having
-	// done nothing, while the node's agent_changes mode is in effect but not
-	// saved: a restart would load the saved mode, not the one the operator
-	// confirmed. Save the setting first, by setting it again.
-	ResultCodeAgentChangesUnsaved = "agent_changes_unsaved"
-	// ResultCodeKeyIndexStale refuses an agent's enrollment approval, having
-	// done nothing, while the key index the signer serves lists other aplane
-	// keys for the agent than its store holds, as a reload that failed
-	// after a key change leaves it. Retry once a reload has caught up.
-	ResultCodeKeyIndexStale = "key_index_stale"
 
 	// ResultCodeInspectionMoved refuses a later page of a deployment
 	// inspection whose state the node has left: the client starts again, so

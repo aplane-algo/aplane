@@ -71,8 +71,8 @@ Batch commands use the same local IPC transport as the TUI:
 ./apadmin cosigner list
 ./apadmin clients list
 ./apadmin clients approve SHA256:... --shown-label=laptop
-./apadmin clients approve SHA256:... --role agent --shown-label=builder --delegation-digest HEX
 ./apadmin clients import id_ed25519.pub
+./apadmin clients deploy on SHA256:...
 ./apadmin endpoint export --out endpoint.json
 ./apadmin generations list
 ./apadmin source token set default screening
@@ -81,7 +81,7 @@ Batch commands use the same local IPC transport as the TUI:
 ./apadmin rotate recover ADDRESS --stage 418
 ./apadmin rotate recover ADDRESS cancel
 ./apadmin settings show
-./apadmin settings set agent_changes review
+./apadmin settings set theme dark
 ./apadmin lock
 ```
 
@@ -161,8 +161,8 @@ For live managed backup and restore operations, use `apadmin` on the signer mach
 ./apadmin -d /path/to/signer-data backup export aplane-backup-YYYYMMDD-HHMMSS.nnnnnnnnn.tar.gz /mnt/usb
 ./apadmin -d /path/to/signer-data backup import /mnt/usb/aplane-backup.tar.gz
 ./apadmin -d /path/to/signer-data restore preview aplane-backup.tar.gz [--address ADDRESS ...]
-./apadmin -d /path/to/signer-data restore apply aplane-backup.tar.gz [--address ADDRESS ...] [--delegation-digest HEX]
-./apadmin -d /path/to/signer-data restore rollback [--delegation-digest HEX]
+./apadmin -d /path/to/signer-data restore apply aplane-backup.tar.gz [--address ADDRESS ...]
+./apadmin -d /path/to/signer-data restore rollback
 ./apadmin -d /path/to/signer-data restore reconcile
 ```
 
@@ -181,15 +181,6 @@ authenticated and validated before one generation commits the credentials;
 there is no recovered-batch or source-policy review step. A restored key
 brings its own policy if the archive carries one; otherwise the destination's
 default governs it.
-
-A restore that gives keys to agents enrolled on the node (keys an agent
-generated, restored where the node does not already hold them as that
-agent's) is refused without the delegation digest from a preview of the same
-selection. `restore preview` prints it, with the node's `agent_changes` mode;
-pass it to `restore apply --delegation-digest`. The TUI confirms the same
-keys beside its Restore button. A `restore rollback` that gives keys back
-to agents is refused once with the keys, the mode and their digest; run it
-again with `--delegation-digest`. The TUI's undo asks to confirm them.
 
 `apadmin` imports external archives into the daemon-owned backup locker before
 restoring them. It does not perform offline recovery. With the daemon stopped,
