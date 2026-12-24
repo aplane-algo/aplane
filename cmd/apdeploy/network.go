@@ -48,12 +48,17 @@ func runExport(dir, file, to string, stdout, stderr io.Writer) int {
 
 // heldBy says what enforces a rule, and how lasting that is.
 var heldBy = map[netlang.Holder]string{
-	netlang.HeldByProgram: "on chain, permanent",
-	netlang.HeldByPolicy:  "signer policy, can be changed",
+	netlang.HeldByProgram:  "on chain, permanent",
+	netlang.HeldByPolicy:   "signer policy, can be changed",
+	netlang.HeldByCosigner: "cosigner policy, can be changed",
 }
 
 func renderDescription(w io.Writer, d netlang.Description) {
-	writef(w, "Network %s, signer %s\n", d.Network, d.Signer)
+	writef(w, "Network %s, signer %s", d.Network, d.Signer)
+	if len(d.Cosigners) > 0 {
+		writef(w, ", cosigned by %s", strings.Join(d.Cosigners, ", "))
+	}
+	writeln(w, "")
 	renderRules(w, d)
 }
 

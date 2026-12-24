@@ -141,6 +141,105 @@ func TestNetworkPoliciesAllowWhatTheFileSays(t *testing.T) {
 }
 
 // An account rekeyed to a bounded one may do what that one may, and no more.
+// The cosigner signs what the file has it sign and nothing else, and the
+// signer lets through what the cosigner is to decide.
+func TestCosignerPoliciesAllowWhatTheFileSays(t *testing.T) {
+	agent, file := networkAgent(t, `aplane network v1
+network mainnet
+signer vault
+cosigner control
+account hot : falcon, unrestricted
+account treasury, reserve : falcon, bounded
+account a, b : ed25519 anchor, guarded by falcon
+treasury may send algo, usdc to hot
+treasury needs control for payments
+treasury may be rekeyed only to reserve
+control refuses over 0.5 algo from treasury
+control refuses over 2 usdc from treasury
+reserve may send algo to anyone
+reserve needs control for payments
+reserve may be rekeyed anywhere with control
+control allows reserve to be rekeyed to cold
+a, b may send algo to each other
+a, b may be rekeyed anywhere with control
+control allows a to be rekeyed to cold, hot
+treasury, reserve, a, b fee at most 0.02 algo
+`)
+	dir := filepath.Join(filepath.Dir(file), "out")
+	if _, err := agent.Export(file, dir); err != nil {
+		t.Fatal(err)
+	}
+	const usdc = 31566704
+	cold, stranger := addressOf(1), addressOf(4)
+	for _, tt := range []struct {
+		from, to, amount string
+		asset            uint64
+		rekeyTo          string
+		// signer and cosigner are whether each document allows it. The program
+		// asks the cosigner for less than its document is tried with here.
+		signer, cosigner bool
+	}{
+		{"treasury", "@vault.hot", "500000", 0, "", true, true},
+		{"treasury", "@vault.hot", "500001", 0, "", true, false},
+		{"treasury", "@vault.hot", "2000000", usdc, "", true, true},
+		{"treasury", "@vault.hot", "2000001", usdc, "", true, false},
+		{"treasury", "self", "0", usdc, "", true, true},
+		{"treasury", "self", "0", 246516580, "", false, false},
+		{"treasury", stranger, "1", 0, "", false, false},
+		{"treasury", "self", "0", 0, "@vault.reserve", true, false},
+		{"treasury", "self", "0", 0, stranger, false, false},
+		{"reserve", stranger, "900000000", 0, "", true, true},
+		{"reserve", stranger, "1", usdc, "", false, false},
+		{"reserve", "self", "0", 0, cold, true, true},
+		{"reserve", "self", "0", 0, stranger, true, false},
+		{"a", "@vault.b", "1", 0, "", true, false},
+		{"a", "self", "0", 0, cold, true, true},
+		{"a", "self", "0", 0, "@vault.hot", true, true},
+		{"a", "self", "0", 0, stranger, true, false},
+		{"a", "self", "0", 0, "@vault.b", true, false},
+		{"b", "self", "0", 0, cold, true, false},
+	} {
+		guard := map[bool]string{true: "-guard"}[len(tt.from) == 1]
+		for path, want := range map[string]bool{"policies/" + tt.from + guard + ".json": tt.signer, "policies/cosigner/" + tt.from + ".json": tt.cosigner} {
+			report, err := TryPolicy(dir, TryPolicyParams{Path: path, Deployment: "deployment.yaml", Network: "mainnet",
+				From: "@vault." + tt.from, To: tt.to, Amount: tt.amount, AssetID: tt.asset, RekeyTo: tt.rekeyTo, RekeyHeld: strings.HasPrefix(tt.rekeyTo, "@")})
+			if err != nil {
+				t.Fatalf("%s, %+v: %v", path, tt, err)
+			}
+			if got := report.Outcome != "reject"; got != want {
+				t.Errorf("%s gives %+v %s, want allowed %t", path, tt, report.Outcome, want)
+			}
+		}
+	}
+	// A treasury rekeyed to the reserve pays, and leaves, as the reserve does.
+	report, err := TryPolicy(dir, TryPolicyParams{Path: "policies/cosigner/reserve.json", Deployment: "deployment.yaml", Network: "mainnet", From: "@vault.treasury", To: stranger, Amount: "900000000"})
+	if err != nil || report.Outcome == "reject" {
+		t.Errorf("the reserve's cosigner policy gives a recovered treasury %s, %v", report.Outcome, err)
+	}
+}
+
+func TestDecimalsComeFromApshell(t *testing.T) {
+	agent, _ := networkAgent(t, "")
+	store := cache.NewStore(agent.clientData)
+	assets := cache.LoadASACacheFromStore(store, "mainnet")
+	assets.Assets[77] = cache.ASAInfo{Name: "Loot", UnitName: "loot", Decimals: 2}
+	if err := assets.SaveCache("mainnet"); err != nil {
+		t.Fatal(err)
+	}
+	names, err := agent.clientNames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uint64]int{77: 2, 386192725: 8} {
+		if got, err := names.Decimals(id, "mainnet"); err != nil || got != want {
+			t.Errorf("Decimals(%d) = %d, %v, want %d", id, got, err, want)
+		}
+	}
+	if _, err := names.Decimals(78, "mainnet"); err == nil || !strings.Contains(err.Error(), `"info 78"`) {
+		t.Errorf("an asset apshell has not seen: %v", err)
+	}
+}
+
 func TestRecoveredAccountsPayUnderTheirNewPolicy(t *testing.T) {
 	agent, file := networkAgent(t, `aplane network v1
 network mainnet

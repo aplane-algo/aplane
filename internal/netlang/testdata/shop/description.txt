@@ -1,4 +1,4 @@
-mainnet Main.1
+mainnet Main.1 []
 till: falcon, bounded
   may pay only @suppliers and fees [program]
   sends usdc (31566704) and gold (246516580) to @suppliers [policy]

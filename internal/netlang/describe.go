@@ -28,12 +28,17 @@ const (
 	// HeldByPolicy is the signer's policy for the account, which its operator
 	// can change.
 	HeldByPolicy Holder = "policy"
+	// HeldByCosigner is the cosigner's policy for the account, which the
+	// cosigner's operator can change.
+	HeldByCosigner Holder = "cosigner"
 )
 
 // Description is a network in words.
 type Description struct {
 	Network string `json:"network"`
 	Signer  string `json:"signer"`
+	// Cosigners are in the file's order.
+	Cosigners []string `json:"cosigners,omitempty"`
 	// Accounts are in the file's order.
 	Accounts []AccountDescription `json:"accounts"`
 	// Names are the apshell aliases and sets the file uses.
@@ -49,14 +54,18 @@ type AccountDescription struct {
 	Rules []Rule `json:"rules"`
 }
 
-// minFalconFee is the least a transaction by an account's Falcon program costs,
-// in microAlgos.
-const minFalconFee = 2_000
+const (
+	// minFalconFee is the least a transaction by an account's Falcon program
+	// costs, in microAlgos.
+	minFalconFee = 2_000
+	// cosignedFee is the most one costs alone that a cosigner signs too.
+	cosignedFee = 4_000
+)
 
 // Describe says what the network means, from what its programs and policies
 // will hold.
 func (n *Network) Describe() Description {
-	d := Description{Network: n.Name, Signer: n.Signer, Names: n.Names}
+	d := Description{Network: n.Name, Signer: n.Signer, Cosigners: n.Cosigners, Names: n.Names}
 	var anchors []string
 	for _, a := range n.Accounts {
 		d.Accounts = append(d.Accounts, AccountDescription{Name: a.Name, Kind: a.Kind, Rules: n.rules(a)})
@@ -67,25 +76,56 @@ func (n *Network) Describe() Description {
 	if len(anchors) > 0 {
 		d.Notes = append(d.Notes, fmt.Sprintf("The rules of %s are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.", and(anchors)))
 	}
-	var short []string
+	var short, shortCosigned, capped []string
 	for _, a := range n.Accounts {
-		if a.MaxFee > 0 && a.MaxFee < minFalconFee {
+		switch {
+		case a.MaxFee == 0:
+		case a.MaxFee < minFalconFee:
 			short = append(short, a.Name)
+		case a.Cosigner != "" && a.MaxFee < cosignedFee:
+			shortCosigned = append(shortCosigned, a.Name)
+		}
+		if len(a.Caps) > 0 {
+			capped = append(capped, a.Name)
 		}
 	}
 	if len(short) > 0 {
 		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s is too low to pay for a transaction, which costs %s ALGO or more with a Falcon key. An account under it can move only in a group that another account pays for.", and(short), asaset.FormatUnits(minFalconFee, 6)))
 	}
+	if len(shortCosigned) > 0 {
+		d.Notes = append(d.Notes, fmt.Sprintf("The fee limit of %s may be too low: a transaction that a cosigner signs too can cost %s ALGO.", and(shortCosigned), asaset.FormatUnits(cosignedFee, 6)))
+	}
+	for _, cosigner := range n.Cosigners {
+		if held := n.heldWith(cosigner); len(held) > 0 {
+			d.Notes = append(d.Notes, fmt.Sprintf("Without %s, nothing can leave %s. If its keys are lost, so is what is there: have its operator back it up before you fund the account.", cosigner, and(held)))
+		}
+	}
 	if slices.ContainsFunc(n.Accounts, func(a *Account) bool { return a.Kind.ruled() }) {
-		d.Notes = append(d.Notes, "No amount is limited. A payment these rules allow still meets the signer's approval, as its operator set it.")
+		amounts := "No amount is limited."
+		if len(capped) > 0 {
+			amounts = fmt.Sprintf("Only a payment of %s has a limit on its amount, and only of the assets named with it. Several payments can add up to more.", and(capped))
+		}
+		d.Notes = append(d.Notes, amounts+" A payment these rules allow still meets the signer's approval, as its operator set it.")
 	}
 	return d
+}
+
+// heldWith are the accounts that can move nothing without cosigner: it signs
+// their payments, and no key alone can rekey them.
+func (n *Network) heldWith(cosigner string) []string {
+	var out []string
+	for _, a := range n.Accounts {
+		if a.Cosigner == cosigner && a.CosignedPayments && a.rekeyRule && len(a.RekeyTo) == 0 {
+			out = append(out, a.Name)
+		}
+	}
+	return out
 }
 
 // Since is what d says that earlier did not: accounts with their new rules, new
 // names and new notes.
 func (d Description) Since(earlier Description) Description {
-	fresh := Description{Network: d.Network, Signer: d.Signer}
+	fresh := Description{Network: d.Network, Signer: d.Signer, Cosigners: d.Cosigners}
 	for _, account := range d.Accounts {
 		i := slices.IndexFunc(earlier.Accounts, func(a AccountDescription) bool { return a.Name == account.Name })
 		if i >= 0 {
@@ -157,10 +197,31 @@ func (a *Account) limits() []Rule {
 	if len(a.OptIn) > 0 {
 		add(HeldByPolicy, "may opt in to %s only", assetNames(a.OptIn))
 	}
+	if a.CosignedPayments {
+		what := "every payment"
+		if len(a.OptIn) > 0 {
+			what = "every payment and opt-in"
+		}
+		add(HeldByProgram, "needs %s to sign %s too", a.Cosigner, what)
+	}
+	for _, limit := range a.Caps {
+		add(HeldByCosigner, "%s signs no payment over %s %s", a.Cosigner, limit.Text, limit.Asset)
+	}
 
 	switch {
+	case a.CosignedRekeys:
+		add(HeldByProgram, "may be rekeyed to any address, if %s signs the rekey too", a.Cosigner)
+		to := "no rekey"
+		if len(a.Exits) > 0 {
+			to = "a rekey only to " + partyNames(a.Exits)
+		}
+		add(HeldByCosigner, "%s signs %s", a.Cosigner, to)
 	case len(a.RekeyTo) > 0:
-		add(HeldByProgram, "may be rekeyed only to %s", partyNames(a.RekeyTo))
+		alone := ""
+		if a.Cosigner != "" {
+			alone = ", which needs no signature of " + a.Cosigner
+		}
+		add(HeldByProgram, "may be rekeyed only to %s%s", partyNames(a.RekeyTo), alone)
 	case a.rekeyRule:
 		add(HeldByProgram, "may never be rekeyed")
 	}

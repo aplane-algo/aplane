@@ -142,7 +142,7 @@ func TestEditCompleter(t *testing.T) {
 		rest  string
 		typed int
 	}{
-		"":           {"network |signer |account |list |remove |show |plan |apply |help |exit ", 0},
+		"":           {"network |signer |cosigner |account |list |remove |show |plan |apply |help |exit ", 0},
 		"s":          {"igner |how ", 1},
 		"  s":        {"igner |how ", 1},
 		"li":         {"st ", 2},

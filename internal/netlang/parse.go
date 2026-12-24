@@ -29,10 +29,10 @@ const (
 	// Header is the first statement, the language's version.
 	Header = "aplane network v1"
 	// guardSuffix makes an anchor's name its guard's.
-	guardSuffix = "-guard"
+	guardSuffix  = "-guard"
+	algoDecimals = 6
 	// maxRekeyTargets is the most addresses a program's rekey-to list holds.
 	maxRekeyTargets = 16
-	microAlgos      = 1_000_000
 )
 
 // ErrInvalid refuses a network file: an *Error, which lists every problem.
@@ -109,11 +109,15 @@ func (k Kind) ruled() bool { return k == KindFalconBounded || k == KindAnchor }
 // yet together.
 type file struct {
 	network, signer named
+	cosigners       []named
 	accounts        []*account
 	byName          map[string]*account
 	sends           []sendStatement
 	rekeys          []rekeyStatement
 	fees            []feeStatement
+	needs           []needStatement
+	caps            []capStatement
+	exits           []exitStatement
 }
 
 // named is a name and the line that gives it.
@@ -139,14 +143,40 @@ type sendStatement struct {
 type rekeyStatement struct {
 	line     int
 	accounts []string
-	// to is empty for accounts that may never be rekeyed.
-	to []string
+	// to is empty for accounts that may never be rekeyed, and for those that may
+	// be rekeyed anywhere with cosigner.
+	to       []string
+	cosigner string
 }
 
 type feeStatement struct {
 	line     int
 	accounts []string
 	max      uint64
+}
+
+// needStatement says whose signature every payment of accounts needs too.
+type needStatement struct {
+	line     int
+	accounts []string
+	cosigner string
+}
+
+// capStatement is the most a cosigner signs for in one payment.
+type capStatement struct {
+	line     int
+	cosigner string
+	amount   string
+	asset    string
+	accounts []string
+}
+
+// exitStatement says where a cosigner lets accounts be rekeyed.
+type exitStatement struct {
+	line     int
+	cosigner string
+	accounts []string
+	to       []string
 }
 
 // reserved are the words that name no account and no alias here, so that no line
@@ -156,11 +186,16 @@ var reserved = []string{"account", "algo", "anyone", "aplane", "cosigner", "each
 // StatementForms are the language's statements, a line each.
 const StatementForms = `  network NAME
   signer NODE
+  cosigner NODE
   account NAMES : ed25519, unrestricted | falcon, unrestricted | falcon, bounded | ed25519 anchor, guarded by falcon
   NAMES may send ASSETS to NAMES | each other | anyone
   NAMES may be rekeyed only to NAMES
   NAMES may never be rekeyed
-  NAMES fee at most N algo`
+  NAMES may be rekeyed anywhere with COSIGNER
+  NAMES fee at most N algo
+  NAMES needs COSIGNER for payments
+  COSIGNER refuses over N ASSET from NAMES
+  COSIGNER allows NAMES to be rekeyed to NAMES`
 
 // parse reads a network file's statements.
 func parse(data []byte) (*file, Problems) {
@@ -236,6 +271,8 @@ func (s *statement) read() bool {
 		return s.only(&s.file.network, apconfig.ValidateNetworkID)
 	case "signer":
 		return s.only(&s.file.signer, apconfig.ValidateClientEndpointAlias)
+	case "cosigner":
+		return s.cosigner()
 	case "account":
 		return s.account()
 	}
@@ -252,10 +289,18 @@ func (s *statement) read() bool {
 			return false
 		}
 		s.file.rekeys = append(s.file.rekeys, rekeyStatement{line: s.line, accounts: names, to: to})
+	case starts(rest, "may", "be", "rekeyed", "anywhere", "with") && len(rest) == 6:
+		s.file.rekeys = append(s.file.rekeys, rekeyStatement{line: s.line, accounts: names, cosigner: rest[5]})
+	case starts(rest, "needs") && len(rest) == 4 && starts(rest[2:], "for", "payments"):
+		s.file.needs = append(s.file.needs, needStatement{line: s.line, accounts: names, cosigner: rest[1]})
+	case starts(rest, "refuses", "over") && len(names) == 1:
+		return s.refuses(names[0], rest[2:])
+	case starts(rest, "allows") && len(names) == 1:
+		return s.allows(names[0], rest[1:])
 	case starts(rest, "may", "never", "be", "rekeyed") && len(rest) == 4:
 		s.file.rekeys = append(s.file.rekeys, rekeyStatement{line: s.line, accounts: names})
 	case starts(rest, "fee", "at", "most") && len(rest) == 5 && rest[4] == "algo":
-		fee, err := parseAlgo(rest[3])
+		fee, err := parseAmount(rest[3], "algo", algoDecimals)
 		if err != nil {
 			s.fail("%v", err)
 			return true
@@ -286,6 +331,54 @@ func (s *statement) only(into *named, check func(string) error) bool {
 		return true
 	}
 	*into = named{name: s.words[1], line: s.line}
+	return true
+}
+
+// cosigner reads a cosigner's line, which a file may have several of.
+func (s *statement) cosigner() bool {
+	var node named
+	if !s.only(&node, apconfig.ValidateClientEndpointAlias) {
+		return false
+	}
+	if node.line == 0 {
+		return true // Refused already.
+	}
+	if slices.Contains(reserved, node.name) {
+		s.fail("a cosigner can't be called %q, a word of the language: rename its endpoint", node.name)
+		return true
+	}
+	if i := slices.IndexFunc(s.file.cosigners, func(c named) bool { return c.name == node.name }); i >= 0 {
+		s.fail("line %d already says cosigner %s", s.file.cosigners[i].line, node.name)
+		return true
+	}
+	s.file.cosigners = append(s.file.cosigners, node)
+	return true
+}
+
+// refuses reads N ASSET from NAMES.
+func (s *statement) refuses(cosigner string, rest []string) bool {
+	if len(rest) < 4 || rest[2] != "from" {
+		return false
+	}
+	accounts, after, ok := list(rest[3:])
+	if !ok || len(after) > 0 {
+		return false
+	}
+	s.file.caps = append(s.file.caps, capStatement{line: s.line, cosigner: cosigner, amount: rest[0], asset: rest[1], accounts: accounts})
+	return true
+}
+
+// allows reads NAMES to be rekeyed to NAMES.
+func (s *statement) allows(cosigner string, rest []string) bool {
+	accounts, rest, ok := list(rest)
+	if !ok || !starts(rest, "to", "be", "rekeyed", "to") {
+		return false
+	}
+	to, after, ok := list(rest[4:])
+	if !ok || len(after) > 0 {
+		return false
+	}
+	s.file.exits = append(s.file.exits, exitStatement{line: s.line, cosigner: cosigner, accounts: accounts, to: to})
 	return true
 }
 
@@ -352,19 +445,19 @@ func starts(words []string, prefix ...string) bool {
 	return len(words) >= len(prefix) && slices.Equal(words[:len(prefix)], prefix)
 }
 
-// parseAlgo reads an amount of ALGO as microAlgos.
-func parseAlgo(text string) (uint64, error) {
+// parseAmount reads an amount of asset, which has decimals, in its base units.
+func parseAmount(text, asset string, decimals int) (uint64, error) {
 	whole, fraction, dotted := strings.Cut(text, ".")
 	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
-	if !digits(whole) || (dotted && (!digits(fraction) || len(fraction) > 6)) || (len(whole) > 1 && whole[0] == '0') {
-		return 0, fmt.Errorf("%q is not an amount of ALGO, such as 0.01, with at most 6 decimals", text)
+	if !digits(whole) || (dotted && (!digits(fraction) || len(fraction) > decimals)) || (len(whole) > 1 && whole[0] == '0') {
+		return 0, fmt.Errorf("%q is not an amount of %s: write digits, with at most %d after a point", text, asset, decimals)
 	}
-	amount, err := strconv.ParseUint(whole+fraction+strings.Repeat("0", 6-len(fraction)), 10, 64)
-	if err != nil || amount > maxSupply {
-		return 0, fmt.Errorf("%s is more ALGO than there is", text)
+	amount, err := strconv.ParseUint(whole+fraction+strings.Repeat("0", decimals-len(fraction)), 10, 64)
+	if err != nil || (asset == "algo" && amount > maxSupply) {
+		return 0, fmt.Errorf("%s is more %s than there is", text, asset)
 	}
 	return amount, nil
 }
 
 // maxSupply is every microAlgo there is.
-const maxSupply = 10_000_000_000 * microAlgos
+const maxSupply = 10_000_000_000 * 1_000_000

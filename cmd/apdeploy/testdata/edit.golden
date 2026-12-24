@@ -113,11 +113,16 @@ Type a statement, and it is added to the file. Tab shows what may come next.
 
   network NAME
   signer NODE
+  cosigner NODE
   account NAMES : ed25519, unrestricted | falcon, unrestricted | falcon, bounded | ed25519 anchor, guarded by falcon
   NAMES may send ASSETS to NAMES | each other | anyone
   NAMES may be rekeyed only to NAMES
   NAMES may never be rekeyed
+  NAMES may be rekeyed anywhere with COSIGNER
   NAMES fee at most N algo
+  NAMES needs COSIGNER for payments
+  COSIGNER refuses over N ASSET from NAMES
+  COSIGNER allows NAMES to be rekeyed to NAMES
 
   list       the file's lines, numbered
   remove N   take line N out
