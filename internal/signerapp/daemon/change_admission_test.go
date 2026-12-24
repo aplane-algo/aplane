@@ -127,7 +127,7 @@ func TestEveryKindOfFilingWaitsForTheOperator(t *testing.T) {
 			mine := generateAs(t, server, deployer, "mine")
 			filing := kindFilings(t, base, mine)[kind]
 			filing.RequestID = "r1"
-			ctx := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleClient, deployer, "builder", &auth.Revocation{}))
+			ctx := deployerContext(deployer)
 			before := currentOperationID(t, server)
 			filed := server.adminServices().adminApp().FileChange(ctx, filing)
 			if !filed.Success {
@@ -264,7 +264,7 @@ func TestEveryKindOfFilingIsRefusedLockedOrInRecovery(t *testing.T) {
 				mine := generateAs(t, server, deployer, "mine")
 				filing := kindFilings(t, base, mine)[kind]
 				state.enter(server)
-				ctx := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleClient, deployer, "builder", &auth.Revocation{}))
+				ctx := deployerContext(deployer)
 				result := server.adminServices().adminApp().FileChange(ctx, filing)
 				if result.Success || result.Code != state.code || result.Change.ID != "" {
 					t.Fatalf("filing = %+v, want %s", result, state.code)
@@ -289,7 +289,7 @@ func TestAFilingNeedsTheNodesBase(t *testing.T) {
 	base := policyBase(t, server, deployer)
 	before := currentOperationID(t, server)
 	server.productRuntime().SetVerifiedPolicyState(nil, nil, nil)
-	ctx := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleClient, deployer, "builder", &auth.Revocation{}))
+	ctx := deployerContext(deployer)
 	result := server.adminServices().adminApp().FileChange(ctx, kindFilings(t, base, "")[changequeue.KindReference])
 	if result.Success || result.Code != protocol.ResultCodePolicyUnavailable {
 		t.Fatalf("filing = %+v", result)

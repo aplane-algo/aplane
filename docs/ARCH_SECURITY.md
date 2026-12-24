@@ -1164,7 +1164,12 @@ A key that only signs never needs the flag.
   revocation does. One that fails before its rename changes nothing: for
   "off", the key may still deploy, and the answer says so. One that fails after
   it is in effect, reported as applied but not durable, and published again by
-  the next registry operation; until then a crash can take it back.
+  the next registry operation; until then a crash can take it back. When the
+  file cannot be read back after the failure, the node refuses every key until
+  it can, and a flag being turned on is reported as failed and left out of
+  the registry written then, so it does not take effect later.
+- **The answer** says whether the key may deploy now, after a failure too, and
+  that a change in effect is not yet saved for certain.
 
 The grant and its removal are modeled in
 [`formal/change_queue.tla`](formal/change_queue.tla) (CQ6, CQ13).

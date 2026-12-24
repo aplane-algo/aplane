@@ -4,9 +4,11 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,6 +34,12 @@ func setDeploy(server *Signer, fingerprint string, mayDeploy bool) error {
 		return errors.New("the answer is not what was asked")
 	}
 	return err
+}
+
+// deployerContext is a request's context from the client key with
+// fingerprint, past its route's admission.
+func deployerContext(fingerprint string) context.Context {
+	return auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleClient, fingerprint, "builder", &auth.Revocation{}))
 }
 
 func requireDeployNotAllowed(t *testing.T, what, fingerprint string, w *httptest.ResponseRecorder) {
@@ -143,47 +151,132 @@ func TestEnrollingStartsWithoutTheGrant(t *testing.T) {
 	}
 }
 
-// A filing the routes admitted while the key could deploy, still waiting for
-// the store mutation lock when the operator takes the grant away, is refused,
-// and files nothing.
-func TestAWaitingFilingIsRefusedOnceTheKeyMayNotDeploy(t *testing.T) {
-	server, _, deployer := routeTestSigner(t)
-	useTestAuditLog(t, server)
-	base := policyBase(t, server, deployer)
-	mine := generateAs(t, server, deployer, "mine")
-	request := proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`))
-	fileOnce := make(chan *httptest.ResponseRecorder, 1)
-	off := make(chan error, 1)
+// A filing of each kind, and a withdrawal, that the routes admitted while the
+// key could deploy, still waiting for the store mutation lock when the
+// operator takes the grant away, is refused, files nothing, and reads no
+// asset.
+func TestAWaitingRequestIsRefusedOnceTheKeyMayNotDeploy(t *testing.T) {
+	for _, name := range []string{"policies filing", "asset filing", "reference filing", "withdrawal"} {
+		t.Run(name, func(t *testing.T) {
+			server, _, deployer, node := assetTestSigner(t)
+			useTestAuditLog(t, server)
+			app := server.adminServices().adminApp()
+			mine := generateAs(t, server, deployer, "mine")
+			filings := kindFilings(t, policyBase(t, server, deployer), mine)
+			ctx := deployerContext(deployer)
+			request := func() adminproto.ChangeResult {
+				return app.FileChange(ctx, filings[changequeue.Kind(strings.TrimSuffix(name, " filing"))])
+			}
+			before := 0
+			if name == "withdrawal" {
+				filed := app.FileChange(ctx, filings[changequeue.KindPolicies])
+				if !filed.Success {
+					t.Fatalf("filing = %+v", filed)
+				}
+				before = 1
+				request = func() adminproto.ChangeResult { return app.WithdrawChange(ctx, filed.Change.ID) }
+			}
+			reads := node.readCount()
+			replied := make(chan adminproto.ChangeResult, 1)
+			off := make(chan error, 1)
 
-	server.storeMutationLock.Lock()
-	go func() { fileOnce <- serveAs(server, deployer, http.MethodPost, "/changes", request) }()
-	select {
-	case w := <-fileOnce:
-		server.storeMutationLock.Unlock()
-		t.Fatalf("the filing did not wait: %d %s", w.Code, w.Body.String())
-	case <-time.After(500 * time.Millisecond):
-	}
-	go func() { off <- setDeploy(server, deployer, false) }()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		if entry, _ := server.productRuntime().EnrolledKey(auth.RoleClient, deployer); !entry.MayDeploy {
-			break
-		}
-		if time.Now().After(deadline) {
+			server.storeMutationLock.Lock()
+			go func() { replied <- request() }()
+			select {
+			case result := <-replied:
+				server.storeMutationLock.Unlock()
+				t.Fatalf("the request did not wait: %+v", result)
+			case <-time.After(200 * time.Millisecond):
+			}
+			go func() { off <- setDeploy(server, deployer, false) }()
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+				if entry, _ := server.productRuntime().EnrolledKey(auth.RoleClient, deployer); !entry.MayDeploy {
+					break
+				}
+				if time.Now().After(deadline) {
+					server.storeMutationLock.Unlock()
+					t.Fatal("the grant is not taken away while the lock is held")
+				}
+			}
 			server.storeMutationLock.Unlock()
-			t.Fatal("the grant is not taken away while the lock is held")
-		}
+			if result := <-replied; result.Success || result.Code != protocol.ResultCodeDeployNotAllowed || !strings.Contains(result.Error, deployer) {
+				t.Fatalf("the waiting request = %+v, want deploy_not_allowed naming the key", result)
+			}
+			if err := <-off; err != nil {
+				t.Fatal(err)
+			}
+			q, err := server.productRuntime().Changes(time.Now())
+			if err != nil || len(q.Records()) != before || (before == 1 && q.Records()[0].State != changequeue.StateRevoked) {
+				t.Fatalf("the refused request left %+v (%v)", q.Records(), err)
+			}
+			if got := node.readCount(); got != reads {
+				t.Fatalf("the refused request read %d asset(s)", got-reads)
+			}
+		})
 	}
-	server.storeMutationLock.Unlock()
-	requireDeployNotAllowed(t, "the waiting filing", deployer, <-fileOnce)
-	if err := <-off; err != nil {
+}
+
+// An asset filing whose key loses the grant while the asset is read is
+// refused once it is, and files nothing.
+func TestAnAssetFilingIsRefusedOnceTheKeyMayNotDeployDuringTheRead(t *testing.T) {
+	server, _, deployer, node := assetTestSigner(t)
+	useTestAuditLog(t, server)
+	gate, reading := make(chan struct{}), make(chan struct{})
+	node.set(func(a *algodAssets) { a.gate, a.reading = gate, reading })
+	replied := make(chan adminproto.ChangeResult, 1)
+	go func() {
+		replied <- server.adminServices().adminApp().FileChange(deployerContext(deployer), adminproto.FileChangeRequest{
+			Kind: string(changequeue.KindAsset), Asset: adminproto.LookupASARequest{Network: "testnet", AssetID: 777}})
+	}()
+	<-reading
+	err := setDeploy(server, deployer, false)
+	close(gate)
+	if result := <-replied; err != nil || result.Success || result.Code != protocol.ResultCodeDeployNotAllowed {
+		t.Fatalf("the filing = %+v (off: %v), want deploy_not_allowed", result, err)
+	}
+	if q, err := server.productRuntime().Changes(time.Now()); err != nil || len(q.Records()) != 0 {
+		t.Fatalf("the refused filing left %+v (%v)", q.Records(), err)
+	}
+}
+
+// A grant whose registry write fails with the file unreadable is reported
+// failed, and never takes effect: not when the file reads again, whatever the
+// operator asked meanwhile, and not by another key's request.
+func TestAGrantThatFailedOnAnUnreadableRegistryNeverTakesEffect(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads mode 000 files")
+	}
+	server, client, _ := routeTestSigner(t)
+	auditPath := useTestAuditLog(t, server)
+	if err := setDeploy(server, client, false); err != nil {
 		t.Fatal(err)
 	}
-	q, err := server.productRuntime().Changes(time.Now())
-	if err != nil {
+	changes := len(auditEntries(t, auditPath, "CLIENT_DEPLOY_CHANGED"))
+	path := server.productRuntime().RegistryPath(auth.RoleClient)
+	failRenameAfter(t, filepath.Base(path), 0)
+	if err := os.Chmod(path, 0o000); err != nil {
 		t.Fatal(err)
 	}
-	if records := q.Records(); len(records) != 0 {
-		t.Fatalf("the refused filing left %+v", records)
+	if err := setDeploy(server, client, true); err == nil || errors.Is(err, productruntime.ErrAppliedNotDurable) || !strings.Contains(err.Error(), "was not allowed to deploy") {
+		t.Fatalf("on = %v, want it refused", err)
+	}
+	if err := setDeploy(server, client, false); err == nil || !strings.Contains(err.Error(), "may not deploy now") {
+		t.Fatalf("off while the registry is unreadable = %v", err)
+	}
+
+	fsutil.TestHook = nil
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.enrollmentService().Request(testClientKey(t), auth.RoleClient, "someone", ""); err != nil {
+		t.Fatal(err)
+	}
+	if entry, enrolled := server.productRuntime().EnrolledKey(auth.RoleClient, client); !enrolled || entry.MayDeploy {
+		t.Fatalf("once the registry reads again: enrolled %v, may deploy %v", enrolled, entry.MayDeploy)
+	}
+	requireDeployNotAllowed(t, "the key", client, serveAs(server, client, http.MethodGet, "/policy/context", nil))
+	if got := len(auditEntries(t, auditPath, "CLIENT_DEPLOY_CHANGED")); got != changes {
+		t.Fatalf("%d change(s) audited for a grant that failed", got-changes)
 	}
 }
 

@@ -235,3 +235,39 @@ func TestRevocationHoldsWhenItsRepublishFailsAgain(t *testing.T) {
 		t.Fatalf("authorized_keys still lists the revoked key (read error %v)", err)
 	}
 }
+
+// A grant to deploy whose registry file could not be read back is reported as
+// failed, not as applied, and never takes effect once the file reads again,
+// whether the repair left the registry with the grant or without it.
+func TestAGrantDuringAnUnreadableRegistryNeverTakesEffect(t *testing.T) {
+	for _, landed := range []bool{false, true} {
+		ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+		key, other := testSSHKey(t), testSSHKey(t)
+		fingerprint, path := ssh.FingerprintSHA256(key), ir.RegistryPath(auth.RoleClient)
+		if _, err := enrollClient(ir, key, "builder"); err != nil {
+			t.Fatal(err)
+		}
+		repaired, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if landed {
+			repaired = append([]byte("aplane-deploy "), repaired...)
+		}
+		failSyncAndCorrupt(t, path)
+		if applied, err := ir.SetClientDeploy(fingerprint, true); applied || err == nil || errors.Is(err, ErrAppliedNotDurable) {
+			t.Fatalf("SetClientDeploy(on) whose file could not be read back = %v, %v; want a failure, not applied", applied, err)
+		}
+		if err := os.WriteFile(path, repaired, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := enrollClient(ir, other, "other"); err != nil {
+			t.Fatal(err)
+		}
+		entry, enrolled := ir.EnrolledKey(auth.RoleClient, fingerprint)
+		file, err := os.ReadFile(path)
+		if err != nil || !enrolled || entry.MayDeploy || strings.Contains(string(file), "aplane-deploy") {
+			t.Fatalf("landed %v: once the file reads again: enrolled %v, may deploy %v, file %q (%v)", landed, enrolled, entry.MayDeploy, file, err)
+		}
+	}
+}

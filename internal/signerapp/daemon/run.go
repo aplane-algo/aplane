@@ -234,7 +234,10 @@ func Run(dataDir string) int {
 	// on the operator, which the daemon alone writes. Both load before the
 	// admin listener starts, so no admin operation reads them unloaded: a
 	// revocation would otherwise find no client enrolled.
-	if err := ir.LoadRegistries(); err != nil {
+	switch err := ir.LoadRegistries(); {
+	case errors.Is(err, productruntime.ErrRegistriesNotSynced):
+		logWarnf("enrolled key registries: %v", err)
+	case err != nil:
 		logErrorf("enrolled key registries: %v", err)
 		return 1
 	}

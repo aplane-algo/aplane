@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
@@ -840,7 +842,8 @@ type roleRegistry struct {
 	// meanwhile is a placeholder that refuses every key and is never
 	// published; the next operation on the registry waits for the file to
 	// be readable and then publishes intended, so what was reported is what
-	// the file ends up holding.
+	// the file ends up holding. A grant to deploy is the exception: it is
+	// reported as failed, and intended is the registry without it.
 	intended *clientregistry.Registry
 }
 
@@ -878,9 +881,18 @@ var ErrRoleMismatch = errors.New("the waiting request asks for another role")
 // operator was shown the request, and they recognise who asks by the label.
 var ErrLabelChanged = errors.New("the waiting request carries another label")
 
+// ErrRegistriesNotSynced reports registries that loaded, and are served,
+// but whose directory did not sync: a crash could still take back what they
+// hold, so the next operation on each publishes it again first.
+var ErrRegistriesNotSynced = errors.New("the enrolled key registries loaded but their directory did not sync, so a crash could undo their last change; until a sync succeeds, changes to them are refused")
+
+func (ir *Runtime) registriesDir() string {
+	return filepath.Join(ir.keyPaths.ProductDir(), ".ssh")
+}
+
 // RegistryPath returns the product store's registry file for role.
 func (ir *Runtime) RegistryPath(role auth.Role) string {
-	return filepath.Join(ir.keyPaths.ProductDir(), ".ssh", registryFiles[role])
+	return filepath.Join(ir.registriesDir(), registryFiles[role])
 }
 
 // LoadRegistries loads and validates every role's registry. A rejected file
@@ -890,6 +902,15 @@ func (ir *Runtime) RegistryPath(role auth.Role) string {
 // key's role. The files are read only here, at startup: afterwards the
 // daemon is their only writer and an external edit takes effect at the next
 // start.
+//
+// A file loaded may be a write whose directory sync failed before a restart
+// with no power loss, which a crash could still take back, so the registries
+// count as durable only once their directory is synced. Until then they are
+// installed as unsynced, as after a failed write: the next operation on each
+// publishes it again before it answers. The enrollment queue's file is in the
+// same directory, so the same holds for it. ErrRegistriesNotSynced is then
+// returned for the caller to report. A store with no such directory has
+// neither file, so nothing to sync.
 func (ir *Runtime) LoadRegistries() error {
 	loaded := make(map[auth.Role]*roleRegistry, len(registryFiles))
 	for _, role := range auth.Roles() {
@@ -902,9 +923,20 @@ func (ir *Runtime) LoadRegistries() error {
 		}
 		loaded[role] = &roleRegistry{view: reg}
 	}
+	syncErr := fsutil.SyncDir(ir.registriesDir())
+	if errors.Is(syncErr, fs.ErrNotExist) {
+		syncErr = nil
+	}
+	for _, rr := range loaded {
+		rr.unsynced = syncErr != nil
+	}
 	ir.clientsMu.Lock()
 	ir.registries = loaded
+	ir.pendingUnsynced = syncErr != nil
 	ir.clientsMu.Unlock()
+	if syncErr != nil {
+		return fmt.Errorf("%w: %w", ErrRegistriesNotSynced, syncErr)
+	}
 	return nil
 }
 
@@ -1073,6 +1105,16 @@ func addsKey(current, next *clientregistry.Registry) bool {
 	return false
 }
 
+// addsGrant reports whether next lets a key deploy that current does not.
+func addsGrant(current, next *clientregistry.Registry) bool {
+	for _, entry := range next.Entries() {
+		if held, _ := current.LookupFingerprint(entry.Fingerprint); entry.MayDeploy && !held.MayDeploy {
+			return true
+		}
+	}
+	return false
+}
+
 // ensureRegistryDurableLocked re-publishes role's registry left by an
 // earlier failed write, so nothing is acknowledged on the strength of the
 // unsynced file: neither a retried change nor an answer that reads the
@@ -1124,10 +1166,17 @@ func (ir *Runtime) publishRegistryFileLocked(role auth.Role, reg *clientregistry
 		if loadErr != nil {
 			// The file holds the old registry or reg, and which cannot be
 			// known: refuse every key until it can be read, and commit to
-			// reg, which the next operation on the registry publishes.
-			rr.view, _ = clientregistry.Parse(nil)
+			// reg, which the next operation on the registry publishes. A
+			// grant to deploy commits to the old one instead: it is not in
+			// effect now, so it is reported failed and must not take effect
+			// once the file reads again.
+			applied = !addsGrant(rr.view, reg)
 			rr.intended = reg
-			return true, fmt.Errorf("%w (registry unreadable after the failed publish, all %s keys refused until it is repaired: %v)", err, role, loadErr)
+			if !applied {
+				rr.intended = rr.view
+			}
+			rr.view, _ = clientregistry.Parse(nil)
+			return applied, fmt.Errorf("%w (registry unreadable after the failed publish, all %s keys refused until it is repaired; if the daemon restarts before then, what the file holds decides, so check it: %v)", err, role, loadErr)
 		}
 		rr.view = reloaded
 		rr.intended = nil
@@ -1240,6 +1289,7 @@ func (ir *Runtime) PendingEnrollmentsPath() string {
 
 // LoadEnrollmentQueue loads the persisted enrollment requests. Like the
 // registry it is read only at startup; the daemon is its only writer.
+// LoadRegistries, which runs first, syncs its directory.
 func (ir *Runtime) LoadEnrollmentQueue() error {
 	q, err := enrollqueue.Load(ir.PendingEnrollmentsPath(), time.Now())
 	if err != nil {

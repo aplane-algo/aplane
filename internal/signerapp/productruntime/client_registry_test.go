@@ -708,3 +708,59 @@ func TestApproveEnrollmentRefusesAnotherLabel(t *testing.T) {
 		})
 	}
 }
+
+// A restart after a registry write whose directory sync failed syncs the
+// directory before the registry counts as durable: until a sync succeeds the
+// key's state is served, and asking for it again is not answered as done.
+func TestLoadRegistriesSyncsBeforeItCountsAsDurable(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	if err := New(Config{KeyPaths: paths}).LoadRegistries(); err != nil {
+		t.Fatalf("a store without a registry = %v", err)
+	}
+	ir := New(Config{KeyPaths: paths})
+	key := testSSHKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	if _, err := enrollClient(ir, key, "builder"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ir.SetClientDeploy(fingerprint, true); err != nil {
+		t.Fatal(err)
+	}
+	dir, failing, synced := filepath.Dir(ir.RegistryPath(auth.RoleClient)), true, 0
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		if op != fsutil.OpDirSync || path != dir {
+			return nil
+		}
+		if failing {
+			return errors.New("injected dir sync failure")
+		}
+		synced++
+		return nil
+	}
+	defer func() { fsutil.TestHook = nil }()
+	if applied, err := ir.SetClientDeploy(fingerprint, false); !applied || !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("off = %v, %v; want applied and not durable", applied, err)
+	}
+
+	restarted := New(Config{KeyPaths: paths})
+	if err := restarted.LoadRegistries(); !errors.Is(err, ErrRegistriesNotSynced) || !enrolledAs(restarted, auth.RoleClient, key) {
+		t.Fatalf("LoadRegistries() while the directory does not sync = %v, enrolled %v; want it served and reported", err, enrolledAs(restarted, auth.RoleClient, key))
+	}
+	if _, err := restarted.SetClientDeploy(fingerprint, false); err == nil {
+		t.Fatal("off asked again was answered as done though a crash could bring the grant back")
+	}
+	if err := restarted.LoadEnrollmentQueue(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := restarted.RejectEnrollment(fingerprint); err == nil || errors.Is(err, enrollqueue.ErrNotPending) {
+		t.Fatalf("a rejection answered from a queue that is not durable = %v", err)
+	}
+	failing = false
+	if _, err := restarted.SetClientDeploy(fingerprint, false); err != nil || synced == 0 {
+		t.Fatalf("off once the directory syncs = %v, %d sync(s)", err, synced)
+	}
+	synced = 0
+	if err := New(Config{KeyPaths: paths}).LoadRegistries(); err != nil || synced != 1 {
+		t.Fatalf("LoadRegistries() = %v, %d sync(s), want 1", err, synced)
+	}
+}
