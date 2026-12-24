@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -19,7 +21,6 @@ var (
 	callStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
 	selectedStyle = lipgloss.NewStyle().Reverse(true)
 	noticeStyle   = lipgloss.NewStyle().Italic(true).Foreground(lipgloss.Color("244"))
-	stepsStyle    = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).BorderForeground(lipgloss.Color("11")).PaddingLeft(1)
 	blockStyle    = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).BorderForeground(lipgloss.Color("244")).PaddingLeft(1)
 	consentStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("11")).Padding(0, 1)
 	questionStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("14")).Padding(0, 1)
@@ -199,9 +200,6 @@ func (w *window) renderCall(i int, item *entry, body int) string {
 		}
 		parts = append(parts, indent("  "+strings.ReplaceAll(blockStyle.Width(body-4).Render(detail), "\n", "\n  ")))
 	}
-	if view.Steps != "" {
-		parts = append(parts, indent(stepsStyle.Width(body-2).Render(view.Steps)))
-	}
 	return strings.Join(parts, "\n")
 }
 
@@ -263,4 +261,35 @@ func markdown(text string, width int) string {
 func inline(line string) string {
 	line = codePattern.ReplaceAllStringFunc(line, func(match string) string { return codeStyle.Render(match[1 : len(match)-1]) })
 	return boldPattern.ReplaceAllStringFunc(line, func(match string) string { return boldStyle.Render(match[2 : len(match)-2]) })
+}
+
+// cutOffText is what the person is told of a reply cut off at the output
+// limit.
+func cutOffText(e modelask.CutOff) string {
+	text := "The model's reply was cut off at the provider's output limit, so it was not kept"
+	switch {
+	case e.Calls == 1:
+		text += " and its call did not run"
+	case e.Calls > 1:
+		text += fmt.Sprintf(" and none of its %d calls ran", e.Calls)
+	}
+	return text + ". The model was asked to write less in one reply."
+}
+
+// tooManyCallsText is what the person is told of a reply that asked for
+// more calls than the turn had left.
+func tooManyCallsText(e modelask.TooManyCalls) string {
+	return fmt.Sprintf("The model's reply asked for %d tool calls with %d left in the turn, so it was not kept and none of them ran. The model was asked to make fewer.", e.Calls, e.Left)
+}
+
+// modelText is the model's text as it is shown: escaped, its Unicode
+// spaces, such as the narrow no-break spaces some models put between
+// numbers and units, as plain spaces, so they are not escaped too.
+func modelText(text string) string {
+	return termsafe.Lines(strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Zs, r) {
+			return ' '
+		}
+		return r
+	}, strings.TrimSpace(text)))
 }

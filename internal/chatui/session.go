@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package chatui is a chat with a model, in a terminal window or line by
-// line, over a host's session. It renders the session's events and what
+// Package chatui is a chat with a model, in a terminal window, over a host's
+// session. It renders the session's events and what
 // the host gives it to show; what a turn does, what the person agrees to
 // and what each tool call means are the host's.
 package chatui
@@ -15,7 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/modelask"
 )
 
-// Session is a host's chat, as the window and plain mode drive it. Consent,
+// Session is a host's chat, as the window drives it. Consent,
 // Send and a command's Run each run on a goroutine of their own, one at a
 // time; the window calls the rest whenever it draws, while a turn or a
 // command runs too, so a host guards what they read.
@@ -68,9 +68,6 @@ type Question struct {
 	Text string
 	// Prompt is the question itself.
 	Prompt string
-	// FromTop shows a question taller than the window from its beginning, for
-	// text to be read in order. Any other is shown from its end.
-	FromTop bool
 }
 
 var (
@@ -100,8 +97,6 @@ type CallView struct {
 	Line, Outcome string
 	// Detail is what an expanded call shows: its arguments and result.
 	Detail string
-	// Steps is what the call's result asks of people, highlighted.
-	Steps string
 }
 
 // Command is a host's command, typed as a line starting with "/". None

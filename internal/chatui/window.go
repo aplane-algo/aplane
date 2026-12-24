@@ -20,6 +20,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/clientlog"
 	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -193,7 +194,8 @@ func newWindow(ctx context.Context, session Session) *window {
 	composer.Placeholder = composerPlaceholder
 	composer.ShowLineNumbers = false
 	composer.Prompt = "> "
-	composer.CharLimit = maxLine
+	// No message longer fits in a request.
+	composer.CharLimit = jsonrpc.MaxCompleteBytes
 	composer.MaxHeight = 0
 	composer.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
 	composer.SetHeight(composerRows)
@@ -399,9 +401,8 @@ func (w *window) ask(ctx context.Context, q Question) (bool, error) {
 	}
 }
 
-// raise shows a question below the transcript, its end in view unless it is
-// FromTop: what is nearest the prompt, which the host writes last, is seen
-// first. The composer keeps its message for after, and takes no keys meanwhile.
+// raise shows a question below the transcript, its end in view: what is nearest
+// the prompt, which the host writes last, is seen first. The composer keeps its message for after, and takes no keys meanwhile.
 func (w *window) raise(q *question) tea.Cmd {
 	if w.asked != nil {
 		w.asked.answer <- reply{err: ErrQuestionClosed}
@@ -409,10 +410,6 @@ func (w *window) raise(q *question) tea.Cmd {
 	w.asked, w.picked, w.transcriptKeys, w.selected = q, 0, false, -1
 	w.refresh()
 	w.viewport.GotoBottom()
-	if q.FromTop {
-		// The end stays in view when all of it fits.
-		w.viewport.SetYOffset(min(w.viewport.YOffset, q.top))
-	}
 	w.syncQuestionHint()
 	if w.state == windowLeaving {
 		return nil

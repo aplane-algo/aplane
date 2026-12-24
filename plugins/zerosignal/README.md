@@ -187,7 +187,7 @@ hold or a block refuses a turn before anything is read.
 ## Provider status
 
 The host asks for `providerStatus` before each ask or chat turn, and for
-`apdeploy chat`'s `/balance`. Besides the settings, it reports `balance`,
+`/balance` in a chat. Besides the settings, it reports `balance`,
 the payer's USDC (0 when frozen or not opted in), which the host only
 shows. The balance is read from mainnet through the SDK's default algod
 endpoint, bounded to 5 seconds, once a minute at most and again after any

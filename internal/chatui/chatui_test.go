@@ -85,7 +85,7 @@ func (f *fakeSession) Call(started modelask.CallStarted, finished *modelask.Call
 	name := termsafe.Line(started.Name)
 	view := CallView{Line: name}
 	if finished != nil {
-		view.Outcome, view.Detail, view.Steps = "done", "DETAIL of "+name, "STEP for the operator"
+		view.Outcome, view.Detail = "done", "DETAIL of "+name
 	}
 	return view
 }
@@ -291,14 +291,14 @@ func TestWindowLeavesWhenTheConsentIsDeclined(t *testing.T) {
 func TestWindowFitsItsFloor(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
 		session := &fakeSession{t: t, header: [2]string{"signer ok · cosigner ok", "provider · model · TEE required"}, status: "context 3%",
-			turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers(strings.Repeat("A long answer that wraps. ", 12), "deployment_plan")}}
+			turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers(strings.Repeat("A long answer that wraps. ", 12), "reference")}}
 		p := agreed(t, session, size[0], size[1])
 		p.typed("Hello?")
 		p.keys(enter)
 		p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
 		screen := p.w.View()
 		requireFits(t, screen, size[0], size[1])
-		for _, want := range []string{"signer ok", "TEE required", "context 3%", "deployment_plan", "STEP for the operator"} {
+		for _, want := range []string{"signer ok", "TEE required", "context 3%", "reference"} {
 			if !strings.Contains(screen, want) {
 				t.Errorf("%dx%d: the screen lacks %q:\n%s", size[0], size[1], want, screen)
 			}
@@ -336,7 +336,7 @@ func TestWindowScrolls(t *testing.T) {
 // Tab gives the transcript the keys; enter shows a call whole, and again
 // hides it.
 func TestWindowExpandsACall(t *testing.T) {
-	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Done.", "node_status", "deployment_plan")}}
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Done.", "execute", "reference")}}
 	p := agreed(t, session, 80, 24)
 	p.typed("Plan it.")
 	p.keys(enter)
@@ -346,7 +346,7 @@ func TestWindowExpandsACall(t *testing.T) {
 	}
 	p.keys(tab, up, enter)
 	screen := p.w.View()
-	if !strings.Contains(screen, "DETAIL of node_status") || strings.Contains(screen, "DETAIL of deployment_plan") {
+	if !strings.Contains(screen, "DETAIL of execute") || strings.Contains(screen, "DETAIL of reference") {
 		t.Fatalf("expanding the first call:\n%s", screen)
 	}
 	requireFits(t, screen, 80, 24)
@@ -382,10 +382,10 @@ func TestWindowComposer(t *testing.T) {
 	p.until("the second answer", func() bool { return p.idle() && len(session.sent) == 2 })
 
 	// A command is the host's, and is not sent.
-	p.typed("/where deployment.yaml")
+	p.typed("/where pay.js")
 	p.keys(enter)
 	p.until("the command", func() bool { return p.idle() && len(session.ran) == 1 })
-	if !strings.Contains(p.w.View(), "STANDS deployment.yaml") || len(session.sent) != 2 {
+	if !strings.Contains(p.w.View(), "STANDS pay.js") || len(session.sent) != 2 {
 		t.Fatalf("the command ran %q and the screen:\n%s", session.ran, p.w.View())
 	}
 	p.typed("/help")
@@ -533,7 +533,7 @@ func TestWindowKeepsTheLeavePromptWhileATurnRuns(t *testing.T) {
 	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
 		func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
 			<-release
-			observe(modelask.CallStarted{ID: "1", Name: "node_status"})
+			observe(modelask.CallStarted{ID: "1", Name: "execute"})
 			observe(modelask.RoundStarted{Round: 2})
 			<-ctx.Done()
 			return &Turn{}, nil
@@ -602,6 +602,22 @@ func TestWindowSaysAReplyWasCutOff(t *testing.T) {
 	for _, want := range []string{"so it was not kept and its call did not run", "asked for 9 tool calls with 3 left in the turn"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("the screen lacks %q:\n%s", want, screen)
+		}
+	}
+}
+
+// The model's text is escaped, its Unicode spaces shown as spaces, and a reply
+// that was not kept is told with the calls of it that did not run.
+func TestTextShownToThePerson(t *testing.T) {
+	for got, want := range map[string]string{
+		modelText(" 5\u202fALGO\x1b[2J\n"):                         `5 ALGO\x1b[2J`,
+		cutOffText(modelask.CutOff{}):                              "so it was not kept. The model",
+		cutOffText(modelask.CutOff{Calls: 1}):                      "and its call did not run.",
+		cutOffText(modelask.CutOff{Calls: 3}):                      "and none of its 3 calls ran.",
+		tooManyCallsText(modelask.TooManyCalls{Calls: 9, Left: 2}): "asked for 9 tool calls with 2 left",
+	} {
+		if !strings.Contains(got, want) || strings.Contains(got, "\x1b") {
+			t.Errorf("%q lacks %q", got, want)
 		}
 	}
 }

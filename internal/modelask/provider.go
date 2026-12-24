@@ -227,12 +227,12 @@ func PayerText(payer *jsonrpc.ProviderPayer) string {
 	}
 	asset := termsafe.Line(payer.Asset)
 	return fmt.Sprintf("The payer %s on %s: balance %s. The provider lets it spend %s %s a turn and %s %s a day.",
-		payer.Address, termsafe.Line(payer.Network), BalanceRead(payer),
+		payer.Address, termsafe.Line(payer.Network), balanceRead(payer),
 		AmountText(payer.PerAskLimit, payer.Decimals), asset, AmountText(payer.DailyLimit, payer.Decimals), asset)
 }
 
-// BalanceRead is payer's balance as the provider last read it, or unknown.
-func BalanceRead(payer *jsonrpc.ProviderPayer) string {
+// balanceRead is payer's balance as the provider last read it, or unknown.
+func balanceRead(payer *jsonrpc.ProviderPayer) string {
 	if text, ok := BalanceText(payer); ok {
 		return text + ", as the provider last read it"
 	}
