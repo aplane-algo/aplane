@@ -113,6 +113,7 @@ internal/apdeployapp.UnresolvedCode partial
 internal/apdeployapp.UnresolvedCode placeholders
 internal/apdeployapp.UnresolvedCode policy_unreadable
 internal/apdeployapp.WarningCode (WarningNamesAuthorizer)
+internal/apdeployapp.WarningCode recovery_key_shut
 internal/apdeployapp.WarningCode recovery_rekey_refused
 internal/apdeployapp.WarningCode reference_other_name
 internal/apdeployapp.WarningCode rejected_document

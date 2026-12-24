@@ -444,6 +444,17 @@ func ruleOf(result policyauthor.TryResult) string {
 	return result.RuleID
 }
 
+// rulesOf names every rule that refuses, once each.
+func rulesOf(result policyauthor.TryResult) string {
+	var rules []string
+	for _, violation := range result.Violations {
+		if !slices.Contains(rules, violation.RuleID) {
+			rules = append(rules, violation.RuleID)
+		}
+	}
+	return strings.Join(rules, ", ")
+}
+
 // rekeyList is a matched key's rekey-to list, expanded: every key its
 // parameters name exists. A program without a list has none, whatever its
 // template calls a parameter.
@@ -573,6 +584,7 @@ type recoveryRekey struct {
 // tryRecovery warns, once for each reason, of the rekeys of account, which the
 // file names name, to r's list that r's policy refuses on networks.
 func (p *planner) tryRecovery(r recoveryRekey, subject, name, account string, networks []string) {
+	p.noteRecovered(r, name, account, networks)
 	type refusal struct{ targets, networks []string }
 	refusals := map[string]*refusal{}
 	var reasons []string
@@ -592,11 +604,7 @@ func (p *planner) tryRecovery(r recoveryRekey, subject, name, account string, ne
 			if err != nil || result.Outcome != policyeval.Reject {
 				continue
 			}
-			var rules []string
-			for _, violation := range result.Violations {
-				rules = add(rules, violation.RuleID)
-			}
-			reason := strings.Join(rules, ", ")
+			reason := rulesOf(result)
 			if refusals[reason] == nil {
 				refusals[reason] = &refusal{}
 				reasons = append(reasons, reason)

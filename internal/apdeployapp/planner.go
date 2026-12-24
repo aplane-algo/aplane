@@ -57,6 +57,8 @@ type planner struct {
 	// adds to it, for local checks only.
 	provisional map[string]*policycontext.Context
 	networks    map[string]bool
+	// recovered are the accounts that can be rekeyed to each declared key.
+	recovered map[deployment.KeyID][]recoveredAccount
 	// run is the apply this plan is a step of, or nil.
 	run *applyRun
 	// lookUpAssets has the plan look up each asset it proposes.
@@ -79,6 +81,7 @@ func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal st
 		nodes: map[string]*NodeSummary{}, views: map[string]*nodeView{}, clients: map[string]*signerclient.Client{},
 		patience: map[string]time.Duration{}, chainReads: map[string]int{},
 		ops: map[string]*Op{}, documents: map[string][]desiredDocument{}, provisional: map[string]*policycontext.Context{}, networks: map[string]bool{},
+		recovered: map[deployment.KeyID][]recoveredAccount{},
 	}
 	for _, target := range targets {
 		p.readTarget(target)
@@ -101,6 +104,7 @@ func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal st
 	}
 	ids = append(ids, p.rekeys()...)
 	p.recoveryWarnings()
+	p.recoveryKeyWarnings()
 	p.plan.Ops = p.networkOps()
 	for _, id := range ids {
 		p.plan.Ops = append(p.plan.Ops, *p.ops[id])

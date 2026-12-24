@@ -798,7 +798,7 @@ func (w *planWorld) planOpenChanges(text string) {
 
 	// The operator puts the document of the agent's change in place by hand.
 	// The change is stale: nothing is left to do, and the next filing ends it.
-	w.write("default.json", policytest.Signer(w.t, "default", `{"max_fee_microalgos": "6000"}`))
+	w.write("default.json", policytest.Signer(w.t, "default", `{"max_fee_microalgos": "6000", "transfer_policy": {"on_no_route": "operator_default"}}`))
 	plan = w.plan(text)
 	w.requirePlanned(plan, map[string]string{"pol:vault": "propose"})
 	overtaken := w.carryOut(plan)["pol:vault"]

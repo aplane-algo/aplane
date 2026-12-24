@@ -1511,25 +1511,27 @@ func TestPlanWarnsOfARefusedRecoveryOfAListingType(t *testing.T) {
 }
 
 // A key yet to be generated whose list the cosigner adds to, plus_cosigned,
-// keeps one too.
+// keeps one too. The key it recovers to follows this node's default, which
+// pays only itself.
 func TestPlanWarnsOfARefusedRecoveryWithACosigner(t *testing.T) {
 	text := strings.Replace(planExample, "rekey_authority: refused", "rekey_authority: plus_cosigned\n      rekey_to: [\"@vault.hot\"]", 1)
 	files := planExampleFiles(t)
 	files["treasury.json"] = policytest.Signer(t, "@vault.treasury", `{"rekeys": "reject_all_rekeys"}`)
-	if plan := newTestNet(t, text, files).plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) || plan.Warnings[0].Subject != "gen:vault.treasury" {
+	if plan := newTestNet(t, text, files).plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused, WarningRecoveryKeyShut}) || plan.Warnings[0].Subject != "gen:vault.treasury" {
 		t.Fatalf("warnings = %+v", plan.Warnings)
 	}
 }
 
 // A key that follows the node default is tried against the default the file
-// gives the node, and without one against the one it has.
+// gives the node, and without one against the one it has. So is the key it
+// recovers to, which follows the same default.
 func TestPlanWarnsOfADefaultThatRefusesRecovery(t *testing.T) {
 	text, files := recoveryNetwork(t, "default", payHot)
 	text = strings.Replace(text, "policy: acct.json", "policy: inherit", 1)
 	inFile := strings.Replace(text, "role: signer}", "role: signer, default: acct.json}", 1)
 	n := newTestNet(t, inFile, files)
 	for _, plan := range []Plan{n.plan(), n.converge()} {
-		if !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) || !strings.HasPrefix(plan.Warnings[0].Detail, "vault's default policy, which vault.acct follows, refuses") ||
+		if !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused, WarningRecoveryKeyShut}) || !strings.HasPrefix(plan.Warnings[0].Detail, "vault's default policy, which vault.acct follows, refuses") ||
 			!strings.Contains(plan.Warnings[0].Detail, "give vault.acct a policy of its own, never a changed default") {
 			t.Fatalf("warnings = %+v", plan.Warnings)
 		}
@@ -1544,7 +1546,7 @@ func TestPlanWarnsOfADefaultThatRefusesRecovery(t *testing.T) {
 		t.Fatalf("warnings = %+v", plan.Warnings)
 	}
 	n.nodes["vault"].SetPolicy("default", string(live))
-	if plan := n.plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) ||
+	if plan := n.plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused, WarningRecoveryKeyShut}) ||
 		!strings.HasPrefix(plan.Warnings[0].Detail, "vault's default policy, which vault.acct follows, refuses") {
 		t.Fatalf("warnings = %+v", plan.Warnings)
 	}
