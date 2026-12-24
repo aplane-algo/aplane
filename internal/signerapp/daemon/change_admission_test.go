@@ -114,10 +114,61 @@ func requireNothingFiled(t *testing.T, server *Signer, what, before string) {
 	}
 }
 
-// A filing of each kind is admitted only for a connection not revoked whose key is still enrolled: a revoked
-// connection, its key still enrolled, and a key no longer enrolled, its
-// connection never flagged, are each refused, with nothing filed or
-// applied.
+// A change of each kind waits for the operator: filing it leaves it pending
+// and commits, adds or imports nothing, and neither does filing it again or an
+// unlock, which resolves changes an approval left applying. Only the
+// operator's approval applies it.
+func TestEveryKindOfFilingWaitsForTheOperator(t *testing.T) {
+	for _, kind := range []changequeue.Kind{changequeue.KindPolicies, changequeue.KindAsset, changequeue.KindReference} {
+		t.Run(string(kind), func(t *testing.T) {
+			server, _, deployer, _ := assetTestSigner(t)
+			useTestAuditLog(t, server)
+			base := policyBase(t, server, deployer)
+			mine := generateAs(t, server, deployer, "mine")
+			filing := kindFilings(t, base, mine)[kind]
+			filing.RequestID = "r1"
+			ctx := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleClient, deployer, "builder", &auth.Revocation{}))
+			before := currentOperationID(t, server)
+			filed := server.adminServices().adminApp().FileChange(ctx, filing)
+			if !filed.Success {
+				t.Fatalf("filing = %+v", filed)
+			}
+			requireWaiting := func(what string) {
+				t.Helper()
+				if rec := changeRecord(t, server, filed.Change.ID); rec.State != changequeue.StatePending {
+					t.Fatalf("%s: the change = %+v, want it pending", what, rec)
+				}
+				if got := currentOperationID(t, server); got != before {
+					t.Fatalf("%s: committed %q", what, got)
+				}
+				if inASASet(t, server, 777) || referenceHolds(t, server, "ops") != "" {
+					t.Fatalf("%s: the asset was added or the reference imported", what)
+				}
+			}
+			requireWaiting("filed")
+			if again := server.adminServices().adminApp().FileChange(ctx, filing); !again.Success || again.Change.ID != filed.Change.ID {
+				t.Fatalf("filing again = %+v", again)
+			}
+			requireWaiting("filed again")
+			server.productRuntime().Lock()
+			if success, _, errMsg, _ := server.adminServices().UnlockIdentity(context.Background(), testPassphrase); !success {
+				t.Fatalf("unlock: %s", errMsg)
+			}
+			requireWaiting("after an unlock")
+			if result := approve(server, signerapi.Change{ID: filed.Change.ID, ContentSHA256: filed.Change.ContentSHA256}); !result.Success {
+				t.Fatalf("approval = %+v", result)
+			}
+			if rec := changeRecord(t, server, filed.Change.ID); rec.State != changequeue.StateApplied {
+				t.Fatalf("approved: the change = %+v, want it applied", rec)
+			}
+		})
+	}
+}
+
+// A filing of each kind is admitted only for a connection not revoked whose
+// key is still enrolled: a revoked connection, its key still enrolled, and a
+// key no longer enrolled, its connection never flagged, are each refused, with
+// nothing filed or applied.
 func TestEveryKindOfFilingAdmitsOnlyAnEnrolledClient(t *testing.T) {
 	for _, who := range []string{"revoked", "unenrolled"} {
 		for _, kind := range []changequeue.Kind{changequeue.KindPolicies, changequeue.KindAsset, changequeue.KindReference} {
@@ -194,8 +245,9 @@ func TestARevocationDuringAnAssetReadRefusesTheFiling(t *testing.T) {
 	}
 }
 
-// A filing of each kind is refused while the signer is locked or in recovery, with nothing filed or applied, a reference
-// included, whose import checks no lock of its own.
+// A filing of each kind is refused while the signer is locked or in recovery,
+// with nothing filed or applied, a reference included, whose import checks no
+// lock of its own.
 func TestEveryKindOfFilingIsRefusedLockedOrInRecovery(t *testing.T) {
 	for name, state := range map[string]struct {
 		enter func(*Signer)
