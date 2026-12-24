@@ -452,9 +452,13 @@ type settingResultWarning struct {
 
 // clientsState is the enrolled-clients screen and its revocation dialog.
 type clientsState struct {
-	pending      []protocol.PendingEnrollmentInfo // requests waiting for approval, listed first
-	keys         []protocol.EnrolledKeyInfo
-	selected     int // row over pending then keys
+	pending  []protocol.PendingEnrollmentInfo // requests waiting for approval, listed first
+	keys     []protocol.EnrolledKeyInfo
+	selected int // row over pending then keys
+	// awaited is the fingerprint of the key the cursor was on when the lists
+	// stopped holding it. No row is selected until a list has it again, as
+	// when an approval moves it to the enrolled keys, or the cursor moves.
+	awaited      string
 	loading      bool
 	status       string
 	confirmFocus int    // 0 = cancel, 1 = the dialog's action

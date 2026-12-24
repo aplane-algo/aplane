@@ -162,7 +162,9 @@ func TestClientsDeploy(t *testing.T) {
 		{name: "not confirmed", ask: "on", confirm: func(string) (bool, error) { return false, nil }, asked: true, err: "not changed"},
 		{name: "no terminal", ask: "on", confirm: func(string) (bool, error) { return false, errors.New("no terminal") }, asked: true, err: "no terminal"},
 		{name: "not enrolled", ask: "on", fingerprint: "SHA256:other", err: "is not enrolled"},
-		{name: "refused", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{MayDeploy: true, Error: "the key may still deploy"}, err: "the key may still deploy"},
+		{name: "refused", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{MayDeploy: true, Error: "the key may still deploy"}, err: "key " + fp + " may deploy now: the key may still deploy"},
+		{name: "on, not durable", ask: "on", asked: true, sent: true, answer: protocol.SetClientDeployResultMessage{MayDeploy: true, Error: "not yet saved for certain"}, err: "key " + fp + " may deploy now: not yet saved"},
+		{name: "off, not durable", ask: "off", before: true, sent: true, answer: protocol.SetClientDeployResultMessage{Error: "not yet saved for certain"}, err: "key " + fp + " may not deploy now: not yet saved"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sent []protocol.SetClientDeployMessage

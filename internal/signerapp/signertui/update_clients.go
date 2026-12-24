@@ -58,15 +58,51 @@ func (m Model) clientsRowCount() int {
 	return len(m.clients.pending) + len(m.clients.keys)
 }
 
-// clientsClampSelection keeps the cursor on a row after a list changes.
-func (m *Model) clientsClampSelection() {
-	n := m.clientsRowCount()
-	if m.clients.selected >= n {
-		m.clients.selected = 0
-		if n > 0 {
-			m.clients.selected = n - 1
+// selectedClient is the fingerprint of the selected row's key, or of the
+// key the cursor waits for (clientsState.awaited). It is empty without rows.
+func (m Model) selectedClient() string {
+	if m.clients.awaited != "" {
+		return m.clients.awaited
+	}
+	if req, ok := m.selectedPendingRequest(); ok {
+		return req.Fingerprint
+	}
+	key, _ := m.selectedEnrolledKey()
+	return key.Fingerprint
+}
+
+// followClient keeps the cursor on fingerprint's row after a list changed,
+// whichever list has it now. A key neither list has leaves no row selected,
+// so that no action lands on the row that took its place.
+func (m *Model) followClient(fingerprint string) {
+	m.clients.awaited = ""
+	if fingerprint == "" {
+		return
+	}
+	for i, req := range m.clients.pending {
+		if req.Fingerprint == fingerprint {
+			m.clients.selected = i
+			return
 		}
 	}
+	for i, key := range m.clients.keys {
+		if key.Fingerprint == fingerprint {
+			m.clients.selected = len(m.clients.pending) + i
+			return
+		}
+	}
+	m.clients.awaited = fingerprint
+	m.clients.selected = min(m.clients.selected, max(m.clientsRowCount()-1, 0))
+}
+
+// moveClientsCursor moves the cursor by delta rows. With no row selected,
+// it selects the row where the cursor was.
+func (m *Model) moveClientsCursor(delta int) {
+	if m.clients.awaited != "" {
+		m.clients.awaited = ""
+		return
+	}
+	m.clients.selected = max(0, min(m.clients.selected+delta, m.clientsRowCount()-1))
 }
 
 // handleEnrollmentChanged re-fetches the Enrolled Clients lists when that
@@ -100,17 +136,19 @@ func (m Model) showsEnrolledClients() bool {
 }
 
 func (m Model) handlePendingEnrollmentsList(msg PendingEnrollmentsListMsg) (tea.Model, tea.Cmd) {
+	selected := m.selectedClient()
 	m.clients.pending = byRole(msg.Requests, func(req protocol.PendingEnrollmentInfo) string { return req.Role })
 	m.clients.pendingListErr = ""
-	m.clientsClampSelection()
+	m.followClient(selected)
 	return m, nil
 }
 
 func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.Cmd) {
+	selected := m.selectedClient()
 	m.clients.keys = byRole(msg.Keys, func(key protocol.EnrolledKeyInfo) string { return key.Role })
 	m.clients.loading = false
 	m.clients.keysListErr = ""
-	m.clientsClampSelection()
+	m.followClient(selected)
 	return m, nil
 }
 
@@ -240,13 +278,9 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.clients = clientsState{}
 		return m, nil
 	case "up", "k":
-		if m.clients.selected > 0 {
-			m.clients.selected--
-		}
+		m.moveClientsCursor(-1)
 	case "down", "j":
-		if m.clients.selected < m.clientsRowCount()-1 {
-			m.clients.selected++
-		}
+		m.moveClientsCursor(1)
 	case "a":
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
@@ -298,7 +332,7 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) selectedPendingRequest() (protocol.PendingEnrollmentInfo, bool) {
-	if m.clients.selected < len(m.clients.pending) {
+	if m.clients.awaited == "" && m.clients.selected < len(m.clients.pending) {
 		return m.clients.pending[m.clients.selected], true
 	}
 	return protocol.PendingEnrollmentInfo{}, false
@@ -315,7 +349,7 @@ func listedRequest(req protocol.PendingEnrollmentInfo) PendingEnrollmentRequest 
 
 func (m Model) selectedEnrolledKey() (protocol.EnrolledKeyInfo, bool) {
 	index := m.clients.selected - len(m.clients.pending)
-	if index >= 0 && index < len(m.clients.keys) {
+	if m.clients.awaited == "" && index >= 0 && index < len(m.clients.keys) {
 		return m.clients.keys[index], true
 	}
 	return protocol.EnrolledKeyInfo{}, false
@@ -374,19 +408,16 @@ func (m Model) handleDeployConfirmKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// handleSetClientDeployResult says what is in effect now, after a failure
+// too, where the operator is looking (reportEnrollmentAnswer).
 func (m Model) handleSetClientDeployResult(msg SetClientDeployResultMsg) (tea.Model, tea.Cmd) {
-	switch {
-	case !msg.Success:
-		m.clients.status = fmt.Sprintf("Changing whether %s may deploy failed: %s", msg.Fingerprint, msg.Error)
-	case msg.MayDeploy:
-		m.clients.status = fmt.Sprintf("Client key %s may deploy.", msg.Fingerprint)
-	default:
-		m.clients.status = fmt.Sprintf("Client key %s may not deploy.", msg.Fingerprint)
-	}
-	if msg.Success {
-		m.lastError = ""
-	}
-	return m.refreshClients()
+	return m.reportEnrollmentAnswer(msg.Fingerprint, msg.Success, func(fingerprint string) string {
+		state := "Client " + apadminapp.DeployState(fingerprint, msg.MayDeploy)
+		if !msg.Success {
+			return fmt.Sprintf("%s now: %s", state, msg.Error)
+		}
+		return state + "."
+	})
 }
 
 // Focus positions on the import form.

@@ -404,6 +404,9 @@ func (s Service) SetDeploy(ctx adminserver.SessionContext, fingerprint string, m
 	if errors.Is(err, clientregistry.ErrNotEnrolled) {
 		return false, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is not enrolled", fingerprint))
 	}
+	if errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		err = fmt.Errorf("the change is in effect but not yet saved for certain, so a restart could undo it; repair the cause and try again: %w", err)
+	}
 	entry, _ := s.Registry.EnrolledKey(auth.RoleClient, fingerprint)
 	return entry.MayDeploy, err
 }
@@ -456,10 +459,14 @@ func (s Service) allowDeployLocked(ctx adminserver.SessionContext, fingerprint s
 func (s Service) denyDeploy(ctx adminserver.SessionContext, fingerprint string) error {
 	applied, err := s.Registry.SetClientDeploy(fingerprint, false)
 	if err != nil && !applied {
-		if entry, _ := s.Registry.EnrolledKey(auth.RoleClient, fingerprint); entry.MayDeploy {
-			err = fmt.Errorf("the key may still deploy; repair the cause and try again: %w", err)
+		if errors.Is(err, clientregistry.ErrNotEnrolled) {
+			return err
 		}
-		return err
+		now := "the key may not deploy now, but could again once the registry is repaired or the daemon restarts"
+		if entry, _ := s.Registry.EnrolledKey(auth.RoleClient, fingerprint); entry.MayDeploy {
+			now = "the key may still deploy"
+		}
+		return fmt.Errorf("%s; repair the cause and try again: %w", now, err)
 	}
 	s.MutationLock.Lock()
 	retireErr := s.retireChangesLocked(ctx, auth.RoleClient.PrincipalID(fingerprint))
@@ -469,6 +476,7 @@ func (s Service) denyDeploy(ctx adminserver.SessionContext, fingerprint string) 
 		s.deployChanged(ctx, clientregistry.Entry{Fingerprint: fingerprint, Label: entry.Label}, false, err)
 	}
 	if retireErr != nil {
+		s.warnf("the pending changes of %s were not ended: %v", auth.RoleClient.PrincipalID(fingerprint), retireErr)
 		return errors.Join(err, fmt.Errorf("the key may no longer deploy, but its pending changes were not ended; they can't be approved, and are ended before it may deploy again: %w", retireErr))
 	}
 	return err

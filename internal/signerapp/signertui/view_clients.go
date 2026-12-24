@@ -49,6 +49,10 @@ func (m Model) renderEnrolledClients() string {
 		lines = append(lines, "Waiting for approval (0)", "  none. Clients request enrollment with: enroll")
 	}
 	selectedLine := 0
+	selectedCursor := "> "
+	if m.clients.awaited != "" {
+		selectedCursor = "  "
+	}
 	pendingRole := roleHeadings(m.clients.pending, func(req protocol.PendingEnrollmentInfo) string { return req.Role })
 	for i, req := range m.clients.pending {
 		if heading, starts := pendingRole(i, "%s waiting for approval (%d)"); starts {
@@ -56,7 +60,7 @@ func (m Model) renderEnrolledClients() string {
 		}
 		cursor := "  "
 		if i == m.clients.selected {
-			cursor = "> "
+			cursor = selectedCursor
 			selectedLine = len(lines)
 		}
 		lines = append(lines, strings.TrimRight(clientRow(cursor, req.Fingerprint, req.Label, labelWidth), " "))
@@ -77,7 +81,7 @@ func (m Model) renderEnrolledClients() string {
 		}
 		cursor := "  "
 		if i+len(m.clients.pending) == m.clients.selected {
-			cursor = "> "
+			cursor = selectedCursor
 			selectedLine = len(lines)
 		}
 		line := clientRow(cursor, key.Fingerprint, key.Label, labelWidth)
@@ -210,9 +214,7 @@ func (m Model) selectedClientDetails() []string {
 			lines = append(lines, termsafe.QuotedField(name("Label"), label, m.tableWidth()))
 		}
 	}
-	selected := m.clients.selected
-	if selected >= 0 && selected < len(m.clients.pending) {
-		req := m.clients.pending[selected]
+	if req, ok := m.selectedPendingRequest(); ok {
 		addLabel(req.Label)
 		lines = append(lines, field("Key type", req.KeyType))
 		lines = append(lines, field("Generated", generatedKeysText(req.GeneratedKeys)))
@@ -221,8 +223,7 @@ func (m Model) selectedClientDetails() []string {
 		}
 		return append(lines, field("Requested", time.Unix(req.RequestedAt, 0).Local().Format("2006-01-02 15:04")))
 	}
-	if index := selected - len(m.clients.pending); index >= 0 && index < len(m.clients.keys) {
-		key := m.clients.keys[index]
+	if key, ok := m.selectedEnrolledKey(); ok {
 		addLabel(key.Label)
 		lines = append(lines, field("Key type", key.KeyType))
 		deploy, connected := "not allowed", "no"

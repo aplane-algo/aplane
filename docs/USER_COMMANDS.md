@@ -1222,9 +1222,11 @@ which waits for your review ([apadmin changes](#apadmin-changes)). It says so an
 stdin cannot answer, and it does not ask when the key may deploy already. A key
 that only signs never needs it. It is off for every key you enroll, import or
 enroll again, and holds on this node only. `deploy off` does not ask: it takes
-effect on open connections at once and ends the changes the key has waiting. If
-it cannot be saved it says that the key may still deploy; repair the cause and
-run it again.
+effect on open connections at once and ends the changes the key has waiting.
+
+When either fails, the message says whether the key may deploy now. A change can
+also be in effect but not yet saved for certain, so that a restart could undo
+it. Repair the cause and run the command again until it succeeds.
 
 Fingerprints are the `SHA256:` form
 apshell prints.

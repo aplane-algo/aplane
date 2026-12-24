@@ -152,8 +152,10 @@ func TestApprovingAClientFromItsRowOpensThePopup(t *testing.T) {
 	}
 	m := Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
 	m = updateModel(t, m, listed("laptop", "later"))
+	m = updateModel(t, m, runes("j"))
 	*clock = clock.Add(time.Hour)
-	// The row changed, role and label, as the key was pressed.
+	// The row changed, role, label and place, as the key was pressed: the
+	// cursor stays on its request.
 	m = updateModel(t, m, listed("ops-root", "client"))
 	m = pressThrough(t, m, "a", "a")
 	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.focus != 1 || len(m.enrollmentApproval.answering) != 0 || m.lastNotice != "One moment..." {

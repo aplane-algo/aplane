@@ -342,14 +342,20 @@ func (c Catalog) setClientDeploy(fingerprint string, mayDeploy bool) error {
 		return err
 	}
 	if !result.Success {
-		return resultError("changing whether the key may deploy failed", result.Code, result.Error)
+		return resultError(DeployState(fingerprint, result.MayDeploy)+" now", result.Code, result.Error)
 	}
-	if result.MayDeploy {
-		c.info("key %s may deploy", fingerprint)
-	} else {
-		c.info("key %s may not deploy", fingerprint)
-	}
+	c.info("%s", DeployState(fingerprint, result.MayDeploy))
 	return nil
+}
+
+// DeployState says whether a client key may deploy. The signer answers a
+// change that failed, or is not yet saved for certain, with the state in
+// effect too.
+func DeployState(fingerprint string, mayDeploy bool) string {
+	if mayDeploy {
+		return fmt.Sprintf("key %s may deploy", fingerprint)
+	}
+	return fmt.Sprintf("key %s may not deploy", fingerprint)
 }
 
 // importClient pre-enrolls a public key from a file, or from stdin when path

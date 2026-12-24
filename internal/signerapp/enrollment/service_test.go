@@ -423,7 +423,7 @@ func TestSetDeployOrder(t *testing.T) {
 	for _, tc := range []deployCase{
 		{name: "on", ask: true, applied: true, now: true,
 			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp, "deploy " + fp + " true"}},
-		{name: "on, not durable", ask: true, applied: true, set: notDurable, now: true, wantErr: productruntime.ErrAppliedNotDurable,
+		{name: "on, not durable", ask: true, applied: true, set: notDurable, now: true, wantErr: productruntime.ErrAppliedNotDurable, notice: "in effect but not yet saved for certain",
 			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp, "deploy " + fp + " true"}},
 		{name: "on, not written", ask: true, set: failed, wantErr: failed, notice: "was not allowed to deploy",
 			did: []string{retired, "publish true locked=true"}, audited: []string{"deploy intent " + fp}},
@@ -434,9 +434,11 @@ func TestSetDeployOrder(t *testing.T) {
 		{name: "on already", before: true, ask: true, now: true},
 		{name: "off", before: true, applied: true,
 			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
-		{name: "off, not durable", before: true, applied: true, set: notDurable, wantErr: productruntime.ErrAppliedNotDurable,
+		{name: "off, not durable", before: true, applied: true, set: notDurable, wantErr: productruntime.ErrAppliedNotDurable, notice: "in effect but not yet saved for certain",
 			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
-		{name: "off, not written", before: true, set: failed, now: true, wantErr: failed, notice: "the key may still deploy",
+		{name: "off, not written", before: true, set: failed, now: true, wantErr: failed, notice: "the key may still deploy; ",
+			did: []string{"publish false locked=false"}},
+		{name: "off, refused for now", set: failed, wantErr: failed, notice: "the key may not deploy now, but could again",
 			did: []string{"publish false locked=false"}},
 		{name: "off, changes not ended", before: true, applied: true, retire: failed, wantErr: failed, notice: "may no longer deploy, but its pending changes were not ended",
 			did: []string{"publish false locked=false", retired}, audited: []string{"deploy " + fp + " false"}},
@@ -444,7 +446,7 @@ func TestSetDeployOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lock := &recordingLock{}
-			var did, changed []string
+			var did, changed, warned []string
 			audit := &auditRecorder{intentErr: tc.intent}
 			registry := &fakeRegistry{deploy: map[string]bool{fp: tc.before}, set: func(mayDeploy bool) (bool, error) {
 				did = append(did, fmt.Sprintf("publish %v locked=%v", mayDeploy, lock.held))
@@ -452,7 +454,8 @@ func TestSetDeployOrder(t *testing.T) {
 			}}
 			svc := Service{Registry: registry, MutationLock: lock, AuditLog: audit,
 				Changes: fakeRetirer{lock: lock, events: &did, err: tc.retire},
-				Changed: func(reason, fingerprint string) { changed = append(changed, reason+" "+fingerprint) }}
+				Changed: func(reason, fingerprint string) { changed = append(changed, reason+" "+fingerprint) },
+				Warnf:   func(format string, args ...any) { warned = append(warned, fmt.Sprintf(format, args...)) }}
 			now, err := svc.SetDeploy(adminserver.SessionContext{}, fp, tc.ask)
 			if now != tc.now || !errors.Is(err, tc.wantErr) || lock.held {
 				t.Fatalf("SetDeploy() = %v, %v, lock held %v", now, err, lock.held)
@@ -468,6 +471,10 @@ func TestSetDeployOrder(t *testing.T) {
 			}
 			if !slices.Equal(audit.events, tc.audited) || (len(audit.events) != 0 && audit.label != "builder") {
 				t.Errorf("audited %q for %q, want %q", audit.events, audit.label, tc.audited)
+			}
+			notEnded := "the pending changes of client:" + fp + " were not ended: failed"
+			if want := !tc.ask && tc.retire != nil; slices.Contains(warned, notEnded) != want {
+				t.Errorf("warned %q, of changes not ended %v", warned, want)
 			}
 			if want := tc.applied; (len(changed) == 1) != want || (want && changed[0] != protocol.EnrollmentChangeDeploy+" "+fp) {
 				t.Errorf("announced %q, applied %v", changed, want)
