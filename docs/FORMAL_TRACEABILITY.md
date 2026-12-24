@@ -620,7 +620,7 @@ grant to deploy, given and taken away, with crashes anywhere
 (and, in the reference configurations, restarts of the process alone).
 TLC checked with one client filing two changes, each a policy change or an
 asset change for one asset, and two generations after the first,
-12,282,388 distinct states, depth 25, no counterexamples; the deep run
+12,282,388 distinct states, depth 24, no counterexamples; the deep run
 with two clients and two assets, under symmetry, and the same generation
 budget reaches 185,692,340 states at depth 32, and alone explores changes
 for two assets that both apply, which no invariant depends on. Reference
@@ -632,7 +632,7 @@ no assets, and a restart of the process alone (`Restart`) besides the
 power loss: 2,868,670 states at depth 24; its deep run,
 [formal/change_queue_refs_deep.cfg](formal/change_queue_refs_deep.cfg),
 with two clients filing a change each, the form of two changes for one
-name the code allows, reaches 11,510,934 at depth 26.
+name the code allows, reaches 11,510,882 at depth 26.
 The positive runs count states under `UsedView`, which leaves out what an
 ended change no longer uses.
 Twenty expected-failure configurations each turn one guard off:

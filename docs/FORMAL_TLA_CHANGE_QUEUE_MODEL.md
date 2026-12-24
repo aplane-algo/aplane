@@ -3,30 +3,30 @@
 > Status: TLC checked with one client filing two changes, each a policy
 > change or an asset change for the one asset of the normal bounds, and
 > two generations minted after the first; the recorded positive run
-> generated 12,282,388 distinct reachable states at depth 25 with no
+> generated 12,282,388 distinct reachable states at depth 24 with no
 > counterexamples, and the deep run (`change_queue_deep.cfg`, two clients
-> with a change each and two assets, clients and assets under symmetry, the
-> same generation budget) 185,692,340 distinct states at depth 32. Changes
-> for two different assets that both apply are explored only in the deep
-> run, for CI's cost: a second asset multiplies the normal run, which CI
-> runs on every push, and no invariant depends on that case, which shows
-> only that one asset's commit leaves a change for another approvable.
-> Reference changes are checked in their own configuration
-> (`change_queue_refs.cfg`: one client filing two changes, each a policy
-> change or a reference change for the one name with one of two
-> envelopes, one generation after the first, no assets, envelopes under
-> symmetry, and a restart of the process alone besides the power loss),
-> whose recorded run generated 2,868,670 distinct states at depth 24 with
-> no counterexamples, and its deep run (`change_queue_refs_deep.cfg`, two
-> clients with a change each) 11,510,934 at depth 26; the normal and deep
-> runs have no references and no restart of the process alone (see "Why
-> the kinds are checked apart" below).
-> The four positive runs count states under `UsedView`, which leaves out what
-> an ended change no longer uses (see "Modeling choices and limits").
-> Twenty expected-failure negative controls each turn one guard off
-> and must keep producing their counterexample. One of them,
-> `change_queue_negative_uncertain.cfg`, is the earlier code, which read the
-> lineage after an uncertain commit: see "OQ1, resolved" below.
+> with a change each and two assets, clients and assets under symmetry,
+> the same generation budget) 185,692,340 distinct states at depth 32 (on
+> eighteen workers). Changes for two different assets that both apply are
+> explored only in the deep run, for CI's cost: a second asset multiplies
+> the normal run, which CI runs on every push, and no invariant depends on
+> that case, which shows only that one asset's commit leaves a change for
+> another approvable. Reference changes are checked in their own
+> configuration (`change_queue_refs.cfg`: one client filing two changes,
+> each a policy change or a reference change for the one name with one of
+> two envelopes, one generation after the first, no assets, envelopes
+> under symmetry, and a restart of the process alone besides the power
+> loss), whose recorded run generated 2,868,670 distinct states at depth
+> 24 with no counterexamples, and its deep run
+> (`change_queue_refs_deep.cfg`, two clients with a change each)
+> 11,510,882 at depth 26; the normal and deep runs have no references and
+> no restart of the process alone (see "Why the kinds are checked apart"
+> below). The four positive runs count states under `UsedView`, which
+> leaves out what an ended change no longer uses (see "Modeling choices
+> and limits"). Twenty expected-failure negative controls each turn one
+> guard off and must keep producing their counterexample. One of them,
+> `change_queue_negative_uncertain.cfg`, is the earlier code, which read
+> the lineage after an uncertain commit: see "OQ1, resolved" below.
 
 This model checks the change queue: the changes that clients allowed to
 deploy file for
@@ -423,8 +423,7 @@ key given the grant again would pass the check, so the grant must end the
 earlier changes durably first. The enrollment's own retirement is a second
 layer under that: a key enrolled again cannot deploy until a grant that
 retires first, so with `EnrollRetiresFirst` off CQ6 and CQ13 still hold
-(22,958,299 states at depth 28 on `change_queue.cfg`), and CQ14 is what
-observes it.
+(22,958,299 states on `change_queue.cfg`), and CQ14 is what observes it.
 
 The release control is why `refusedBeforeCommit` names only a refusal with nothing minted: a commit
 that did not land may still have published a generation carrying the
@@ -639,8 +638,17 @@ The negative configuration stays as a control on that guard, and CQ4 is
   a filing sets the base and the epoch, and a reservation the generation.
   So two such states take the same steps, to states
   that agree on the view again, and the reduction loses no violation. The
-  normal run was checked once without it: 37,740,645 states at depth 27, no
-  counterexample.
+  normal run was checked once without it: 37,740,645 states, no
+  counterexample. On five small bounds, without symmetry, the views of the
+  states reached without it were compared with the states reached with it,
+  and the two sets are equal (the largest, 1,684,302 states).
+  With symmetry as well, in the refs and deep configurations, the count
+  depends a little on the order of exploration: TLC picks a state's
+  representative among its permutations by every variable, those the view
+  leaves out included, so two states with one view can count as two. That
+  costs states and loses none. The refs deep run has 11,510,882 on one worker
+  and 11,510,934 on several; without symmetry it has 44,796,404 on 5
+  workers and on 14, no counterexample.
   A run that leaves out `TypeOK`, as a mutation's does that checks one
   invariant, must leave out the view or name `TypeOK` too: `TypeOK` reads
   every variable, and TLC fails to store a state whose values nothing read.

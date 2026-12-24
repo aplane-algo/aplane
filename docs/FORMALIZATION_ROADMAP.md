@@ -1733,15 +1733,21 @@ CQ13 244 at depth 3, `grant` CQ6 3,338 at depth 5). `EnrollRetiresFirst` no
 longer carries CQ6, since a grant retires first; its control violates CQ14
 instead (479 at depth 4).
 
-The grant doubled the normal run, to 37,740,645 states at depth 27, too
-many for a run CI makes on every push on one worker. The positive configurations now
-use `VIEW UsedView`, which leaves out what an ended change no longer uses;
-the companion says why that is sound. Recorded with it: normal 12,282,388 at
-depth 25 (was 17,852,207 at 26), refs 2,868,670 at depth 24 (was 2,771,528
+The grant doubled the normal run, to 37,740,645 states, too many for a run
+CI makes on every push on one worker. The positive configurations now use
+`VIEW UsedView`, which leaves out what an ended change no longer uses; the
+companion says why that is sound. Recorded with it: normal 12,282,388 at
+depth 24 (was 17,852,207 at 26), refs 2,868,670 at depth 24 (was 2,771,528
 at 23), deep 185,692,340 at depth 32 (was 170,421,774 at 30) and refs deep
-11,510,934 at depth 26 (was 5,868,756 at 25), the deep runs on eighteen
-workers. Every negative control's count moved with the new state, each on
-the invariant it had but the re-enrollment's: `metrics.json` has them.
+11,510,882 at depth 26 (was 5,868,756 at 25). The deep run used eighteen
+workers, the others one, as the runner does. On several workers the normal
+run reported depth 25 for the same states, and refs deep 11,510,934 states:
+under both `SYMMETRY` and `VIEW` the count depends a little on the order of
+exploration (the companion says why). So `make formal-test-deep`, on one
+worker, may find another count and depth for the deep run than recorded.
+Every negative control's count moved with the new
+state, each on the invariant it had but the re-enrollment's: `metrics.json`
+has them.
 
 `recovery_binding.tla`: the restore's and the enrollment's delegation, the
 mode, RB5 to RB7, seven guards and seven negative controls are removed. A
