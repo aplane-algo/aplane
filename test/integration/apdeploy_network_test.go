@@ -181,8 +181,13 @@ treasury, a, b fee at most 0.02 algo
 	spender.run("rekey " + a + " to " + home)
 
 	// One more line opens b's exit, and changes the cosigner's policy alone.
+	// Enrolling the spending client took control's one admin session, so its
+	// operator opens another to approve the change.
+	control := w.nodes["control"]
+	control.ipc = mustConnectIPCClient(t, control.dataDir)
 	w.write("mesh.net", text+"control-node allows b to be rekeyed to home\n")
 	opened := w.settle("mesh.net")
+	control.ipc.Close()
 	if len(opened.Writes) != 1 || !opened.Plan.Settled() {
 		t.Fatalf("opening an exit wrote %+v and leaves %+v", opened.Writes, opened.Next)
 	}
