@@ -5,6 +5,7 @@ package apdeployapp
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,9 @@ func TestEditNetwork(t *testing.T) {
 	if _, err := edit.Show(); err != nil {
 		t.Fatal(err)
 	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("a new file's mode is %v, %v", info.Mode(), err)
+	}
 
 	for line, want := range map[string]string{
 		"till can pay cold":            "not a statement",
@@ -98,11 +102,52 @@ func TestEditNetwork(t *testing.T) {
 			t.Errorf("Remove(%d) error = %v", n, err)
 		}
 	}
+	if _, _, err := edit.Remove(1); !errors.Is(err, ErrInvalidArgument) {
+		t.Errorf("the language's version was removed: %v", err)
+	}
+	if err := os.Chmod(file, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit.Add("# more"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("a read-only file was changed: %v", err)
+	}
 	if entries, err := os.ReadDir(filepath.Dir(file)); err != nil || len(entries) != 1 {
 		t.Fatalf("the directory holds %v, %v", entries, err)
 	}
 	if _, err := agent.EditNetwork(filepath.Join(filepath.Dir(file), "mesh.yaml")); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("a file of another kind: %v", err)
+	}
+}
+
+// A file a person wrote elsewhere, in whatever state.
+func TestEditTakesUpAFile(t *testing.T) {
+	const start = "aplane network v1\n"
+	for name, tt := range map[string]struct{ holds, add, want, refused string }{
+		"only a comment":   {"# mine\n\n", "network mainnet", "# mine\n\n" + start + "network mainnet\n", ""},
+		"no last newline":  {start + "signer vault # ours", "network mainnet", start + "signer vault # ours\nnetwork mainnet\n", ""},
+		"CRLF":             {"aplane network v1\r\nsigner vault\r\n", "network mainnet", start + "signer vault\nnetwork mainnet\n", ""},
+		"no version":       {"network mainnet\n", "signer vault", "", "the first statement is"},
+		"an unread line":   {start + "oops here\n", "till may send algo to nobody", "", "line 2: not a statement"},
+		"a statement lost": {start + "x fee at most 0 algo\n", "network mainnet", "", "line 2: a fee limit is more than 0"},
+		"a full file":      {start + strings.Repeat("#", netlang.MaxFileBytes-len(start)-2) + "\n", "#", "", "more than"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent, file := networkAgent(t, tt.holds)
+			edit, err := agent.EditNetwork(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = edit.Add(tt.add); tt.refused == "" && err != nil || tt.refused != "" && (err == nil || !strings.Contains(err.Error(), tt.refused)) {
+				t.Fatalf("Add() error = %v, want %q", err, tt.refused)
+			}
+			want := tt.want
+			if tt.refused != "" {
+				want = tt.holds
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != want {
+				t.Fatalf("the file holds %.200q, %v, want %.200q", data, err, want)
+			}
+		})
 	}
 }
 

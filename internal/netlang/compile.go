@@ -177,8 +177,8 @@ func (c *compiler) compile() {
 		for i, a := range c.network.Accounts {
 			c.complete(c.file.accounts[i].line, a)
 		}
-		c.refuseCycle()
 	}
+	c.refuseCycle()
 	for name, addresses := range c.resolved {
 		c.network.Names = append(c.network.Names, ResolvedName{Name: name, Addresses: addresses})
 	}
@@ -469,7 +469,8 @@ func (c *compiler) refuseCycle() {
 		}
 		state[a] = 1
 		for _, party := range a.programNames() {
-			if to := c.accounts[party.Account]; to != nil && !visit(to, path) {
+			// A rekey to itself is refused by its own line.
+			if to := c.accounts[party.Account]; to != nil && to != a && !visit(to, path) {
 				return false
 			}
 		}

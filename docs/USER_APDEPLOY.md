@@ -211,7 +211,8 @@ A line that is right is written to the file at once, and one that is wrong is
 not. `list` numbers the lines and `remove N` takes one out, to give it again
 another way. `show`, `plan` and `apply` are the commands above for this file;
 `apply` shows the plan and asks first, and nothing else at the prompt reaches a
-node. Declare an account before you name it.
+node. A yes is to the plan shown: if the file or an alias it uses changes
+meanwhile, nothing is applied. Declare an account before you name it.
 
 ### Statements
 

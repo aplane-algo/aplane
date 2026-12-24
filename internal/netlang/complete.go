@@ -39,7 +39,7 @@ func Complete(data []byte, typed string, v Vocabulary) (options []string, partia
 	}
 	options, partial = c.next()
 	return slices.DeleteFunc(options, func(option string) bool {
-		return len(option) < len(partial) || !strings.EqualFold(option[:len(partial)], partial)
+		return !strings.HasPrefix(option, partial)
 	}), partial
 }
 

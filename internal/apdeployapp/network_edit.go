@@ -22,6 +22,9 @@ type NetworkEdit struct {
 	path  string
 }
 
+// ErrUnreadable refuses to add to a network file with a line that says nothing.
+var ErrUnreadable = errors.New("the file has a line that can't be read: correct it, or remove it, first")
+
 // NetworkChange is what a line added to a network file, or removed from it,
 // did.
 type NetworkChange struct {
@@ -42,8 +45,8 @@ func (a *Agent) EditNetwork(path string) (*NetworkEdit, error) {
 	return e, err
 }
 
-// Lines are the file's lines. A file that is not there or is empty has the
-// first statement alone.
+// Lines are the file's lines. A file that is not there, or says nothing yet, has
+// the first statement as its last.
 func (e *NetworkEdit) Lines() ([]string, error) {
 	ws, err := openWorkspace(filepath.Dir(e.path), e.agent.dir)
 	if err != nil {
@@ -54,11 +57,18 @@ func (e *NetworkEdit) Lines() ([]string, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	text := strings.TrimRight(string(data), "\r\n")
-	if strings.TrimSpace(text) == "" {
-		text = netlang.Header
+	var lines []string
+	if text := strings.TrimSuffix(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"); text != "" {
+		lines = strings.Split(text, "\n")
 	}
-	return strings.Split(text, "\n"), nil
+	silent := func(line string) bool {
+		line = strings.TrimSpace(line)
+		return line == "" || strings.HasPrefix(line, "#")
+	}
+	if !slices.ContainsFunc(lines, func(line string) bool { return !silent(line) }) {
+		lines = append(lines, netlang.Header)
+	}
+	return lines, nil
 }
 
 // Show says what the file means once it lacks nothing.
@@ -67,11 +77,11 @@ func (e *NetworkEdit) Show() (netlang.Description, error) {
 	if err != nil {
 		return netlang.Description{}, err
 	}
-	description, problems, err := e.check(lines)
+	network, problems, err := e.check(lines)
 	if err == nil && len(problems) > 0 {
 		err = &netlang.Error{Problems: problems}
 	}
-	return description, err
+	return describe(network), err
 }
 
 // Problems are all that is wrong with the file, and all it lacks.
@@ -86,7 +96,9 @@ func (e *NetworkEdit) Problems() (netlang.Problems, error) {
 
 // Add writes line at the end of the file. One that would make the file wrong,
 // and not only leave it unfinished, is refused with a *netlang.Error, in which
-// a problem with line itself has no line number.
+// a problem with line itself has no line number. Every line is refused with
+// ErrUnreadable too while the file has one that can't be read, which hides what
+// is wrong with the others.
 func (e *NetworkEdit) Add(line string) (NetworkChange, error) {
 	lines, err := e.Lines()
 	if err != nil {
@@ -120,6 +132,9 @@ func (e *NetworkEdit) Remove(n int) (string, NetworkChange, error) {
 		return "", NetworkChange{}, invalidArgument("the file has no line %d", n)
 	}
 	removed := lines[n-1]
+	if strings.Join(strings.Fields(removed), " ") == netlang.Header {
+		return "", NetworkChange{}, invalidArgument("line %d is the language's version, which a network file starts with", n)
+	}
 	change, err := e.change(lines, slices.Delete(slices.Clone(lines), n-1, n), nil)
 	return removed, change, err
 }
@@ -136,6 +151,9 @@ func (e *NetworkEdit) change(before, after []string, allow func(before, after ne
 		return NetworkChange{}, err
 	}
 	if allow != nil {
+		if was == nil {
+			return NetworkChange{}, fmt.Errorf("%w: %w", ErrUnreadable, &netlang.Error{Problems: wasWrong})
+		}
 		if err := allow(wasWrong, isWrong); err != nil {
 			return NetworkChange{}, err
 		}
@@ -145,23 +163,28 @@ func (e *NetworkEdit) change(before, after []string, allow func(before, after ne
 		return NetworkChange{}, err
 	}
 	defer ws.close()
-	if err := ws.replaceFile(filepath.Base(e.path), []byte(strings.Join(after, "\n")+"\n")); err != nil {
+	if err := ws.replaceFile(filepath.Base(e.path), fileOf(after)); err != nil {
 		return NetworkChange{}, err
 	}
-	return NetworkChange{New: is.Since(was), Problems: isWrong}, nil
+	return NetworkChange{New: describe(is).Since(describe(was)), Problems: isWrong}, nil
 }
 
-// check is what lines say so far, and their problems.
-func (e *NetworkEdit) check(lines []string) (netlang.Description, netlang.Problems, error) {
+// describe says what network means. One that can't be read says nothing.
+func describe(network *netlang.Network) netlang.Description {
+	if network == nil {
+		return netlang.Description{}
+	}
+	return network.Describe()
+}
+
+// check is netlang.Check of lines.
+func (e *NetworkEdit) check(lines []string) (*netlang.Network, netlang.Problems, error) {
 	names, err := e.agent.clientNames()
 	if err != nil {
-		return netlang.Description{}, nil, err
+		return nil, nil, err
 	}
-	network, problems := netlang.Check([]byte(strings.Join(lines, "\n")), names)
-	if network == nil {
-		return netlang.Description{}, problems, nil
-	}
-	return network.Describe(), problems, nil
+	network, problems := netlang.Check(fileOf(lines), names)
+	return network, problems, nil
 }
 
 // Complete returns what may come next on a new line that has typed so far, as
@@ -179,19 +202,24 @@ func (e *NetworkEdit) Complete(typed string) (options []string, partial string) 
 	if err != nil {
 		return nil, ""
 	}
-	return netlang.Complete([]byte(strings.Join(lines, "\n")), typed, vocabulary{clientNames: names, nodes: nodes})
+	return netlang.Complete(fileOf(lines), typed, vocabulary{clientNames: names, nodes: nodes})
 }
+
+// fileOf is the content of a file of lines.
+func fileOf(lines []string) []byte { return []byte(strings.Join(lines, "\n") + "\n") }
 
 func notNetworkFile(path string) error {
 	return invalidArgument("%s: a network file's name ends in %s", filepath.Base(path), netlang.Extension)
 }
 
 // replaceFile writes the file name in the workspace's own directory whole, over
-// the one there, whose permissions it keeps.
+// the one there, whose permissions it keeps. It leaves a read-only one alone.
 func (w *workspace) replaceFile(name string, data []byte) error {
-	mode := fs.FileMode(0o644)
+	mode := fs.FileMode(0o600)
 	if info, err := w.root.Lstat(name); err == nil {
-		mode = info.Mode().Perm()
+		if mode = info.Mode().Perm(); mode&0o200 == 0 {
+			return fmt.Errorf("write %s: %w: it is read-only", name, fs.ErrPermission)
+		}
 	}
 	temp, err := w.writeTemp(".", data)
 	if err != nil {

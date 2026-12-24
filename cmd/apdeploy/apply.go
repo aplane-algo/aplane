@@ -18,16 +18,17 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// runApply applies file. ask puts a yes or no question to the person, if there
-// is one to ask.
-func runApply(ctx context.Context, dir, file string, asJSON bool, ask func(question string) bool, stdout, stderr io.Writer) int {
+// runApply applies req's file. ask puts a yes or no question to the person, if
+// there is one to ask.
+func runApply(ctx context.Context, dir string, req apdeployapp.ApplyRequest, asJSON bool, ask func(question string) bool, stdout, stderr io.Writer) int {
 	ctx, stop := interruptible(ctx)
 	defer stop()
-	agent, file, err := openForDeployment(dir, file)
+	agent, file, err := openForDeployment(dir, req.File)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	result, err := agent.Apply(ctx, apdeployapp.ApplyRequest{File: file})
+	req.File = file
+	result, err := agent.Apply(ctx, req)
 	// A run that began and was interrupted still says what it wrote.
 	if err == nil || result.Writes != nil {
 		if asJSON {

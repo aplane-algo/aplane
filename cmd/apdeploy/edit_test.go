@@ -38,13 +38,23 @@ func editSession(t *testing.T, dir string, lines ...string) (printed, file strin
 		line := lines[0]
 		lines = lines[1:]
 		out.WriteString(line + "\n")
+		if text, ok := strings.CutPrefix(line, "another editor adds "); ok {
+			// It does so while the question waits for its yes.
+			data, _ := os.ReadFile(file)
+			if err := os.WriteFile(file, append(data, text+"\n"...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return "y", nil
+		}
 		if line == "^C" {
 			return "", readline.ErrInterrupt
 		}
 		return line, nil
 	}}
-	e.plan = func() int { return runPlan(t.Context(), dir, file, false, &out, &out) }
-	e.apply = func() int { return runApply(t.Context(), dir, file, false, e.ask, &out, &out) }
+	e.plan = func() (*apdeployapp.Plan, int) { return showPlan(t.Context(), dir, file, false, &out, &out) }
+	e.apply = func(agreed *apdeployapp.Plan) int {
+		return runApply(t.Context(), dir, apdeployapp.ApplyRequest{File: file, Agreed: agreed}, false, e.ask, &out, &out)
+	}
 	if code := e.run(); code != exitOK {
 		t.Fatalf("edit exits %d:\n%s", code, out.String())
 	}
@@ -92,6 +102,12 @@ func TestEditApplies(t *testing.T) {
 	if aliases := cache.LoadAliasCacheFromStore(cache.NewStore(dir)).Aliases; len(aliases) != 1 || aliases["mesh-x"] == "" {
 		t.Fatalf("aliases = %v", aliases)
 	}
+	// A yes is to the plan that was shown.
+	writes := len(vault.Writes())
+	out, _ = editSession(t, dir, append(describe, "apply", "another editor adds account y : ed25519, unrestricted")...)
+	if !strings.Contains(out, "changed after that plan was shown") || len(vault.Writes()) != writes {
+		t.Fatalf("an apply of a file changed since its plan, with writes %v:\n%s", vault.Writes(), out)
+	}
 	// Nothing is asked when the plan does not stand.
 	out, _ = editSession(t, dir, "network mainnet", "apply")
 	if !strings.Contains(out, "the signer is missing") || !strings.Contains(out, "Not applied") || strings.Contains(out, "[y/N]") {
@@ -135,7 +151,7 @@ func TestEditCompleter(t *testing.T) {
 		"zz":         {"", 2},
 	} {
 		// What is after the cursor changes nothing.
-		options, length := editCompleter{edit}.Do([]rune(typed+"zz"), len(typed))
+		options, length := editCompleter{edit, func() int { return 80 }}.Do([]rune(typed+"zz"), len(typed))
 		got := make([]string, len(options))
 		for i, option := range options {
 			got[i] = string(option)
@@ -143,5 +159,16 @@ func TestEditCompleter(t *testing.T) {
 		if strings.Join(got, "|") != want.rest || length != want.typed {
 			t.Errorf("Do(%q) = %q, %d, want %q, %d", typed, strings.Join(got, "|"), length, want.rest, want.typed)
 		}
+	}
+	// "ed25519 anchor, guarded by falcon " is 34 wide, a menu's column 35, and
+	// readline leaves the terminal's last one free.
+	for width, want := range map[int]int{35: 0, 36: 4} {
+		if options, _ := (editCompleter{edit, func() int { return width }}).Do([]rune("account x : "), 12); len(options) != want {
+			t.Errorf("%d options at a width of %d, want %d", len(options), width, want)
+		}
+	}
+	// One choice is typed, not listed.
+	if options, _ := (editCompleter{edit, func() int { return 10 }}).Do([]rune("account x : ed25519 a"), 21); len(options) != 1 {
+		t.Errorf("%d options for one choice in a narrow terminal", len(options))
 	}
 }

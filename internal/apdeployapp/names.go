@@ -22,6 +22,8 @@ type clientNames struct {
 	store   *cache.Store
 	aliases cache.AliasCache
 	sets    cache.SetCache
+	// assets are what Asset has loaded, by network.
+	assets map[string]cache.ASACache
 }
 
 func (a *Agent) clientNames() (*clientNames, error) {
@@ -33,6 +35,7 @@ func (a *Agent) clientNames() (*clientNames, error) {
 	return &clientNames{
 		config: cfg, store: store,
 		aliases: cache.LoadAliasCacheFromStore(store), sets: cache.LoadSetCacheFromStore(store),
+		assets: map[string]cache.ASACache{},
 	}, nil
 }
 
@@ -68,8 +71,17 @@ func (n *clientNames) Set(name string) ([]string, error) {
 }
 
 func (n *clientNames) Asset(ref, network string) (uint64, error) {
-	assets := cache.LoadASACacheFromStore(n.store, network)
+	assets := n.networkAssets(network)
 	return assets.ResolveASAReference(ref, network)
+}
+
+func (n *clientNames) networkAssets(network string) cache.ASACache {
+	assets, loaded := n.assets[network]
+	if !loaded {
+		assets = cache.LoadASACacheFromStore(n.store, network)
+		n.assets[network] = assets
+	}
+	return assets
 }
 
 // vocabulary lists what a network file may name: apshell's names, and nodes.
@@ -108,7 +120,7 @@ func (v vocabulary) Assets(network string) []string {
 			out = append(out, unit)
 		}
 	}
-	for _, asset := range cache.LoadASACacheFromStore(v.store, network).Assets {
+	for _, asset := range v.networkAssets(network).Assets {
 		add(asset.UnitName)
 	}
 	for _, asset := range registry.AllBuiltinMetadata(network) {

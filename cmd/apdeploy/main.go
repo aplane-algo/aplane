@@ -189,7 +189,7 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runPlan(ctx, dir, operands[0], *asJSON, stdout, stderr) }, exitOK, true
 	case name == "apply" && len(operands) == 1:
 		return func(dir string) int {
-			return runApply(ctx, dir, operands[0], *asJSON, askAt(stdin, stdout), stdout, stderr)
+			return runApply(ctx, dir, apdeployapp.ApplyRequest{File: operands[0]}, *asJSON, askAt(stdin, stdout), stdout, stderr)
 		}, exitOK, true
 	}
 	writeln(stderr, "usage: "+synopsis)

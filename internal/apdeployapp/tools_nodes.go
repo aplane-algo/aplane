@@ -498,7 +498,7 @@ func (t *Toolset) deploymentPlan(ctx context.Context, p deploymentParams) (any, 
 }
 
 func (t *Toolset) deploymentApply(ctx context.Context, p deploymentParams) (any, error) {
-	result, err := t.agent.apply(ctx, t.workspace.forTool(), p.File)
+	result, err := t.agent.apply(ctx, t.workspace.forTool(), p.File, nil)
 	if result.Writes == nil {
 		return nil, err
 	}

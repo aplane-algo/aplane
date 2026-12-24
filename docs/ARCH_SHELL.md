@@ -2549,7 +2549,9 @@ are in [USER_APDEPLOY.md](USER_APDEPLOY.md#2-describe-a-network).
   file, and a change is written before it returns. `netlang.Check` compiles an
   unfinished file, and marks a problem that is something missing
   (`Problem.Lacks`) apart from one that is wrong; `Add` refuses a line that
-  makes a new one of the second sort. `netlang.Complete` gives what may come
+  makes a new one of the second sort, and any line while one can't be read. The
+  prompt's `apply` passes the plan the person agreed to (`ApplyRequest.Agreed`),
+  and one that no longer matches the file is refused. `netlang.Complete` gives what may come
   next from the statements and a `Vocabulary`, apshell's names and nodes. It
   needs a terminal.
 - **Aliases for the new accounts.** An apply's result suggests one for each

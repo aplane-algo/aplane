@@ -35,9 +35,10 @@ b fee at most 0.01 algo
 func TestComplete(t *testing.T) {
 	const everyone = "a|b|d|till|cold|@suppliers"
 	for typed, want := range map[string]string{
-		"":                               "signer|account|a|b|till",
-		"s":                              "signer",
-		"S":                              "signer",
+		"":  "signer|account|a|b|till",
+		"s": "signer",
+		// The language's words are in lower case.
+		"S":                              "",
 		"network ":                       "mainnet|testnet",
 		"network mainnet ":               "",
 		"signer v":                       "vault|vault-2",
@@ -82,7 +83,7 @@ func TestComplete(t *testing.T) {
 			t.Errorf("Complete(%q) = %q, want %q", typed, got, want)
 		}
 		for _, option := range options {
-			if !strings.EqualFold(option[:len(partial)], partial) {
+			if !strings.HasPrefix(option, partial) {
 				t.Errorf("Complete(%q) offers %q for %q", typed, option, partial)
 			}
 		}
@@ -156,6 +157,8 @@ func TestCheckTellsWhatIsMissing(t *testing.T) {
 	for text, want := range map[string]string{
 		// The line that closes a circle is refused, before the rest is there.
 		"account e : falcon, bounded\ntill may send algo to e\ne may send algo to till": "name each other in their programs",
+		// And whatever else is wrong.
+		"a may be rekeyed only to d\naccount e : falcon, bounded\ntill may send algo to e\ne may send algo to till": "name each other in their programs",
 	} {
 		if _, problems := Check([]byte(unfinished+text), testNames{}); !slices.ContainsFunc(problems, func(p Problem) bool { return p.Lacks == "" && strings.Contains(p.Detail, want) }) {
 			t.Errorf("%q gives %+v", text, problems)
@@ -171,6 +174,15 @@ func TestCheckTellsWhatIsMissing(t *testing.T) {
 func TestCheckTellsWrongFromMissing(t *testing.T) {
 	_, problems := Check([]byte("aplane network v1\nnetwork mainnet\naccount t : falcon, bounded\nt may send algo to stranger\nt may never be rekeyed\nt fee at most 1 algo\nsigner s"), testNames{})
 	if len(problems) != 1 || problems[0].Lacks != "" || problems[0].Line != 4 {
+		t.Fatalf("problems = %+v", problems)
+	}
+}
+
+// An account rekeyed to itself is told so once, and not as a circle too.
+func TestCheckSaysOneThingOnce(t *testing.T) {
+	_, problems := Check([]byte(unfinished+"till may be rekeyed only to till"), testNames{})
+	problems = slices.DeleteFunc(problems, func(p Problem) bool { return p.Lacks != "" })
+	if len(problems) != 1 || !strings.Contains(problems[0].Detail, "rekeyed to itself") {
 		t.Fatalf("problems = %+v", problems)
 	}
 }

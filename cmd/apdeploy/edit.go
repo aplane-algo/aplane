@@ -50,7 +50,7 @@ func runEdit(ctx context.Context, dir, file string, stdin io.Reader, stdout, std
 	if err != nil {
 		return fail(stderr, err)
 	}
-	terminal, err := readline.NewEx(&readline.Config{Stdin: in, Stdout: stdout, Stderr: stderr, AutoComplete: editCompleter{edit}, InterruptPrompt: "^C"})
+	terminal, err := readline.NewEx(&readline.Config{Stdin: in, Stdout: stdout, Stderr: stderr, AutoComplete: editCompleter{edit, readline.GetScreenWidth}, InterruptPrompt: "^C"})
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -59,8 +59,10 @@ func runEdit(ctx context.Context, dir, file string, stdin io.Reader, stdout, std
 		terminal.SetPrompt(prompt)
 		return terminal.Readline()
 	}}
-	e.plan = func() int { return runPlan(ctx, dir, file, false, stdout, stderr) }
-	e.apply = func() int { return runApply(ctx, dir, file, false, e.ask, stdout, stderr) }
+	e.plan = func() (*apdeployapp.Plan, int) { return showPlan(ctx, dir, file, false, stdout, stderr) }
+	e.apply = func(agreed *apdeployapp.Plan) int {
+		return runApply(ctx, dir, apdeployapp.ApplyRequest{File: file, Agreed: agreed}, false, e.ask, stdout, stderr)
+	}
 	return e.run()
 }
 
@@ -70,8 +72,9 @@ type editor struct {
 	name string
 	out  io.Writer
 	// read asks for a line. It fails with readline.ErrInterrupt for Ctrl-C.
-	read        func(prompt string) (string, error)
-	plan, apply func() int
+	read  func(prompt string) (string, error)
+	plan  func() (*apdeployapp.Plan, int)
+	apply func(agreed *apdeployapp.Plan) int
 }
 
 // run takes lines until the person leaves.
@@ -115,12 +118,13 @@ func (e *editor) do(line string) {
 	case line == "plan":
 		e.plan()
 	case line == "apply":
-		if e.plan() != exitOK {
-			writef(e.out, "\nNot applied: see to that first. apdeploy apply %s does what it can meanwhile.\n", termsafe.Line(e.name))
+		plan, code := e.plan()
+		if code != exitOK {
+			writeln(e.out, "\nNot applied: see to that first.")
 			return
 		}
 		if e.ask("\nApply this? [y/N]: ") {
-			e.apply()
+			e.apply(plan)
 		}
 	default:
 		change, err := e.edit.Add(line)
@@ -150,7 +154,9 @@ func (e *editor) refuse(what string, err error) {
 	}
 	writeln(e.out, what+":")
 	writeNetworkProblems(e.out, invalid.Problems)
-	if invalid.Unread() {
+	if errors.Is(err, apdeployapp.ErrUnreadable) {
+		writeln(e.out, "  Nothing is added while a line can't be read: remove N takes line N out.")
+	} else if invalid.Unread() {
 		writeln(e.out, "  help lists the statements, and Tab shows what may come next.")
 	}
 }
@@ -162,7 +168,7 @@ func (e *editor) list() {
 		return
 	}
 	for i, line := range lines {
-		writef(e.out, "%3d  %s\n", i+1, termsafe.Line(line))
+		writef(e.out, "%3d  %s\n", i+1, termsafe.Line(strings.ReplaceAll(line, "\t", "    ")))
 	}
 }
 
@@ -259,7 +265,10 @@ func (e *editor) left(problems netlang.Problems) {
 }
 
 // editCompleter offers readline what may come next.
-type editCompleter struct{ edit *apdeployapp.NetworkEdit }
+type editCompleter struct {
+	edit  *apdeployapp.NetworkEdit
+	width func() int
+}
 
 func (c editCompleter) Do(line []rune, pos int) ([][]rune, int) {
 	typed := strings.TrimLeft(string(line[:pos]), " \t")
@@ -273,5 +282,10 @@ func (c editCompleter) Do(line []rune, pos int) ([][]rune, int) {
 			partial, out = typed, append(out, []rune(rest+" "))
 		}
 	}
-	return out, min(len(partial), pos)
+	typedOf := min(len(partial), pos)
+	// readline divides by zero over a choice wider than the terminal.
+	if len(out) > 1 && slices.ContainsFunc(out, func(rest []rune) bool { return typedOf+len(rest)+2 > c.width() }) {
+		return nil, 0
+	}
+	return out, typedOf
 }
