@@ -272,7 +272,8 @@ listed in `unsubmitted` as `<from> -> <to>: <reason>`.
 
 - **`connect [endpoint]`** opens the tunnel to the signer; **`disconnect`**
   closes it. **`endpoints`** lists and manages signer and cosigner endpoints
-  (`endpoints.yaml`: one `role: signer`, the rest `role: cosigner`).
+  (`endpoints.yaml`: one `role: signer`, any other signers
+  `role: other-signer`, and `role: cosigner`).
   This client's SSH key is enrolled once, at an interactive apshell; until
   then the signer refuses the tunnel.
 - **Networks** are tokens (`mainnet`, `testnet`, `betanet`, `localnet`, or a

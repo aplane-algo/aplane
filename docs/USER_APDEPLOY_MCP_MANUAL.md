@@ -673,13 +673,13 @@ A change, as `list_changes` gives it, has a `state`:
 No tool does these, and none can be made to: making the agent's key, adding or
 removing a node and trusting its host key, enrolling, approving a change,
 unlocking a node, funding, signing and rekeying. Tell the person the command or
-the step, and who does it:
+the step, and who does it. A node is an endpoint in the person's `apshell`:
 
 ```
+apshell> endpoints create --alias NAME --role signer|other-signer|cosigner --endpoint ssh://HOST:PORT
+apshell> endpoints delete NAME
 apdeploy init
-apdeploy node add NAME ssh://HOST:PORT
 apdeploy enroll NAME
-apdeploy node remove NAME
 ```
 
 `human_steps` are the steps that are left once everything but the rekeys is in

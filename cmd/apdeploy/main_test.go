@@ -337,7 +337,7 @@ func TestHostileTextIsEscaped(t *testing.T) {
 	t.Run("an error", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "age\x1b[2Jnt\r")
 		if got := runApdeploy(t, "", "-d", dir, "status"); got.code != exitFailed || hostile(got.stderr) || !strings.Contains(got.stderr, "run apdeploy init") {
-			t.Fatalf("node list = %+v, want the path escaped", got)
+			t.Fatalf("status = %+v, want the path escaped", got)
 		}
 	})
 }

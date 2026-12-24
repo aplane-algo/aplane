@@ -58,7 +58,7 @@ for the address).
 - `cmd/approbe/`: Installer/helper liveness probe and canonical signer IPC-path resolver
 - `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
 - `cmd/apdeploy/`: Deployment client that builds signer and cosigner networks from
-  empty nodes: its credential directory, nodes, enrollment, node status, its
+  empty nodes, which are apshell's endpoints: its credential directory, enrollment, node status, its
   own changes, and a deployment file's plan, apply and status.
   It reaches a node only over SSH with its own key enrolled in the agent role;
   never an admin, no IPC or admin protocol

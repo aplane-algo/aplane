@@ -53,24 +53,17 @@ the key `apshell` connects with. Keep the directory to yourself.
 
 ### Nodes
 
-Add each node under a name of your choosing:
+A node is one of `apshell`'s endpoints: the two tools share the list. In
+`apshell`, add each node under a name of your choosing:
 
-```bash
-apdeploy node add finance-signer ssh://signer.example.com:1127
-apdeploy node add finance-cosigner ssh://cosigner.example.com:1127
+```text
+endpoints create --alias finance-signer --role signer --endpoint ssh://signer.example.com:1127
+endpoints create --alias finance-cosigner --role cosigner --endpoint ssh://cosigner.example.com:1127
 ```
 
-`node add` connects once and shows the node's host key. Answer `y` only when it
-is the same as the one the operator reads on the node's machine, on apadmin's
-Settings screen (`SSH host key`) or in the `ssh_host_key` line of:
-
-```bash
-apadmin settings show
-```
-
-`apdeploy` pins the key, and no later command trusts another. If a node's host
-key changes, check with its operator, then `apdeploy node remove` the node and
-add it again.
+`signer` is the one `apshell` connects to by default. Give any other signer,
+such as one that holds a recovery key, the role `other-signer`. Skip a node
+that `endpoints list` already shows, and use its name there.
 
 ### Enrollment
 
@@ -79,8 +72,21 @@ apdeploy enroll finance-signer
 apdeploy enroll finance-cosigner
 ```
 
-Each prints `pending` and the agent's fingerprint, and returns: the request
-waits at the node for its operator, who lists it:
+For a node neither tool has trusted before, `enroll` first shows the node's host
+key. Answer `y` only when it is the same as the one the operator reads on the
+node's machine, on apadmin's Settings screen (`SSH host key`) or in the
+`ssh_host_key` line of:
+
+```bash
+apadmin settings show
+```
+
+`apdeploy` pins the key, and neither tool then trusts another. If a node's host
+key changes, check with its operator, remove the old line from
+`.ssh/known_hosts` in the data directory, and run `enroll` again.
+
+Each `enroll` prints `pending` and the agent's fingerprint, and returns: the
+request waits at the node for its operator, who lists it:
 
 ```bash
 apadmin clients list

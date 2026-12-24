@@ -133,9 +133,9 @@ func TestChangeListPages(t *testing.T) {
 
 	// A cursor that is no change ID is refused, by the command and the tool
 	// alike, before it can be shown as a command to paste.
-	vault.SetNextCursor("x; apdeploy node remove vault")
+	vault.SetNextCursor("x; apdeploy change withdraw vault c1")
 	for _, args := range [][]string{{"change", "list", "vault"}, {"change", "list", "vault", "--json"}} {
-		if got := runApdeploy(t, "", append([]string{"-d", dir}, args...)...); got.code == exitOK || strings.Contains(got.stdout, "node remove") ||
+		if got := runApdeploy(t, "", append([]string{"-d", dir}, args...)...); got.code == exitOK || strings.Contains(got.stdout, "change withdraw") ||
 			!strings.Contains(got.stderr, "which is no change ID") {
 			t.Errorf("%v with a hostile cursor = %+v", args, got)
 		}
