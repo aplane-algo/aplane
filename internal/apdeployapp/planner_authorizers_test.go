@@ -102,8 +102,8 @@ func TestPlanWarnsThatALeftAccountIsStillPayable(t *testing.T) {
 	n.nodes["vault"].Rekey("mainnet", a, exit)
 	plan := n.plan()
 	want := []Warning{
-		{Subject: rekeyOp, Code: WarningRekeyFromOther, Detail: "@vault.a answers to " + exit + ", neither its own key nor vault.a-guard: whoever holds that key signs the rekey. If the account left on purpose, take its rekey out of the deployment file instead"},
-		{Subject: rekeyOp, Code: WarningStillPayable, Detail: "@vault.a is still named by the programs of vault.a-guard and the policies in b.json, so accounts can still pay it, and whoever holds " + exit + "'s key then has the money. A program cannot change. If the account left on purpose, take it out of those policies."},
+		{Subject: rekeyOp, Code: WarningRekeyFromOther, Detail: "@vault.a answers to " + exit + ", neither its own key nor vault.a-guard: whoever holds that key signs the rekey. If the account left on purpose, leave it as it is, and take its rekey out of a deployment file written by hand"},
+		{Subject: rekeyOp, Code: WarningStillPayable, Detail: "@vault.a is still named by the programs of vault.a-guard and the policies in b.json, so accounts can still pay it, and whoever holds " + exit + "'s key then has the money. A program cannot change. If the account left on purpose, take it out of those policies if they are written by hand."},
 	}
 	if !slices.Equal(plan.Warnings, want) {
 		t.Fatalf("warnings = %+v\nwant %+v", plan.Warnings, want)
@@ -139,7 +139,7 @@ func TestPlanWarnsThatALeftAccountIsStillPayable(t *testing.T) {
 		{"id": "r", "networks": ["*"], "sources": ["@senders"], "assets": ["*"], "destinations": ["@mesh"]}]}}`, a))
 	n.converge()
 	n.nodes["vault"].Rekey("mainnet", a, exit)
-	tail := "named by the policies in b.json, so accounts can still pay it, and whoever holds " + exit + "'s key then has the money. If the account left on purpose, take it out of those policies."
+	tail := "named by the policies in b.json, so accounts can still pay it, and whoever holds " + exit + "'s key then has the money. If the account left on purpose, take it out of those policies if they are written by hand."
 	if plan := n.plan(); len(plan.Warnings) != 2 || plan.Warnings[1].Detail != "@vault.a is still "+tail {
 		t.Fatalf("warnings = %+v", plan.Warnings)
 	}

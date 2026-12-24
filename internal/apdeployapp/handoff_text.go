@@ -156,7 +156,7 @@ func fundLines(step HumanStep) []string {
 	amount := asaset.FormatUnits(step.Amount, 6) + " ALGO"
 	lines := []string{fmt.Sprintf("Fund        Send %s to %s on %s", amount, step.Account, chainOf(step))}
 	if step.Warning == WarningRekeyFromOther {
-		lines = append(lines, "Careful     It answers to neither its own key nor the key it is to be rekeyed to: whoever holds that authorizer can spend what you send. If it left on purpose, do not fund it: take its rekey out of the deployment file.")
+		lines = append(lines, "Careful     It answers to neither its own key nor the key it is to be rekeyed to: whoever holds that authorizer can spend what you send. If it left on purpose, do not fund it: leave it as it is, and take its rekey out of a deployment file written by hand.")
 	}
 	return append(lines,
 		"It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.",
@@ -170,7 +170,7 @@ func decideLines(step HumanStep, auth *RekeyAuthorizer) []string {
 	return []string{fmt.Sprintf("Decide      %s on %s", step.Account, chainOf(step)),
 		fmt.Sprintf("It answers to %s, on %s's rekey-to list, as of round %d: it was probably recovered to that address.", auth.Address, step.Target, auth.Round),
 		fmt.Sprintf("The file rekeys it to %s (%s), which would undo the recovery: that key would authorize the account again, and it may be lost, or in other hands.", step.TargetAddress, step.Target),
-		"The account's holder must decide, so no commands are given here. To leave the account as it is, take its rekey out of the deployment file."}
+		"The account's holder must decide, so no commands are given here. To leave the account as it is, do nothing: a network file goes on showing this. In a deployment file written by hand, take its rekey out."}
 }
 
 // rekeyLines is one rekey for the account's holder: what to check first, the
@@ -179,7 +179,7 @@ func rekeyLines(step HumanStep, op *Op, target KeyHandoff) []string {
 	auth := op.Authorizer
 	lines := []string{fmt.Sprintf("Rekey       %s on %s to %s (%s)", step.Account, chainOf(step), step.TargetAddress, step.Target)}
 	if step.Warning == WarningRekeyFromOther {
-		lines = append(lines, fmt.Sprintf("Careful     It answers to neither its own key nor %s: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: take its rekey out of the deployment file.", step.Target))
+		lines = append(lines, fmt.Sprintf("Careful     It answers to neither its own key nor %s: someone rekeyed it before. Know why before you rekey it. If it left on purpose, do not: leave it as it is, and take its rekey out of a deployment file written by hand.", step.Target))
 	}
 	signer := "its own key"
 	if auth.Address != step.Account {
