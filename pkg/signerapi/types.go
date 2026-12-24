@@ -332,12 +332,8 @@ type HealthResponse struct {
 // StatusResponse is the response from the /status endpoint.
 type StatusResponse struct {
 	NodeRole string `json:"node_role,omitempty"`
-	// Role is the caller's role: the role its SSH key is enrolled in, client
-	// or agent.
-	Role string `json:"role,omitempty"`
-	// AgentChanges is how an agent's changes take effect on this node:
-	// "review" (the operator approves each) or "direct".
-	AgentChanges        string   `json:"agent_changes,omitempty"`
+	// Role is the caller's role: the role its SSH key is enrolled in.
+	Role                string   `json:"role,omitempty"`
 	BuildVersion        string   `json:"build_version"`
 	State               string   `json:"state"`
 	SignerLocked        bool     `json:"signer_locked"`
@@ -595,7 +591,7 @@ type AdminGenerateRequest struct {
 	KeyType    string            `json:"key_type"`
 	Parameters map[string]string `json:"parameters,omitempty"`
 	// Label is the label the key records, unique on the node
-	// (ErrCodeLabelInUse). An agent's generation requires one.
+	// (ErrCodeLabelInUse).
 	Label string `json:"label,omitempty"`
 }
 
@@ -631,7 +627,7 @@ type AdminGeneratePrepareResponse struct {
 
 // AdminGenerateCompareRequest is the request payload for POST
 // /admin/generate/compare: a generation request, as POST /admin/generate
-// takes it, and the address of a key the caller generated to compare with
+// takes it, and the address of a key the node holds to compare with
 // the account it would create.
 type AdminGenerateCompareRequest struct {
 	AdminGenerateRequest
@@ -689,9 +685,9 @@ type AdminGenerateCompareResponse struct {
 }
 
 // CosignerReferenceInfo is a cosigner reference on the node, imported by
-// the operator or by an agent's reference change: a name for a cosigner's
-// witness key. A generation names a cosigner by its
-// Witness Key ID; an agent's must.
+// the operator or by a client's reference change: a name for a cosigner's
+// witness key. A generation names a cosigner by the reference's name or
+// its Witness Key ID.
 type CosignerReferenceInfo struct {
 	Name             string `json:"name"`
 	ComponentKeyType string `json:"component_key_type"`

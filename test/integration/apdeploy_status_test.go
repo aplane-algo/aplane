@@ -101,8 +101,6 @@ func (w *planWorld) spender(node string) *harness.ApshellHarness {
 		w.t.Fatalf("enroll apshell: %v\n%s", err, output)
 	}
 	fingerprint := mustClientKeyFingerprint(w.t, filepath.Join(w.nodes[node].clientData, ".ssh", "id_ed25519.pub"))
-	if approved := approveEnrollmentViaIPC(w.t, w.nodes[node].ipc, fingerprint, "client", "", ""); !approved.Success {
-		w.t.Fatalf("approve apshell at %s: %+v", node, approved)
-	}
+	mustApproveEnrollmentViaIPC(w.t, w.nodes[node].ipc, fingerprint, "")
 	return apshell
 }

@@ -90,7 +90,7 @@ func TestParseChangesCommand(t *testing.T) {
 	}
 }
 
-// changes list reads every page, and prints an agent's text escaped, each
+// changes list reads every page, and prints a client's text escaped, each
 // value on a line of its own.
 func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 	onlineEnv(t)
@@ -100,10 +100,10 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 			{ID: "chg-2", State: "pending", Stale: true, FilerLabel: "evil\x1b[2Jlabel", Keys: []string{"default"}},
 		}},
 		"chg-2": {Success: true, NextCursor: "chg-1", Changes: []protocol.ChangeSummaryWire{
-			{ID: "chg-1", State: "rejected", Filer: "agent:SHA256:x", Reason: "no\nchg-9  pending", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByOperator},
+			{ID: "chg-1", State: "rejected", Filer: "client:SHA256:x", Reason: "no\nchg-9  pending", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByOperator},
 		}},
 		"chg-1": {Success: true, Changes: []protocol.ChangeSummaryWire{
-			{ID: "chg-0", State: "applied", Filer: "agent:SHA256:x", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByAgent},
+			{ID: "chg-0", State: "applied", Filer: "client:SHA256:x", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByOperator},
 		}},
 	}
 	got, _, err := runChangesCommand(t, session, "list")
@@ -117,14 +117,14 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 	if strings.Join(cursors, ",") != ",chg-2,chg-1" {
 		t.Fatalf("cursors = %q", cursors)
 	}
-	for _, want := range []string{"3 change(s)", "  chg-2  pending (stale)", "  chg-1  rejected", "            key " + testKeyA, "agent:SHA256:x",
-		"            decided by the operator\n", "  chg-0  applied", "            decided by its agent (direct)\n"} {
+	for _, want := range []string{"3 change(s)", "  chg-2  pending (stale)", "  chg-1  rejected", "            key " + testKeyA, "client:SHA256:x",
+		"            decided by the operator\n", "  chg-0  applied", "            decided by the operator\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list lacks %q:\n%s", want, got)
 		}
 	}
 	if strings.ContainsAny(got, "\x1b") || strings.Contains(got, "\nchg-9") {
-		t.Fatalf("list prints an agent's text raw:\n%q", got)
+		t.Fatalf("list prints a client's text raw:\n%q", got)
 	}
 	if strings.Count(got, "decided") != 2 {
 		t.Fatalf("list names a decider for a change no one decided:\n%s", got)
@@ -196,7 +196,7 @@ func TestChangesShowComparesEachDocumentWithItsPolicy(t *testing.T) {
 		}
 	}
 	if strings.ContainsAny(got, "\x1b\x07") {
-		t.Fatalf("show prints an agent's text raw:\n%q", got)
+		t.Fatalf("show prints a client's text raw:\n%q", got)
 	}
 
 	for name, mutate := range map[string]func(*protocol.ChangeReviewMessage){
@@ -309,7 +309,7 @@ func TestChangesShowAndApproveAReference(t *testing.T) {
 		}
 	}
 	if strings.Contains(out, "\x1b") {
-		t.Fatalf("show prints the agent's text raw:\n%s", out)
+		t.Fatalf("show prints the client's text raw:\n%s", out)
 	}
 	for _, request := range session.changeRequests {
 		if _, ok := request.(protocol.GetChangeDocumentMessage); ok {

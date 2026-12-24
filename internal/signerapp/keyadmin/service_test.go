@@ -957,7 +957,7 @@ func TestServiceAsksTheCreationAdvisorOnce(t *testing.T) {
 	params := map[string]string{"shape": "list"}
 	requests := map[string]func(map[string]string) *Error{
 		"PrepareGenerateKey": func(params map[string]string) *Error {
-			_, err := svc.PrepareGenerateKey(context.Background(), keyType, params, "")
+			_, err := svc.PrepareGenerateKey(keyType, params, "")
 			return err
 		},
 		"GenerateKey": func(params map[string]string) *Error {
@@ -1155,9 +1155,9 @@ func TestRevokedConnectionIsRefusedAtMutationAdmission(t *testing.T) {
 	lock := &revokingLock{flag: flag}
 	svc := Service{Runtime: ir, MutationLock: &lock.recordingLock}
 	ctx := auth.ContextWithIdentity(context.Background(),
-		auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "", flag))
+		auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "", flag))
 	provenance := func(label string) keys.Provenance {
-		return keys.Provenance{GeneratedBy: auth.RoleAgent.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"), Label: label}
+		return keys.Provenance{GeneratedBy: auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"), Label: label}
 	}
 
 	kept, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance("kept"))

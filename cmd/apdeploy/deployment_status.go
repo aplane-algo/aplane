@@ -80,7 +80,7 @@ func renderHandoff(w io.Writer, status apdeployapp.DeploymentStatus) {
 		node := status.Plan.Nodes[i]
 		writef(w, "\n%s  %s %s\n", node.Name, node.Endpoint, termsafe.Line(node.URL))
 		writef(w, "  host key  %s\n", strings.Join(handoff.HostKeys, ", "))
-		writef(w, "  role      %s, agent changes %s\n", node.Role, field(node.AgentChanges))
+		writef(w, "  role      %s\n", node.Role)
 		writef(w, "  default   sha256 %s\n", field(node.DefaultSHA256))
 		for _, key := range handoff.Keys {
 			writef(w, "  %s  %s\n", key.Key, termsafe.Line(key.Selector))

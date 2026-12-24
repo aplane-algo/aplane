@@ -54,7 +54,7 @@ func TestAuditRuntimeEventsOmitProductLocator(t *testing.T) {
 	logger.LogSignFailedAttributed(auditAttribution{}, "ADDR", "SENDER", "key load error")
 	logger.LogKeyReload(5)
 	logger.LogKeyRejected("/tmp/BAD.key", "logic_sig_address_invalid: logic sig key file address is on-curve")
-	logger.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1", "", nil)
+	logger.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1")
 	logger.LogAuthFailedAttributed("alice", "10.0.0.1", "invalid_credentials")
 	logger.LogSSHSessionConnected("10.0.0.1", "SHA256:abc", auth.RoleClient)
 	logger.LogSSHSessionDisconnected("10.0.0.1", "SHA256:abc", auth.RoleClient)

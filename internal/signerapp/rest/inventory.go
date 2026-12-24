@@ -483,7 +483,7 @@ func (s Service) KeyTypes(ir *productruntime.Runtime) (*signerapi.KeyTypesRespon
 }
 
 // Cosigners lists the node's cosigner references, imported by the operator
-// or by an agent's reference change, by name, type and Witness Key ID. They
+// or by a client's reference change, by name, type and Witness Key ID. They
 // are public and product-level, so a locked signer answers, as the key type
 // list built from them does. A reference file that is not valid is left out
 // and reported, as that list does: it names no key a generation could

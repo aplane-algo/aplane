@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp/fakenode"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -209,9 +208,8 @@ func TestPlanNodesItCannotRead(t *testing.T) {
 		code   OpCode
 		detail string
 	}{
-		"locked":         {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, CodeNodeLocked, "the node is locked;"},
-		"in recovery":    {(*fakenode.Node).SetRecovery, NodeLocked, CodeNodeLocked, "the node is in recovery:"},
-		"a client there": {func(n *fakenode.Node) { n.SetHeldAs(auth.RoleClient) }, NodeNotAgent, CodeNodeUnreadable, `in the "client" role`},
+		"locked":      {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, CodeNodeLocked, "the node is locked;"},
+		"in recovery": {(*fakenode.Node).SetRecovery, NodeLocked, CodeNodeLocked, "the node is in recovery:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := newTestNet(t, planExample, planExampleFiles(t))

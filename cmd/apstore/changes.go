@@ -17,7 +17,7 @@ const changesDiscardUsage = "usage: apstore changes discard [--yes]"
 //
 //	apstore changes discard [--yes]
 //
-// A queue the daemon cannot read refuses every agent's proposal, and every
+// A queue the daemon cannot read refuses every client's proposal, and every
 // review, until it is discarded: the daemon never writes over a file it
 // could not read. Discard deletes it without reading it, and archives
 // nothing. An approval whose commit landed stands, recorded in the
@@ -34,7 +34,7 @@ func cmdChanges(args []string) error {
 		assumeYes = true
 	}
 	consequence := "Discard deletes the change queue without reading it, and archives nothing. " +
-		"Every change waiting for review, and every receipt agents read, is lost; agents file their changes again. " +
+		"Every change waiting for review, and every receipt clients read, is lost; clients file their changes again. " +
 		"An approval whose commit landed stands: the generation it minted records the change's operation ID."
 	if assumeYes {
 		logInfof("%s Confirmed by --yes.", consequence)

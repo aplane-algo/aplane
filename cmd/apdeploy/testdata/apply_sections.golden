@@ -7,8 +7,8 @@ Writes
   asset:vault/mainnet/5  file      unknown    request ag1:abc:-:1; connection \x1b[2J\u202e\rlost
     warning gen:vault.hot: a fee \x1b[2J\u202e\rceiling
 
-NODE   ROLE    READ  STATE                    CHANGES  ROUNDS  ENDPOINT
-vault  signer  ok    un\x1b[2J\u202e\rlocked  direct   0       vault ssh://v:22
+NODE   ROLE    READ  STATE                    ROUNDS  ENDPOINT
+vault  signer  ok    un\x1b[2J\u202e\rlocked  0       vault ssh://v:22
 
 Blocked
   asset:vault/mainnet/5  node_refused  vault: \x1b[2J\u202e\r

@@ -45,7 +45,6 @@ const (
 	KindChangeQueueFull          Kind = signerapi.ErrCodeChangeQueueFull
 	KindChangeNotPending         Kind = signerapi.ErrCodeChangeNotPending
 	KindReferenceInUse           Kind = signerapi.ErrCodeReferenceInUse
-	KindAgentChangesChanged      Kind = signerapi.ErrCodeAgentChangesChanged
 	KindKeyDeleteRefused         Kind = signerapi.ErrCodeKeyDeleteRefused
 	KindDeletedArchiveFull       Kind = signerapi.ErrCodeDeletedArchiveFull
 
@@ -76,7 +75,7 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusBadRequest
 	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent, KindLabelInUse,
 		KindPolicySnapshotChanged, KindAssetInSet, KindNoChange, KindChangeConflict, KindChangeNotPending,
-		KindReferenceInUse, KindAgentChangesChanged, KindDeletedArchiveFull:
+		KindReferenceInUse, KindDeletedArchiveFull:
 		return http.StatusConflict
 	case KindPolicyInvalid:
 		return http.StatusUnprocessableEntity

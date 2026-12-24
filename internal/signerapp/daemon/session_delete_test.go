@@ -75,23 +75,21 @@ func changeOwnPolicy(server *Signer, address string, remove bool) adminproto.App
 
 // A client deletes a key only over the connection it generated it on, from
 // any channel of it. Another connection, of the same SSH key or another's, is
-// refused, an agent has no deletion at all, and the operator over IPC deletes
-// any key.
+// refused, and the operator over IPC deletes any key.
 func TestAClientDeletesOnlyOnTheConnectionThatCreatedTheKey(t *testing.T) {
-	server, client, agent := routeTestSigner(t)
+	server, client, _ := routeTestSigner(t)
 	other := enrollTestClient(t, server, "desktop")
-	first, second := newRouteConnection(client, auth.RoleClient), newRouteConnection(client, auth.RoleClient)
+	first, second := newRouteConnection(client), newRouteConnection(client)
 	mine, theirs, abandoned := generateOn(t, server, first), generateOn(t, server, second), generateOn(t, server, first)
 
 	for what, conn := range map[string]auth.ConnIdentity{
 		"another connection of the same SSH key": second,
-		"a reconnection":                         newRouteConnection(client, auth.RoleClient),
-		"another client":                         newRouteConnection(other, auth.RoleClient),
+		"a reconnection":                         newRouteConnection(client),
+		"another client":                         newRouteConnection(other),
 	} {
 		requireDeleteRefused(t, what, deleteOn(server, conn, mine), "not created on this connection")
 	}
 	requireDeleteRefused(t, "the first connection, the second's key", deleteOn(server, first, theirs), "not created on this connection")
-	routeError(t, "an agent", deleteOn(server, newRouteConnection(agent, auth.RoleAgent), mine), http.StatusForbidden, signerapi.ErrCodeForbidden)
 	routeError(t, "no identity", deleteOn(server, auth.ConnIdentity{}, mine), http.StatusUnauthorized, signerapi.ErrCodeUnauthorized)
 
 	requireDeleted(t, "the connection that created it", deleteOn(server, first, mine))
@@ -107,7 +105,7 @@ func TestAClientDeletesOnlyOnTheConnectionThatCreatedTheKey(t *testing.T) {
 // the connection that created it, until that policy is removed.
 func TestAKeyWithItsOwnPolicyIsNotTheSessionsToDelete(t *testing.T) {
 	server, client, _ := routeTestSigner(t)
-	conn := newRouteConnection(client, auth.RoleClient)
+	conn := newRouteConnection(client)
 	address := generateOn(t, server, conn)
 	if result := changeOwnPolicy(server, address, false); !result.Success {
 		t.Fatalf("ApplyPolicy() = %+v", result)
@@ -125,7 +123,7 @@ func TestAKeyWithItsOwnPolicyIsNotTheSessionsToDelete(t *testing.T) {
 func TestSessionKeysLastAsLongAsTheConnection(t *testing.T) {
 	server, client, _ := routeTestSigner(t)
 	ir := server.productRuntime()
-	conn := newRouteConnection(client, auth.RoleClient)
+	conn := newRouteConnection(client)
 	afterLock, afterRecovery, kept := generateOn(t, server, conn), generateOn(t, server, conn), generateOn(t, server, conn)
 
 	ir.Lock()
@@ -145,7 +143,7 @@ func TestSessionKeysLastAsLongAsTheConnection(t *testing.T) {
 	// Closing a connection sets its flag, as revoking its key does.
 	conn.Revocation.Revoke()
 	routeError(t, "a request in flight on a closed connection", deleteOn(server, conn, kept), http.StatusUnauthorized, signerapi.ErrCodeUnauthorized)
-	live := newRouteConnection(client, auth.RoleClient)
+	live := newRouteConnection(client)
 	onLive := generateOn(t, server, live)
 	if _, _, err := ir.RevokeAuthorizedKey(client); err != nil {
 		t.Fatal(err)
@@ -162,7 +160,7 @@ func TestSessionKeysLastAsLongAsTheConnection(t *testing.T) {
 // connection that made it, still open, may delete it.
 func TestARestoredKeyIsStillItsConnectionsToDelete(t *testing.T) {
 	server, client, _ := routeTestSigner(t)
-	conn := newRouteConnection(client, auth.RoleClient)
+	conn := newRouteConnection(client)
 	address := generateOn(t, server, conn)
 	archive := backupForTokenTest(t, server)
 	if result := adminDelete(server, address); !result.Success {
@@ -171,7 +169,7 @@ func TestARestoredKeyIsStillItsConnectionsToDelete(t *testing.T) {
 	if result := restoreForTokenTest(server, archive, "restore-session-key", false); !result.Success {
 		t.Fatalf("RestoreBackup() = %+v", result)
 	}
-	requireDeleteRefused(t, "a later connection", deleteOn(server, newRouteConnection(client, auth.RoleClient), address), "not created on this connection")
+	requireDeleteRefused(t, "a later connection", deleteOn(server, newRouteConnection(client), address), "not created on this connection")
 	requireDeleted(t, "the connection that created it", deleteOn(server, conn, address))
 }
 
@@ -202,7 +200,7 @@ func TestAnHTLCMadeAgainIsItsLastConnectionsToDelete(t *testing.T) {
 	registerLibraryGenericTemplateForTest(t, "aplane.htlc.v1.yaml")
 	server, client, _ := routeTestSigner(t)
 	generate := setUpHTLC(t, server)
-	first, second := newRouteConnection(client, auth.RoleClient), newRouteConnection(client, auth.RoleClient)
+	first, second := newRouteConnection(client), newRouteConnection(client)
 	address := generate(first)
 	if result := adminDelete(server, address); !result.Success {
 		t.Fatalf("DeleteKey() = %+v", result)
@@ -236,7 +234,7 @@ func TestSessionKeysAcrossAMintAndAPassphraseChange(t *testing.T) {
 	registerLibraryGenericTemplateForTest(t, "aplane.htlc.v1.yaml")
 	server, client, _ := routeTestSigner(t)
 	generate := setUpHTLC(t, server)
-	conn := newRouteConnection(client, auth.RoleClient)
+	conn := newRouteConnection(client)
 	htlc, random := generate(conn), generateOn(t, server, conn)
 	before, err := server.productRuntime().ActivePaths()
 	if err != nil {
@@ -268,7 +266,7 @@ func TestSessionKeysAcrossAMintAndAPassphraseChange(t *testing.T) {
 // one that had.
 func TestPolicyAppliesRacingSessionDeletions(t *testing.T) {
 	server, client, _ := routeTestSigner(t)
-	conn := newRouteConnection(client, auth.RoleClient)
+	conn := newRouteConnection(client)
 	for round := range 6 {
 		address := generateOn(t, server, conn)
 		var deleted *httptest.ResponseRecorder
@@ -301,7 +299,7 @@ func TestPolicyAppliesRacingSessionDeletions(t *testing.T) {
 // never a 500, and /status warns once only that part is left.
 func TestAFullDeletedArchiveRefusesClientsFirst(t *testing.T) {
 	server, client, _ := routeTestSigner(t)
-	conn := newRouteConnection(client, auth.RoleClient)
+	conn := newRouteConnection(client)
 	last, refused := generateOn(t, server, conn), generateOn(t, server, conn)
 	active, err := server.productRuntime().ActivePaths()
 	if err != nil {

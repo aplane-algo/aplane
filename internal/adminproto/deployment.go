@@ -17,28 +17,28 @@ type DeploymentRecipient struct {
 	Label   string
 }
 
-// DeploymentAgent is an agent a deployment inspection can select: one
+// DeploymentClient is a client a deployment inspection can select: one
 // enrolled, one a key the node serves records as its generator, or one that
 // filed a change the queue still holds.
-type DeploymentAgent struct {
+type DeploymentClient struct {
 	Fingerprint string
 	// Label is the enrolled label, empty once the key has left the registry.
 	Label    string
 	Enrolled bool
-	// Keys counts the keys the node serves that record the agent.
+	// Keys counts the keys the node serves that record the client.
 	Keys int
 	// OpenChanges counts its changes not ended; it is 0 when the list says
 	// the change queue is unknown.
 	OpenChanges int
 }
 
-// ListDeploymentAgentsResult lists the agents an inspection can select, the
+// ListDeploymentClientsResult lists the clients an inspection can select, the
 // enrolled first. Omitted counts those past the bound.
-type ListDeploymentAgentsResult struct {
+type ListDeploymentClientsResult struct {
 	Success bool
-	Agents  []DeploymentAgent
+	Clients []DeploymentClient
 	Omitted int
-	// ChangesUnknown says the change queue could not be read, so agents
+	// ChangesUnknown says the change queue could not be read, so clients
 	// only it names are missing and no open change is counted.
 	ChangesUnknown bool
 	Code           string
@@ -46,10 +46,10 @@ type ListDeploymentAgentsResult struct {
 }
 
 // InspectDeploymentRequest selects the keys to inspect: every key that
-// records the agent whose key fingerprint is Agent, or the keys Selectors
+// records the client whose key fingerprint is Client, or the keys Selectors
 // names; exactly one is set.
 type InspectDeploymentRequest struct {
-	Agent     string
+	Client    string
 	Selectors []string
 	// Cursor and State continue an inspection after the last key of a page,
 	// and only of the state that page described.
@@ -69,24 +69,20 @@ const (
 
 // DeploymentInspection is what the node serves and enforces for the
 // selected keys, read as one state. It is the node's own state, never an
-// agent's account of it, and says nothing of who put it there.
+// client's account of it, and says nothing of who put it there.
 type DeploymentInspection struct {
 	Success      bool
 	NodeRole     string
 	GenerationID string
-	// AgentChanges is the mode in effect; AgentChangesUnsaved says a
-	// restart would load another.
-	AgentChanges        string
-	AgentChangesUnsaved bool
-	// AgentEnrolled, AgentLabel, OpenChanges and ChangesUnknown describe
-	// the agent selected, if one was.
-	AgentEnrolled  bool
-	AgentLabel     string
+	// ClientEnrolled, ClientLabel, OpenChanges and ChangesUnknown describe
+	// the client selected, if one was.
+	ClientEnrolled bool
+	ClientLabel    string
 	OpenChanges    int
 	ChangesUnknown bool
-	// AgentUnknown says the agent selected is neither enrolled nor named by
+	// ClientUnknown says the client selected is neither enrolled nor named by
 	// a key or a change the node could read.
-	AgentUnknown bool
+	ClientUnknown bool
 
 	DefaultPolicySHA256  string
 	PolicySnapshotSHA256 string

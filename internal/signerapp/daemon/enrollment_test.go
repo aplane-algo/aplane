@@ -527,8 +527,7 @@ func TestAnApprovalIsBoundToTheLabelListed(t *testing.T) {
 			}
 			approveListed := func(fingerprint string, listed map[string]any) map[string]any {
 				label, _ := listed["label"].(string)
-				digest, _ := listed["delegation_digest"].(string)
-				return wire.approveShown(fingerprint, role, label, digest)
+				return wire.approveShown(fingerprint, role, label)
 			}
 
 			ask(key, "laptop", "10.0.0.1:1")

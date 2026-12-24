@@ -233,7 +233,7 @@ func Run(dataDir string) int {
 	// ambiguous authority; the same goes for the queue of requests waiting
 	// on the operator, which the daemon alone writes. Both load before the
 	// admin listener starts, so no admin operation reads them unloaded: a
-	// restore would otherwise find no agent enrolled.
+	// revocation would otherwise find no client enrolled.
 	if err := ir.LoadRegistries(); err != nil {
 		logErrorf("enrolled key registries: %v", err)
 		return 1
@@ -579,7 +579,7 @@ func configureAlgodOnDSAs(serverCfg *serverconfig.ServerConfig) {
 	lsigprovider.ConfigureAlgodClient(client)
 }
 
-// loadChangeQueue loads the change queue at startup. It holds agents'
+// loadChangeQueue loads the change queue at startup. It holds clients'
 // proposals, which signing never depends on: one that does not load leaves
 // the node running with the queue refused until the operator discards it.
 // A reference change an interrupted approval left applying holds its name
@@ -593,7 +593,7 @@ func (fs *Signer) loadChangeQueue() {
 		// Logged so the operator can see why the queue's writes are refused.
 		logWarnf("change queue: %v", err)
 	case err != nil:
-		logErrorf("change queue (agents' proposals are refused until it is discarded with apstore changes discard): %v", err)
+		logErrorf("change queue (clients' proposals are refused until it is discarded with apstore changes discard): %v", err)
 	}
 	_ = fs.withStoreMutation(func() error {
 		fs.adminServices().adminApp().ResolveApplyingChanges(nil)

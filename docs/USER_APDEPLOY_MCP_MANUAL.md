@@ -38,22 +38,18 @@ its own, which replaces the default for that key as a whole. A new key follows
 the default until a document of its own is in place.
 
 **You are an agent, not an admin.** You reach a node with an SSH key its
-operator enrolled as an agent's. You can read, generate keys, and file
+operator enrolled as a client's. You can read, generate keys, and file
 **changes**: proposals to put policy documents in place, to add an asset to the
-node's ASA set, or to import a cosigner reference. The node decides how they
-take effect, `agent_changes` in its status:
+node's ASA set, or to import a cosigner reference. The node's operator approves
+or rejects each change in `apadmin`, and none takes effect before that.
 
-- `review`: the node's operator approves or rejects each change in `apadmin`.
-- `direct`: the node applies a change at once, with nobody's review. Check with
-  the person you work for before you write to such a node.
-
-Keys you generate exist at once in either mode.
+Keys you generate exist at once.
 
 **People.** Different people may hold these parts, or one may hold them all:
 
 | Who | Does |
 |---|---|
-| A node's operator | Unlocks the node, enrolls agents, reviews changes, enables key types, adds networks, compares and backs up the node |
+| A node's operator | Unlocks the node, enrolls clients, reviews changes, enables key types, adds networks, compares and backs up the node |
 | The person who runs apdeploy | Makes its SSH key, adds nodes and trusts their host keys, asks for enrollment, gives you the workspace |
 | An account's holder | Funds it, rekeys it, spends from it |
 | Whoever owns the deployment | Decides what it should be, and settles a conflict |
@@ -94,7 +90,7 @@ end. Closing the connection does stop it.
 | Tool | Use |
 |---|---|
 | `nodes` | The nodes you work with, by the name every tool takes |
-| `node_status` | Whether each node answers, its role, whether it is locked, and its `agent_changes` |
+| `node_status` | Whether each node answers, its role, and whether it is locked |
 | `list_keys` | A node's keys: selector, label, type, public facts |
 | `list_keytypes` | The key types a node generates, and their parameters |
 | `list_references` | A signer's cosigner references |
@@ -166,7 +162,6 @@ with its `line`), `problems` (of a deployment file),
 | `not_converged` | No resolved manifest was written: the deployment is not in place yet | Follow the status in `result` |
 | `files_changed` | Nothing was written: the files changed after they were read, or shown to the person | Call again |
 | `not_enrolled` | The node does not know this agent's key | The person runs `apdeploy enroll`, and the operator approves it |
-| `not_agent` | The node holds the key in another role | The operator enrolls it as an agent's |
 | `host_key_unknown` | No host key is pinned for the node | The person removes the node and adds it again |
 | `host_key_mismatch` | The node's host key is not the pinned one: perhaps an interception | Stop, and tell the person to check with the operator |
 | `unavailable` | The node did not answer, or cannot now | Try later |
@@ -294,7 +289,7 @@ there for anything the statements above can say.
    their yes. An apply does what can be done now and says in `next` who acts.
 8. On `review_changes`, give the operator the change IDs, and stop. When they
    are done, apply again. References and assets come first and policies after,
-   so under review this takes two rounds or more. If they rejected a change,
+   so this takes two rounds or more. If they rejected a change,
    tell the person, with the reason, and apply again only once they have
    decided (rule 6): an apply files the same content again.
 9. When nothing but rekeys is left, `deployment_status` gives `human_steps`.

@@ -43,7 +43,7 @@ func (fs *Signer) handlePolicyKey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := fs.restService().KeyPolicy(r.Context(), ir, r.PathValue("selector"), r.URL.Query().Get("snapshot"))
+	result, err := fs.restService().KeyPolicy(ir, r.PathValue("selector"), r.URL.Query().Get("snapshot"))
 	if err != nil {
 		writeServiceErrorJSON(w, err)
 		return

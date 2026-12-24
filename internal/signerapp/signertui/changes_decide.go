@@ -39,8 +39,8 @@ const approvalMarks = 2
 // changeApproval is one change an approval names, and its outcome once the
 // node answered.
 type changeApproval struct {
-	id, digest, agent, kind string
-	result                  *protocol.ApproveChangeResultMessage
+	id, digest, client, kind string
+	result                   *protocol.ApproveChangeResultMessage
 	// failure is why its request failed before the node answered it.
 	failure string
 }
@@ -96,7 +96,7 @@ func (m Model) openChangeApprove(changes []protocol.ChangeSummaryWire, returnVie
 	slices.SortStableFunc(changes, func(a, b protocol.ChangeSummaryWire) int { return approvalRank(a) - approvalRank(b) })
 	entries := make([]changeApproval, 0, len(changes))
 	for _, change := range changes {
-		entries = append(entries, changeApproval{id: change.ID, digest: change.ContentSHA256, agent: change.FilerLabel, kind: change.Kind})
+		entries = append(entries, changeApproval{id: change.ID, digest: change.ContentSHA256, client: change.FilerLabel, kind: change.Kind})
 	}
 	m.changes.approve = changeApprovalState{entries: entries, returnView: returnView}
 	m.viewState = ViewChangeApprove
@@ -329,8 +329,8 @@ func (m Model) renderChangeApprove() string {
 		line := termsafe.ASCII(entry.id)
 		if outcome := a.approvalOutcome(i); outcome != "" {
 			line += "  " + outcome
-		} else if entry.agent != "" {
-			line = termsafe.QuotedField(line+"  ", entry.agent, width)
+		} else if entry.client != "" {
+			line = termsafe.QuotedField(line+"  ", entry.client, width)
 		}
 		sb.WriteString(ellipsize(line, width) + "\n")
 		sb.WriteString("  sha256 " + termsafe.ASCII(entry.digest) + "\n")
@@ -374,7 +374,7 @@ func (m Model) changeApproveFooterText() string {
 // changeRejectState is the rejection of one change.
 type changeRejectState struct {
 	change protocol.ChangeSummaryWire
-	// reason is the operator's, which the change's agent reads.
+	// reason is the operator's, which the change's client reads.
 	reason    string
 	focus     int
 	pendingID string
@@ -462,10 +462,10 @@ func (m Model) renderChangeReject() string {
 	sb.WriteString("\n\n")
 	sb.WriteString(termsafe.Field(name("Change"), r.change.ID, width) + "\n")
 	if r.change.FilerLabel != "" {
-		sb.WriteString(termsafe.QuotedField(name("Agent"), r.change.FilerLabel, width) + "\n")
+		sb.WriteString(termsafe.QuotedField(name("Client"), r.change.FilerLabel, width) + "\n")
 	}
 	sb.WriteString(termsafe.Field(name("sha256"), r.change.ContentSHA256, width) + "\n\n")
-	sb.WriteString(wrapPlainText(fmt.Sprintf("Reason (optional, at most %d bytes; the agent reads it):", changequeue.MaxReasonBytes), width))
+	sb.WriteString(wrapPlainText(fmt.Sprintf("Reason (optional, at most %d bytes; the client reads it):", changequeue.MaxReasonBytes), width))
 	sb.WriteString("\n")
 	field := m.constrainParameterFieldWidth(width)
 	// The field shows the end of the reason, where typing goes.

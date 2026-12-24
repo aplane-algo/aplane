@@ -98,13 +98,8 @@ func (m Model) viewFooterText() string {
 			return ""
 		}
 		return "left/right/tab: Focus | enter/space: Select | y: Delete | n/esc: Cancel"
-	case ViewBackupUndoConfirm, ViewRollbackDelegationConfirm:
+	case ViewBackupUndoConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Undo | n/esc: Cancel"
-	case ViewAgentEnrollmentConfirm:
-		if m.agentEnrollment.requestID != "" {
-			return "esc: Leave (the reply is reported)"
-		}
-		return "tab: Focus | up/down: Scroll | enter: Select | y: Approve | n/esc: Cancel"
 	case ViewBackupExport:
 		return m.backupExportFooterText()
 	case ViewBackupImport:
@@ -180,8 +175,6 @@ func (m Model) viewFooterText() string {
 		return "left/right/tab: Focus | enter/space: Select | y: Proceed | n/esc: Cancel"
 	case ViewAdminPanel:
 		return "p: Policy defaults | k: KeyTypes | l: Lock | esc: Back"
-	case ViewAgentChangesConfirm:
-		return "left/right/tab: Focus | enter/space: Select | y: Switch | n/esc: Cancel"
 	case ViewAutoApproveConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Turn on | n/esc: Cancel"
 	case ViewChanges:

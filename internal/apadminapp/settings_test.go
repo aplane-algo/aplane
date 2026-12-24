@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -23,11 +22,11 @@ func TestSettingsAndLockAuthModes(t *testing.T) {
 		err  string
 	}{
 		{"settings show", AuthObserve, ""},
-		{"settings set agent_changes direct", AuthUnlock, ""},
+		{"settings set theme dark", AuthUnlock, ""},
 		{"lock", AuthObserve, ""},
 		{"settings", AuthUnlock, settingsUsage},
 		{"settings show extra", AuthUnlock, settingsUsage},
-		{"settings set agent_changes", AuthUnlock, settingsUsage},
+		{"settings set theme", AuthUnlock, settingsUsage},
 		{"settings set a b c", AuthUnlock, settingsUsage},
 		{"lock now", AuthUnlock, "usage: apadmin lock"},
 	} {
@@ -43,9 +42,6 @@ func TestSettingsAndLockAuthModes(t *testing.T) {
 // update and lock.
 type settingsNode struct {
 	settings protocol.AdminSettingsMessage
-	enrolled []protocol.EnrolledKeyInfo
-	policy   protocol.PolicyMessage
-	readErr  error
 	result   protocol.UpdateAdminSettingResultMessage
 	lock     protocol.LockIdentityResultMessage
 	updates  []protocol.UpdateAdminSettingMessage
@@ -57,13 +53,6 @@ func (n *settingsNode) requester() *fakeRequester {
 		switch m := message.(type) {
 		case protocol.GetAdminSettingsMessage:
 			*result.(*protocol.AdminSettingsMessage) = n.settings
-		case protocol.ListEnrolledKeysMessage:
-			if n.readErr != nil {
-				return n.readErr
-			}
-			*result.(*protocol.EnrolledKeysListMessage) = protocol.EnrolledKeysListMessage{Keys: n.enrolled}
-		case protocol.GetPolicyMessage:
-			*result.(*protocol.PolicyMessage) = n.policy
 		case protocol.UpdateAdminSettingMessage:
 			n.updates = append(n.updates, m)
 			*result.(*protocol.UpdateAdminSettingResultMessage) = n.result
@@ -81,9 +70,9 @@ func (n *settingsNode) requester() *fakeRequester {
 // whether to trust it, and the rows are the Settings screen's.
 func TestSettingsShowPrintsTheScreensRowsAndTheHostKey(t *testing.T) {
 	signer := protocol.AdminSettingsMessage{
-		AgentChanges: "review", PassphraseTimeout: "0", PassphraseMethod: "none", Theme: "auto", NodeRole: "signer",
+		PassphraseTimeout: "0", PassphraseMethod: "none", Theme: "auto", NodeRole: "signer",
 		EndpointDisplayURL: "ssh://10.0.0.5:1127", SSHFingerprint: testHostKey, SSHClients: 2, SignerPort: 11270,
-		UnsavedSettings: []string{"agent_changes"},
+		UnsavedSettings: []string{"theme"},
 	}
 	var stdout, stderr bytes.Buffer
 	node := &settingsNode{settings: signer}
@@ -95,7 +84,6 @@ func TestSettingsShowPrintsTheScreensRowsAndTheHostKey(t *testing.T) {
 		"lock_on_disconnect    false",
 		"passphrase_timeout    0",
 		"theme                 auto",
-		"agent_changes         review",
 		"require_contained     false",
 		"require_cosigner      false",
 		"node_role             signer",
@@ -108,7 +96,7 @@ func TestSettingsShowPrintsTheScreensRowsAndTheHostKey(t *testing.T) {
 	if stdout.String() != want {
 		t.Fatalf("stdout:\n%s\nwant:\n%s", stdout.String(), want)
 	}
-	if stderr.String() != "warning: agent_changes is in effect but not saved; a restart reverts it\n" {
+	if stderr.String() != "warning: theme is in effect but not saved; a restart reverts it\n" {
 		t.Fatalf("stderr = %q", stderr.String())
 	}
 
@@ -122,63 +110,6 @@ func TestSettingsShowPrintsTheScreensRowsAndTheHostKey(t *testing.T) {
 	}
 }
 
-// Switching agent_changes to direct shows on the terminal what the screen's
-// confirmation shows, the enrolled agents and the keys following the node
-// default in full, and sends nothing unless the answer there is yes.
-func TestSettingsSetAgentChangesDirectConfirmsOnTheTerminal(t *testing.T) {
-	agent := "SHA256:agentagentagentagentagentagentagentagentag"
-	client := "SHA256:clientclientclientclientclientclientclient"
-	for _, answer := range []bool{false, true} {
-		node := &settingsNode{
-			settings: protocol.AdminSettingsMessage{AgentChanges: "review"},
-			enrolled: []protocol.EnrolledKeyInfo{
-				{Fingerprint: agent, Role: "agent", Label: "ops-agent"},
-				{Fingerprint: client, Role: "client"},
-			},
-			policy: protocol.PolicyMessage{Success: true, Keys: []protocol.PolicyKeyStatusWire{
-				{Key: "DEFAULTKEY", Status: adminproto.PolicyKeyDefault},
-				{Key: "OWNKEY", Status: adminproto.PolicyKeyOwn},
-			}},
-			result: protocol.UpdateAdminSettingResultMessage{Success: true},
-		}
-		var shown []string
-		var stderr bytes.Buffer
-		err := (Catalog{Client: node.requester(), Streams: Streams{Stderr: &stderr},
-			ConfirmOnTerminal: func(message string) (bool, error) { shown = append(shown, message); return answer, nil },
-		}).Run("settings", []string{"set", "agent_changes", "direct"})
-		if len(shown) != 1 {
-			t.Fatalf("answer %v: %d confirmations", answer, len(shown))
-		}
-		for _, want := range []string{
-			"SWITCH AGENT CHANGES TO DIRECT\n", AgentChangesDirectLead + "\n", AgentChangesDirectEffects + "\n",
-			"Enrolled agents: 1\n  " + agent + `  "ops-agent"` + "\n",
-			"Keys following the node default: 1\n  DEFAULTKEY\n",
-		} {
-			if !strings.Contains(shown[0], want) {
-				t.Errorf("confirmation lacks %q:\n%s", want, shown[0])
-			}
-		}
-		if strings.Contains(shown[0], client) || strings.Contains(shown[0], "OWNKEY") {
-			t.Errorf("confirmation lists a client or a key with its own policy:\n%s", shown[0])
-		}
-		if !strings.HasSuffix(shown[0], "Switch agent changes to direct? [y/N]: ") {
-			t.Errorf("confirmation does not end in its question:\n%s", shown[0])
-		}
-		if !answer {
-			if err == nil || len(node.updates) != 0 {
-				t.Fatalf("declined: err %v, updates %v", err, node.updates)
-			}
-			continue
-		}
-		if err != nil || len(node.updates) != 1 || node.updates[0].Key != "agent_changes" || node.updates[0].Value != "direct" {
-			t.Fatalf("confirmed: err %v, updates %+v", err, node.updates)
-		}
-		if stderr.String() != "agent_changes set to direct\n" {
-			t.Fatalf("stderr = %q", stderr.String())
-		}
-	}
-}
-
 // Turning User Auto-Approve on is confirmed on the terminal; turning it off,
 // or setting anything else, is sent as the screen sends it.
 func TestSettingsSetConfirmsOnlyWhatHandsApprovalAway(t *testing.T) {
@@ -188,7 +119,6 @@ func TestSettingsSetConfirmsOnlyWhatHandsApprovalAway(t *testing.T) {
 	}{
 		{"user_auto_approve", "true", true},
 		{"user_auto_approve", "false", false},
-		{"agent_changes", "review", false},
 		{"require_cosigner", "false", false},
 		{"theme", "dark", false},
 	} {
@@ -220,14 +150,8 @@ func TestSettingsSetRefusals(t *testing.T) {
 		wantErr          string
 		updates          int
 	}{
-		{name: "direct already", key: "agent_changes", value: "direct", confirm: never,
-			node: settingsNode{settings: protocol.AdminSettingsMessage{AgentChanges: "direct"}}},
 		{name: "auto-approve already", key: "user_auto_approve", value: "true", confirm: never,
 			node: settingsNode{settings: protocol.AdminSettingsMessage{UserAutoApprove: true}}},
-		{name: "agents unread", key: "agent_changes", value: "direct", confirm: never, wantErr: "read the enrolled agents",
-			node: settingsNode{readErr: errors.New("gone")}},
-		{name: "policy unread", key: "agent_changes", value: "direct", confirm: never, wantErr: "read the policy summary",
-			node: settingsNode{policy: protocol.PolicyMessage{Code: "store_busy", Error: "busy"}}},
 		{name: "no terminal", key: "user_auto_approve", value: "true", wantErr: "no terminal to confirm on"},
 		{name: "refused", key: "theme", value: "pink", wantErr: "setting theme not changed: invalid theme", updates: 1,
 			node: settingsNode{result: protocol.UpdateAdminSettingResultMessage{Code: "invalid_request", Error: "invalid theme"}}},

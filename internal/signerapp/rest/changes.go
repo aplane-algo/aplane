@@ -23,19 +23,13 @@ import (
 // maxInvalidProblems bounds the problems an invalid filing's message names.
 const maxInvalidProblems = 8
 
-// FileChange answers POST /changes: the agent's proposal, filed for the
-// operator's review, or under agent_changes direct applied at once. It
-// returns the HTTP status: 201 for a change the queue now holds, whatever
-// its state (pending; under direct applied, failed, or applying until its
-// outcome is recorded), 200 for a request ID that returned the change it
-// filed before. Every filing that passes its request checks counts against
-// the agent's change-write budget, one the node then refuses included; an
-// asset filing, which may read the network, counts one against its
-// chain-read budget as well. A direct change that mints a generation
-// counts against the direct-change budget too, charged under the store
-// mutation lock by the hold that decides it (directCharger), so only a
-// change that hold judges and files to apply at once counts. A reference
-// filing needs a signer node, as account signing does; a node's role never
+// FileChange answers POST /changes: the client's proposal, filed for the
+// operator's review. It returns the HTTP status: 201 for a change now
+// pending, 200 for a request ID that returned the change it filed before.
+// Every filing that passes its request checks counts against the client's
+// change-write budget, one the node then refuses included; an asset filing,
+// which may read the network, counts one against its chain-read budget as
+// well. A reference filing needs a signer node, as account signing does; a node's role never
 // changes, so this is the only place it is checked.
 func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req signerapi.FileChangeRequest) (*signerapi.ChangeResponse, int, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
@@ -73,7 +67,7 @@ func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req
 			filing.Documents = append(filing.Documents, adminproto.PolicyDocument{Key: doc.Selector, Document: doc.Document})
 		}
 	}
-	result := s.Deps.Policy.FileChange(ctx, filing, s.directCharger(ctx))
+	result := s.Deps.Policy.FileChange(ctx, filing)
 	if !result.Success {
 		return nil, 0, changeError(result.Code, result.Error, result.Problems)
 	}
@@ -84,7 +78,7 @@ func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req
 	return &signerapi.ChangeResponse{Change: wireChange(result.Change, nil), Replayed: result.Replayed}, status, nil
 }
 
-// ListChanges answers GET /changes: a page of the agent's changes, newest
+// ListChanges answers GET /changes: a page of the client's changes, newest
 // first.
 func (s Service) ListChanges(ctx context.Context, ir *productruntime.Runtime, cursor, limit string) (*signerapi.ChangeListResponse, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
@@ -109,7 +103,7 @@ func (s Service) ListChanges(ctx context.Context, ir *productruntime.Runtime, cu
 	return response, nil
 }
 
-// GetChange answers GET /changes/{id}: one of the agent's changes, with
+// GetChange answers GET /changes/{id}: one of the client's changes, with
 // its content while it is open.
 func (s Service) GetChange(ctx context.Context, ir *productruntime.Runtime, id string) (*signerapi.ChangeResponse, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
@@ -130,8 +124,8 @@ func (s Service) GetChange(ctx context.Context, ir *productruntime.Runtime, id s
 	return &signerapi.ChangeResponse{Change: change}, nil
 }
 
-// WithdrawChange answers DELETE /changes/{id}: the agent ends one of its
-// pending changes, and gets its receipt. It counts against the agent's
+// WithdrawChange answers DELETE /changes/{id}: the client ends one of its
+// pending changes, and gets its receipt. It counts against the client's
 // change-write budget.
 func (s Service) WithdrawChange(ctx context.Context, ir *productruntime.Runtime, id string) (*signerapi.ChangeResponse, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
@@ -158,24 +152,15 @@ func (s Service) chargeChangeWrite(ctx context.Context) *svcerr.Error {
 	return nil
 }
 
-// directCharger counts one direct change that mints a generation against
-// the caller's budget of them, when the filing calls it, and takes it back
-// when the filing's refund does. A request without an identity gets none: a
-// layered guard, as the admin service refuses such a request before it
-// would charge anything.
-func (s Service) directCharger(ctx context.Context) adminproto.DirectChangeCharger {
-	identity := auth.IdentityFromContext(ctx)
-	if identity == nil {
-		return nil
-	}
-	return func() (func(), error) { return s.Deps.Budgets.ChargeDirectChange(identity.ID) }
-}
-
 // chargeChainReads counts n reads of the node's algod against the caller's
-// budget, as chargeChangeWrite does a change write.
+// budget. A request without an identity is refused here, since nothing past
+// this asks who reads.
 func (s Service) chargeChainReads(ctx context.Context, n int) *svcerr.Error {
 	identity := auth.IdentityFromContext(ctx)
-	if identity != nil && !s.Deps.Budgets.AllowChainReads(identity.ID, n) {
+	if identity == nil {
+		return &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
+	}
+	if !s.Deps.Budgets.AllowChainReads(identity.ID, n) {
 		return &svcerr.Error{Kind: svcerr.KindRateLimited, Message: "too many chain reads (asset lookups and authorizer reads share one budget); try again in a minute"}
 	}
 	return nil
@@ -212,7 +197,7 @@ func wireChange(change adminproto.ChangeSummary, docs []adminproto.PolicyDocumen
 }
 
 // changeError maps a change request's admin code to the HTTP error model.
-// The messages written for agents pass through; a refusal whose detail can
+// The messages written for clients pass through; a refusal whose detail can
 // name store state gets a fixed one.
 func changeError(code, message string, problems []adminproto.PolicyProblem) *svcerr.Error {
 	switch code {
@@ -224,11 +209,6 @@ func changeError(code, message string, problems []adminproto.PolicyProblem) *svc
 		return &svcerr.Error{Kind: svcerr.KindPolicyInvalid, Message: invalidPolicyMessage(problems)}
 	case protocol.ResultCodePolicySnapshotChanged:
 		return &svcerr.Error{Kind: svcerr.KindPolicySnapshotChanged, Message: message}
-	case protocol.ResultCodeAgentChangesChanged:
-		return &svcerr.Error{Kind: svcerr.KindAgentChangesChanged,
-			Message: "the node's agent_changes mode changed while the change was being filed; nothing was filed. Read /status and submit again"}
-	case protocol.ResultCodeDirectChangeLimit:
-		return &svcerr.Error{Kind: svcerr.KindRateLimited, Message: message}
 	case protocol.ResultCodeNoChange:
 		return &svcerr.Error{Kind: svcerr.KindNoChange, Message: message}
 	case protocol.ResultCodeChangeConflict:
@@ -241,8 +221,6 @@ func changeError(code, message string, problems []adminproto.PolicyProblem) *svc
 		return &svcerr.Error{Kind: svcerr.KindChangeNotPending, Message: message}
 	case protocol.ResultCodeNotFound:
 		return &svcerr.Error{Kind: svcerr.KindNotFound, Message: message}
-	case protocol.ResultCodeChangeKeyNotOwned:
-		return &svcerr.Error{Kind: svcerr.KindForbidden, Message: message}
 	case protocol.ResultCodeASAUnknownNetwork, protocol.ResultCodeASABuiltin, protocol.ResultCodeASAAlreadyConfirmed,
 		protocol.ResultCodeASALookupFailed:
 		return assetLookupError(code, message)
@@ -253,8 +231,7 @@ func changeError(code, message string, problems []adminproto.PolicyProblem) *svc
 	case protocol.ResultCodeChangeNotDurable:
 		return &svcerr.Error{Kind: svcerr.KindUnavailable, Message: message}
 	case protocol.ResultCodeChangeQueueUnavailable, protocol.ResultCodeRecoveryBlocked,
-		protocol.ResultCodePolicyUnavailable, protocol.ResultCodePolicyContextUnavailable,
-		protocol.ResultCodeReferenceNameHeld, protocol.ResultCodeImportFailed, protocol.ResultCodeAuditUnavailable:
+		protocol.ResultCodePolicyUnavailable, protocol.ResultCodePolicyContextUnavailable:
 		return &svcerr.Error{Kind: svcerr.KindUnavailable, Message: "the node cannot take changes now; try again later"}
 	default:
 		return &svcerr.Error{Kind: svcerr.KindInternal, Message: "change request failed"}

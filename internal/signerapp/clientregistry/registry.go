@@ -2,16 +2,15 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package clientregistry parses and writes a registry of enrolled SSH keys:
-// the identity's authorized_keys file for client keys, and agent_keys for
-// agent keys, in the same format.
+// the identity's authorized_keys file.
 //
 // The file keeps OpenSSH's line syntax so it stays readable by people and by
 // ssh-keygen, but the semantics are APlane's own and strict: this version
 // implements no options, so every option-bearing line is rejected (including
 // any under the reserved "aplane-" prefix), malformed lines and duplicate keys
 // reject the whole file with a line number, and the registry loads completely
-// or not at all. An option-free line is a client key. A comment after the key
-// is a display label that never grants authority.
+// or not at all. A comment after the key is a display label
+// that never grants authority.
 package clientregistry
 
 import (

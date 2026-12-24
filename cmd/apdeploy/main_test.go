@@ -17,7 +17,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/sshtunnel/sshtest"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -52,19 +51,9 @@ func initDir(t *testing.T) (string, outcome) {
 	return dir, got
 }
 
-// statusAs is a node's /status, answering with the role the connection's
-// key holds, or role when it is given.
-func statusAs(role string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		answer := role
-		if answer == "" {
-			identity, _ := auth.ConnIdentityFromContext(r.Context())
-			answer = string(identity.Role)
-		}
-		_ = json.NewEncoder(w).Encode(signerapi.StatusResponse{
-			NodeRole: "signer", Role: answer, AgentChanges: "review", State: "unlocked",
-		})
-	})
+// serveStatus answers a node's /status.
+func serveStatus(w http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(w).Encode(signerapi.StatusResponse{NodeRole: "signer", State: "unlocked"})
 }
 
 // addEndpoint adds url to the client data directory dir, as apshell does.
@@ -308,7 +297,7 @@ func TestHostileTextIsEscaped(t *testing.T) {
 		dir, _ := initDir(t)
 		addedNode(t, dir, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(signerapi.StatusResponse{
-				NodeRole: "sig\x1b[2Jner\tX\nY", Role: "agent", AgentChanges: "re\u202eview\xffz", State: "un\rlocked",
+				NodeRole: "sig\x1b[2Jner\tX\nY", State: "un\r\u202elo\xffcked",
 			})
 		}))
 		if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
@@ -317,16 +306,6 @@ func TestHostileTextIsEscaped(t *testing.T) {
 		got := runApdeploy(t, "", "-d", dir, "nodes")
 		if hostile(got.stdout) || strings.Count(got.stdout, "\n") != 2 {
 			t.Fatalf("status printed %q", got.stdout)
-		}
-	})
-	t.Run("a role the node names", func(t *testing.T) {
-		dir, _ := initDir(t)
-		addedNode(t, dir, statusAs("cli\x1b[2Jent"))
-		if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
-			t.Fatalf("enroll = %+v", got)
-		}
-		if got := runApdeploy(t, "", "-d", dir, "nodes"); got.code != exitFailed || hostile(got.stdout) || !strings.Contains(got.stdout, "vault: the node holds") {
-			t.Fatalf("status = %+v", got)
 		}
 	})
 	t.Run("a failed read", func(t *testing.T) {
@@ -348,21 +327,6 @@ func TestHostileTextIsEscaped(t *testing.T) {
 			t.Fatalf("status = %+v, want the path escaped", got)
 		}
 	})
-}
-
-// A node that holds the key in another role is no node apdeploy can work
-// on: status exits 1.
-func TestStatusOfANodeHoldingTheKeyInAnotherRole(t *testing.T) {
-	dir, _ := initDir(t)
-	addedNode(t, dir, statusAs(string(auth.RoleClient)))
-	if got := runApdeploy(t, "", "-d", dir, "enroll", "vault"); got.code != exitOK {
-		t.Fatalf("enroll = %+v", got)
-	}
-	got := runApdeploy(t, "", "-d", dir, "nodes")
-	if got.code != exitFailed || !strings.Contains(got.stdout, "not_agent") ||
-		!strings.Contains(got.stdout, "vault: the node holds this agent's key in the client role, not as an agent's") {
-		t.Fatalf("status = %+v, want not_agent and exit 1", got)
-	}
 }
 
 func TestNoNodes(t *testing.T) {
@@ -390,8 +354,8 @@ func TestInvalidEndpointsAreAFailure(t *testing.T) {
 
 // The commands in the order an operator runs them: init, enroll and status, against nodes that enroll the key at once or queue it.
 func TestCommandsAgainstNodes(t *testing.T) {
-	vault := sshtest.ServeWithOptions(t, statusAs(""), sshtest.Options{Unenrolled: true})
-	control := sshtest.ServeWithOptions(t, statusAs(""), sshtest.Options{Unenrolled: true, Queue: true})
+	vault := sshtest.ServeWithOptions(t, http.HandlerFunc(serveStatus), sshtest.Options{Unenrolled: true})
+	control := sshtest.ServeWithOptions(t, http.HandlerFunc(serveStatus), sshtest.Options{Unenrolled: true, Queue: true})
 	dir, initialized := initDir(t)
 
 	hostKey := ssh.FingerprintSHA256(vault.Server.HostPublicKey())
@@ -422,7 +386,7 @@ func TestCommandsAgainstNodes(t *testing.T) {
 	}
 
 	if got := runApdeploy(t, "", "-d", dir, "nodes", "vault"); got.code != exitOK ||
-		!strings.Contains(got.stdout, "vault  ok      signer     unlocked  agent       review") {
+		!strings.Contains(got.stdout, "vault  ok      signer     unlocked\n") {
 		t.Fatalf("status vault = %+v", got)
 	}
 	all := runApdeploy(t, "", "-d", dir, "nodes")

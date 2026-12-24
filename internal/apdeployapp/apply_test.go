@@ -80,17 +80,19 @@ func requireOnce(t *testing.T, n *testNet) {
 	}
 }
 
-func newExample(t *testing.T, direct bool) *testNet {
+// newExample is planExample's network. With atOnce, each node's operator
+// approves a change as soon as it is filed, while the run goes on.
+func newExample(t *testing.T, atOnce bool) *testNet {
 	n := newTestNet(t, planExample, planExampleFiles(t))
 	for _, node := range n.nodes {
-		node.SetDirect(direct)
+		node.ApproveAtOnce(atOnce)
 	}
 	return n
 }
 
 // twoAssets is a deployment with two independent writes on vault, the assets,
 // its policies after them, and one on control.
-func twoAssets(t *testing.T, direct bool) *testNet {
+func twoAssets(t *testing.T, atOnce bool) *testNet {
 	n := newTestNet(t, `schema: aplane.deployment.v1
 nodes:
   control: {endpoint: c, role: cosigner, default: control.json}
@@ -100,7 +102,7 @@ assets:
   - {node: vault, network: mainnet, asset_id: 2}
 `, map[string]string{"vault.json": capped(t, "100000"), "control.json": policytest.Cosigner(t, "default", `{"max_fee_microalgos": "100000"}`)})
 	for _, node := range n.nodes {
-		node.SetDirect(direct)
+		node.ApproveAtOnce(atOnce)
 		for id := range uint64(2) {
 			node.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: id + 1})
 		}
@@ -122,9 +124,9 @@ func countWrites(result ApplyResult, op string) (count int) {
 	return count
 }
 
-// Under review each run goes as far as the operators' decisions allow, and
+// Each run goes as far as the operators' decisions allow, and
 // says whose come next.
-func TestApplyUnderReview(t *testing.T) {
+func TestApplyBetweenApprovals(t *testing.T) {
 	n := newExample(t, false)
 	first := n.apply()
 	requireSent(t, first,
@@ -163,14 +165,15 @@ func TestApplyUnderReview(t *testing.T) {
 	requireOnce(t, n)
 }
 
-// Under agent_changes direct one run does it all.
-func TestApplyDirect(t *testing.T) {
+// A run goes on with what is approved while it works: one does it all when
+// the operators approve each change as it is filed.
+func TestApplyGoesOnAsChangesAreApproved(t *testing.T) {
 	n := newExample(t, true)
 	result := n.apply()
 	requireSent(t, result,
-		"generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: applied",
-		"file ref:vault/ops-cosigner: applied",
-		"generate gen:vault.treasury: created", "file pol:control: applied", "file pol:vault: applied")
+		"generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: pending",
+		"file ref:vault/ops-cosigner: pending",
+		"generate gen:vault.treasury: created", "file pol:control: pending", "file pol:vault: pending")
 	requireInPlace(t, result)
 	requireOnce(t, n)
 }
@@ -180,9 +183,9 @@ func TestApplyDirect(t *testing.T) {
 func TestApplyLosesAnAnswer(t *testing.T) {
 	for _, route := range []string{"POST /admin/generate/prepare", "POST /admin/generate", "POST /changes"} {
 		for _, acts := range []bool{false, true} {
-			for _, direct := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s acts=%v direct=%v", route, acts, direct), func(t *testing.T) {
-					n := newExample(t, direct)
+			for _, atOnce := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s acts=%v at once=%v", route, acts, atOnce), func(t *testing.T) {
+					n := newExample(t, atOnce)
 					n.nodes["vault"].Inject(route, fakenode.Fault{Times: 1, Acts: acts})
 					result := n.apply()
 					unknown := 0
@@ -198,7 +201,7 @@ func TestApplyLosesAnAnswer(t *testing.T) {
 					if want := map[bool]int{true: 0, false: 1}[strings.HasSuffix(route, "prepare")]; unknown != want {
 						t.Fatalf("%d unanswered writes, want %d: %v", unknown, want, sent(result))
 					}
-					if direct {
+					if atOnce {
 						requireInPlace(t, result)
 					}
 					n.converge()
@@ -219,10 +222,10 @@ func TestApplyGivesUpOnASilentNode(t *testing.T) {
 		result := n.apply()
 		if acts {
 			requireInPlace(t, result)
-			requireSent(t, result, "file pol:control: applied", "file asset:vault/mainnet/1: unknown", "file asset:vault/mainnet/2: unknown", "file pol:vault: unknown")
+			requireSent(t, result, "file pol:control: pending", "file asset:vault/mainnet/1: unknown", "file asset:vault/mainnet/2: unknown", "file pol:vault: unknown")
 			continue
 		}
-		requireSent(t, result, "file pol:control: applied", "file asset:vault/mainnet/1: unknown", "file asset:vault/mainnet/1: unknown")
+		requireSent(t, result, "file pol:control: pending", "file asset:vault/mainnet/1: unknown", "file asset:vault/mainnet/1: unknown")
 		for _, op := range []string{"asset:vault/mainnet/1", "asset:vault/mainnet/2"} {
 			requireOp(t, *result.Plan, op, StatusBlocked, CodeNodeUnavailable)
 		}
@@ -285,7 +288,6 @@ func TestApplyRefusedFilings(t *testing.T) {
 		signerapi.ErrCodePolicyInvalid:         {http.StatusUnprocessableEntity, StatusBlocked, CodePolicyInvalid, 1, false, NextFixDeployment},
 		signerapi.ErrCodeChangeConflict:        {http.StatusConflict, StatusBlocked, CodeChangeConflict, 1, false, NextFixDeployment},
 		signerapi.ErrCodePolicySnapshotChanged: {http.StatusConflict, StatusBlocked, CodeNodeUnsettled, 2, false, NextApplyAgain},
-		signerapi.ErrCodeAgentChangesChanged:   {http.StatusConflict, StatusBlocked, CodeNodeUnsettled, 2, false, NextApplyAgain},
 		signerapi.ErrCodeNoChange:              {http.StatusConflict, StatusBlocked, CodeNodeUnsettled, 2, false, NextApplyAgain},
 		signerapi.ErrCodeAssetInSet:            {http.StatusConflict, StatusBlocked, CodeNodeUnsettled, 2, false, NextApplyAgain},
 		signerapi.ErrCodeRateLimited:           {http.StatusTooManyRequests, StatusWaiting, CodeRateLimited, 1, true, NextApplyAgain},
@@ -340,7 +342,7 @@ func TestApplyRefusedFilings(t *testing.T) {
 // to the API fails here until it is.
 func TestEveryErrorCodeIsMapped(t *testing.T) {
 	known := 0
-	for _, suite := range []string{"agentapi", "signerapi"} {
+	for _, suite := range []string{"deployapi", "signerapi"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "test", "contracts", suite, "error_codes.json"))
 		if err != nil {
 			t.Fatal(err)
@@ -365,7 +367,7 @@ func TestEveryErrorCodeIsMapped(t *testing.T) {
 // one that appears on the way stops it there.
 func TestApplyWritesNothingOnAConflict(t *testing.T) {
 	n := newExample(t, true)
-	n.nodes["control"].AddKey("agent:SHA256:other", signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
+	n.nodes["control"].AddKey("client:SHA256:other", signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
 	result := n.apply()
 	requireSent(t, result)
 	if all := n.writes(); len(all) != 0 {
@@ -384,7 +386,7 @@ func TestApplyWritesNothingOnAConflict(t *testing.T) {
 	})
 	result = n.apply()
 	requireOp(t, *result.Plan, "ref:vault/ops-cosigner", StatusConflict, CodeReferenceNameTaken)
-	requireSent(t, result, "generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: applied")
+	requireSent(t, result, "generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: pending")
 }
 
 // interrupt runs an apply whose context ends while a node handles the nth
@@ -476,9 +478,9 @@ func TestApplyFilesAnEndedChangeAgainOnceARun(t *testing.T) {
 	}
 }
 
-// Under direct a change the node could not apply is reported with its
+// A change the node could not apply when it was approved is reported with its
 // reason, and filed again by the next run only.
-func TestApplyReportsAFailedDirectChange(t *testing.T) {
+func TestApplyReportsAChangeThatFailed(t *testing.T) {
 	n := newExample(t, true)
 	n.nodes["vault"].FailApplying("no space left")
 	result := n.apply()
@@ -487,8 +489,8 @@ func TestApplyReportsAFailedDirectChange(t *testing.T) {
 		t.Fatalf("op = %+v", stuck)
 	}
 	requireSent(t, result,
-		"generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: failed",
-		"file ref:vault/ops-cosigner: failed")
+		"generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: pending",
+		"file ref:vault/ops-cosigner: pending")
 	n.nodes["vault"].FailApplying("")
 	requireInPlace(t, n.apply())
 	requireOnce(t, n)
@@ -524,8 +526,8 @@ func requireFiledOnce(t *testing.T, node *fakenode.Node, want int) {
 	}
 }
 
-// leaveApplying has node leave the next direct change applying, to end in
-// outcome, and fail as it answers, which ends the run there.
+// leaveApplying has node leave the next change applying as it is approved, to
+// end in outcome, and fail as it answers the filing, which ends the run there.
 func leaveApplying(node *fakenode.Node, outcome string) {
 	node.LeaveApplying(outcome)
 	node.Inject("POST /changes", fakenode.Fault{Times: 1, Acts: true, Status: http.StatusInternalServerError, Code: signerapi.ErrCodeInternal})
@@ -536,7 +538,7 @@ func leaveApplying(node *fakenode.Node, outcome string) {
 func TestApplySettlesWhatIsLeftApplying(t *testing.T) {
 	applied := signerapi.ChangeStateApplied
 	for name, fault := range map[string]fakenode.Fault{
-		"answered applying":     {},
+		"answered":              {},
 		"answered not durable":  {Times: 4, Acts: true, Status: http.StatusServiceUnavailable, Code: signerapi.ErrCodeUnavailable},
 		"the first answer lost": {Times: 1, Acts: true},
 	} {
@@ -548,10 +550,10 @@ func TestApplySettlesWhatIsLeftApplying(t *testing.T) {
 			result := n.apply()
 			if fault.Times == 0 {
 				requireSent(t, result,
-					"generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: applying",
-					"file ref:vault/ops-cosigner: applying",
+					"generate gen:control.ops: created", "generate gen:vault.hot: created", "file asset:vault/mainnet/1234567: pending",
+					"file ref:vault/ops-cosigner: pending",
 					"generate gen:vault.treasury: created", "file change:vault/chg_0000000000000002: applied",
-					"file pol:control: applied", "file pol:vault: applying", "file change:vault/chg_0000000000000003: applied")
+					"file pol:control: pending", "file pol:vault: pending", "file change:vault/chg_0000000000000003: applied")
 			}
 			requireInPlace(t, n.apply())
 			requireOnce(t, n)
@@ -614,7 +616,7 @@ func TestApplyReportsWhatStaysApplying(t *testing.T) {
 		}
 	})
 	for _, want := range [][]string{
-		{"file asset:vault/mainnet/1: applying", "file asset:vault/mainnet/2: applied", "file asset:vault/mainnet/1: applying"},
+		{"file asset:vault/mainnet/1: pending", "file asset:vault/mainnet/2: pending", "file asset:vault/mainnet/1: applying"},
 		{"file asset:vault/mainnet/1: applying"},
 	} {
 		plans = 0
@@ -660,10 +662,10 @@ func TestApplyReportsWhatStaysApplying(t *testing.T) {
 func TestApplyReadsAgainBeforeItFilesAgain(t *testing.T) {
 	const op = "asset:vault/mainnet/1"
 	for _, lost := range []bool{false, true} {
-		for times, want := range map[int][]string{1: {"file " + op + ": failed", "file " + op + ": applied"}, 2: nil} {
+		for times, want := range map[int][]string{1: {"file " + op + ": failed", "file " + op + ": pending"}, 2: nil} {
 			n := newTestNet(t, "schema: aplane.deployment.v1\nnodes: {vault: {endpoint: e, role: signer}}\nassets: [{node: vault, network: mainnet, asset_id: 1}]\n", nil)
 			vault := n.nodes["vault"]
-			vault.SetDirect(true)
+			vault.ApproveAtOnce(true)
 			vault.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1})
 			leaveApplying(vault, signerapi.ChangeStateFailed)
 			n.apply()
@@ -1090,7 +1092,7 @@ func TestApplyWhenTheNodesPolicyMoves(t *testing.T) {
 	for moves, want := range map[int]OpStatus{1: StatusMatched, 2: StatusBlocked} {
 		n := newTestNet(t, "schema: aplane.deployment.v1\nnodes: {vault: {endpoint: e, role: signer, default: d.json}}\n", map[string]string{"d.json": capped(t, "100000")})
 		vault := n.nodes["vault"]
-		vault.SetDirect(true)
+		vault.ApproveAtOnce(true)
 		moved := 0
 		vault.OnWrite(func(string) {
 			if moved++; moved <= moves {
@@ -1131,7 +1133,7 @@ func TestApplyStandsOnOpenChanges(t *testing.T) {
 	vault.AddChange(assetChange("c1", "", signerapi.ChangeStateApplying, 1))
 	vault.AddChange(assetChange("c2", "by-hand-too", signerapi.ChangeStatePending, 2))
 	vault.AddChange(policiesChange("c3", "by-hand-three", signerapi.ChangeStatePending, "other"))
-	n.nodes["control"].SetDirect(true)
+	n.nodes["control"].ApproveAtOnce(true)
 	n.files["vault.json"] = strings.Replace(n.files["vault.json"], `"default"`, `"@vault.later"`, 1)
 	n.text = strings.Replace(strings.Replace(n.text, ", default: vault.json", "", 1), "assets:", `keys:
   control.w: {key_type: aplane.witness-ed25519.v1, policy: inherit}
@@ -1216,10 +1218,10 @@ func TestApplyStaysWithinANodesLimits(t *testing.T) {
 	}
 
 	n = manyAssets(t, total)
-	n.nodes["vault"].SetDirect(true)
+	n.nodes["vault"].ApproveAtOnce(true)
 	result = n.apply()
-	if files(result, WriteApplied) != maxChainReads || files(result, WriteRefused) != 1 {
-		t.Fatalf("direct: %v", sent(result))
+	if files(result, WritePending) != maxChainReads || files(result, WriteRefused) != 1 {
+		t.Fatalf("approved at once: %v", sent(result))
 	}
 	requireOp(t, *result.Plan, "asset:vault/mainnet/25", StatusWaiting, CodeRateLimited)
 	if len(result.Next) != 1 || result.Next[0].Code != NextApplyAgain || !result.Plan.Settled() {

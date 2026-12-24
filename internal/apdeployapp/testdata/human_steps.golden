@@ -98,5 +98,5 @@ Test        Fund each account with a small amount, and spend from it, before any
 A key that other accounts are rekeyed to is their authorizer, not an account to fund.
 
 apdeploy never rekeys. An authorizer above is what the node's own algod says, as of the round given.
-agent:\x1b[2J\u202e\r generated these keys. While a node enrolls it, it can propose their policies, or set them where agent changes are direct. Revoke it on each node when provisioning is over.
+agent:\x1b[2J\u202e\r generated these keys. While a node enrolls it, it can propose changes for its operator to approve. Revoke it on each node when provisioning is over.
 apdeploy does not see access tokens, balances, or whether the accounts can spend.

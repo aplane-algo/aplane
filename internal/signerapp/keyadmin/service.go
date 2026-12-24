@@ -129,9 +129,9 @@ type resolvedCreation struct {
 // resolveCreation runs the checks generation and preparation share, so a
 // reviewed request cannot be judged differently from the one that follows it.
 // The caller holds the mutation lock, which template changes and cosigner
-// reference changes also take, so the instance it selects, and the reference
-// an agent's cosigner resolves to, are the ones every later check judges.
-func (s Service) resolveCreation(keyType string, params map[string]string, agent bool) (*resolvedCreation, *Error) {
+// reference changes also take, so the instance it selects is the one every
+// later check judges.
+func (s Service) resolveCreation(keyType string, params map[string]string) (*resolvedCreation, *Error) {
 	ir := s.Runtime
 	keyType = keytypecatalog.Canonicalize(keyType)
 	if ir == nil {
@@ -153,7 +153,7 @@ func (s Service) resolveCreation(keyType string, params map[string]string, agent
 		warnings = append(warnings, fmt.Sprintf("%s is deprecated.", keyType))
 	}
 	provider := lsigprovider.Get(keyType)
-	params, ref, refErr := s.resolveCosignerReference(keyType, provider, params, agent)
+	params, refErr := s.resolveCosignerReference(keyType, provider, params)
 	if refErr != nil {
 		return nil, refErr
 	}
@@ -166,11 +166,6 @@ func (s Service) resolveCreation(keyType string, params map[string]string, agent
 	instance, err := lsigprovider.ResolveInstance(provider, params)
 	if err != nil {
 		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
-	}
-	if agent {
-		if err := checkAgentCosigner(instance, ref); err != nil {
-			return nil, err
-		}
 	}
 	params = instance.Values
 	if advisor, ok := provider.(lsigprovider.CreationAdvisor); ok {
@@ -185,30 +180,20 @@ func (s Service) resolveCreation(keyType string, params map[string]string, agent
 
 // resolveCosignerReference replaces a cosigner the request names, by
 // reference or Witness Key ID, with the reference's key, for a key type that
-// takes a cosigner, and returns the reference. An agent's named cosigner must
-// resolve: on a key type that takes none it is refused rather than ignored,
-// and a reference file that is not valid is not described to it, as
-// /cosigners leaves such files out.
-func (s Service) resolveCosignerReference(keyType string, provider lsigprovider.LSigProvider, params map[string]string, agent bool) (map[string]string, *cosignerrefs.Record, *Error) {
-	var components []string
-	takesCosigner := false
-	if provider != nil {
-		components, takesCosigner = lsigprovider.CosignerComponentKeyTypes(provider, params)
+// takes a cosigner.
+func (s Service) resolveCosignerReference(keyType string, provider lsigprovider.LSigProvider, params map[string]string) (map[string]string, *Error) {
+	if provider == nil {
+		return params, nil
 	}
+	components, takesCosigner := lsigprovider.CosignerComponentKeyTypes(provider, params)
 	if !takesCosigner {
-		if _, named := params[cosignerrefs.ParamCosignerName]; agent && named {
-			return nil, nil, &Error{Kind: ErrorInvalidInput, Message: fmt.Sprintf("%s takes no cosigner", keyType)}
-		}
-		return params, nil, nil
+		return params, nil
 	}
-	resolved, ref, err := cosignerrefs.ResolveCreationParamsForComponents(s.Runtime.KeyPaths(), keyType, components, params)
-	switch {
-	case err != nil && agent && errors.Is(err, cosignerrefs.ErrInvalidRecord):
-		return nil, nil, &Error{Kind: ErrorInvalidInput, Message: "no valid cosigner reference has the Witness Key ID the request names; some reference files are not valid, which the operator can see"}
-	case err != nil:
-		return nil, nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+	resolved, err := cosignerrefs.ResolveCreationParamsForComponents(s.Runtime.KeyPaths(), keyType, components, params)
+	if err != nil {
+		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	}
-	return resolved, ref, nil
+	return resolved, nil
 }
 
 // ReviewedValues are what PrepareGenerateKey returned for the request an operator
@@ -217,22 +202,6 @@ func (s Service) resolveCosignerReference(keyType string, provider lsigprovider.
 type ReviewedValues struct {
 	Fingerprint    string
 	BoundaryDigest string
-}
-
-// checkGenerationRequest applies the checks a generation request takes before
-// the mutation lock: its label's form and, from an agent, the agent rules. It
-// reports whether the caller is an agent.
-func checkGenerationRequest(ctx context.Context, label string, params map[string]string) (bool, *Error) {
-	if err := checkLabel(label); err != nil {
-		return false, err
-	}
-	agent := agentCaller(ctx)
-	if agent {
-		if err := checkAgentRequest(label, params); err != nil {
-			return false, err
-		}
-	}
-	return agent, nil
 }
 
 // GenerateKey creates a key with no prior review. See GenerateReviewedKey.
@@ -245,9 +214,8 @@ func (s Service) GenerateKey(ctx context.Context, keyType string, params map[str
 // operator reviewed it.
 func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params map[string]string, reviewed ReviewedValues, provenance keys.Provenance) (*GenerateResult, *Error) {
 	ir := s.Runtime
-	agent, requestErr := checkGenerationRequest(ctx, provenance.Label, params)
-	if requestErr != nil {
-		return nil, requestErr
+	if err := checkLabel(provenance.Label); err != nil {
+		return nil, err
 	}
 	unlockMutation, lockErr := s.lockAdmittedMutation(ctx)
 	if lockErr != nil {
@@ -257,7 +225,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	if err := checkLabelFree(ir, provenance.Label); err != nil {
 		return nil, err
 	}
-	creation, resolveErr := s.resolveCreation(keyType, params, agent)
+	creation, resolveErr := s.resolveCreation(keyType, params)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
@@ -300,7 +268,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		}
 		// An address comes back only once the key is written; an error
 		// beside it is the reload's after the write.
-		recordGenericSessionKey(ctx, agent, activeKeyPaths, address)
+		recordGenericSessionKey(ctx, activeKeyPaths, address)
 		result := &GenerateResult{
 			Address:    address,
 			KeyType:    keyType,
@@ -327,7 +295,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	// finds, so its connection may delete it and its audit event is recorded
 	// first, and a failed reload is answered with the result beside it, naming
 	// the key it created.
-	recordSessionKey(ctx, agent, genResult.Address, "")
+	recordSessionKey(ctx, genResult.Address, "")
 	if s.AuditLog != nil {
 		s.AuditLog.LogKeyGenerated(ctx, genResult.Address, genResult.KeyType)
 	}
@@ -346,12 +314,12 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 }
 
 // recordSessionKey lets the client that generated a key delete it over the
-// same connection (DeleteSessionKey). An agent deletes no key, and an
-// administrator's session has no set. The caller holds the mutation lock.
+// same connection (DeleteSessionKey). An administrator's session has no set.
+// The caller holds the mutation lock.
 // written is empty for a key with fresh random material, which its address
 // names for good.
-func recordSessionKey(ctx context.Context, agent bool, selector, written string) {
-	if identity := auth.IdentityFromContext(ctx); identity != nil && !agent {
+func recordSessionKey(ctx context.Context, selector, written string) {
+	if identity := auth.IdentityFromContext(ctx); identity != nil {
 		identity.SessionKeys.Add(selector, written)
 	}
 }
@@ -359,7 +327,7 @@ func recordSessionKey(ctx context.Context, agent bool, selector, written string)
 // recordGenericSessionKey is recordSessionKey for a generic LogicSig. Its
 // address follows from its parameters, so once it is deleted another
 // connection can make it again, and only its file tells the two apart.
-func recordGenericSessionKey(ctx context.Context, agent bool, paths storepaths.Paths, address string) {
+func recordGenericSessionKey(ctx context.Context, paths storepaths.Paths, address string) {
 	written, err := func() (string, error) {
 		active, err := genstore.Resolve(paths)
 		if err != nil {
@@ -376,7 +344,7 @@ func recordGenericSessionKey(ctx context.Context, agent bool, paths storepaths.P
 		fmt.Fprintf(os.Stderr, "Warning: key %s was generated but its connection may not delete it: %v\n", address, err)
 		return
 	}
-	recordSessionKey(ctx, agent, address, written)
+	recordSessionKey(ctx, address, written)
 }
 
 // keyFileDigest identifies one write of an encrypted key file: each is sealed

@@ -289,8 +289,8 @@ func TestApdeployMCPManualNamesEveryFieldAndNoOther(t *testing.T) {
 		known[fact.Name] = true
 	}
 	for _, word := range []string{
-		// What a node calls an agent's changes, and a try's outcomes.
-		"review", "direct", "approve", "default", "conditional_approve", string(policyauthor.SeverityError), string(policyauthor.SeverityWarning),
+		// A try's outcomes.
+		"review", "approve", "default", "conditional_approve", string(policyauthor.SeverityError), string(policyauthor.SeverityWarning),
 		// Boundary values.
 		boundary.RecipientScopeAny, boundary.EncodingAuto, boundary.EncodingInline, boundary.EncodingMerkle,
 		boundary.RekeyRefused, boundary.RekeySpendingKey, boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned,

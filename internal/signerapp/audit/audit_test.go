@@ -461,13 +461,12 @@ func TestSSHSessionAuditUsesTheRolePrincipalAndSSHTransport(t *testing.T) {
 	a.LogSSHSessionConnected("10.0.0.2:5001", "SHA256:fp2", "")
 	a.LogSSHSessionDisconnected("10.0.0.2:5001", "SHA256:fp2", "")
 	a.LogSSHSessionConnected("10.0.0.3:5002", "", "")
-	a.LogSSHSessionConnected("10.0.0.4:5003", "SHA256:fp4", auth.RoleAgent)
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
 	entries := readAuditEntries(t, path)
-	if len(entries) != 5 {
-		t.Fatalf("got %d entries, want 5", len(entries))
+	if len(entries) != 4 {
+		t.Fatalf("got %d entries, want 4", len(entries))
 	}
 	if e := entries[0]; e.Principal != "client:SHA256:fp1" || e.RequesterPrincipal != "client:SHA256:fp1" ||
 		e.Transport != "ssh" || e.Reason != "ssh" || e.SSHFingerprint != "SHA256:fp1" || e.Role != "client" {
@@ -481,10 +480,6 @@ func TestSSHSessionAuditUsesTheRolePrincipalAndSSHTransport(t *testing.T) {
 	}
 	if e := entries[3]; e.Principal != "" || e.RequesterPrincipal != "" || e.Transport != "ssh" {
 		t.Fatalf("empty-fingerprint ssh connect = %+v, want empty principal and ssh transport", e)
-	}
-	if e := entries[4]; e.Principal != "agent:SHA256:fp4" || e.RequesterPrincipal != "agent:SHA256:fp4" ||
-		e.Reason != "ssh" || e.Role != "agent" {
-		t.Fatalf("enrolled agent connect = %+v", e)
 	}
 }
 

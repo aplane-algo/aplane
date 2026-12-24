@@ -20,32 +20,22 @@ func TestALockIsNotAKeyGone(t *testing.T) {
 	if ir.IsUnlocked() {
 		t.Fatal("the test runtime should start locked")
 	}
-	rec := changequeue.Record{Filer: auth.RoleAgent.PrincipalID("SHA256:agent"), Keys: []string{"KEYA"}}
-	if refusal := svc.checkFilerStillOwns(rec); refusal == nil || refusal.Code != protocol.ErrCodeSignerLocked {
+	rec := changequeue.Record{Filer: auth.RoleClient.PrincipalID("SHA256:client"), Keys: []string{"KEYA"}}
+	if refusal := svc.checkKeysStillHeld(rec); refusal == nil || refusal.Code != protocol.ErrCodeSignerLocked {
 		t.Fatalf("refusal = %+v, want %s", refusal, protocol.ErrCodeSignerLocked)
 	}
 }
 
-// A summary names who decided its change: its agent when the queue
-// records it filed under direct; otherwise the operator, whatever principal
-// the queue recorded deciding it, the product admin's or another admin
-// role's, the filer's own included; and no one for a change the queue
-// records no decider of.
+// A summary names the operator as a change's decider, whatever admin
+// principal the queue recorded, and no one for a change the queue records no
+// decider of.
 func TestASummaryNamesWhoDecided(t *testing.T) {
-	const filer = "agent:SHA256:AgentAgentAgentAgentAgentAgentAgentAgent12"
-	for _, tc := range []struct {
-		decidedBy string
-		direct    bool
-		want      string
-	}{
-		{"", false, ""},
-		{auth.SystemProductAdminPrincipalID, false, adminproto.ChangeDecidedByOperator},
-		{"admin:SHA256:Operator", false, adminproto.ChangeDecidedByOperator},
-		{filer, true, adminproto.ChangeDecidedByAgent},
-		{filer, false, adminproto.ChangeDecidedByOperator},
+	for decidedBy, want := range map[string]string{
+		"":                                 "",
+		auth.SystemProductAdminPrincipalID: adminproto.ChangeDecidedByOperator,
+		"admin:SHA256:Operator":            adminproto.ChangeDecidedByOperator,
 	} {
-		rec := changequeue.Record{ID: "chg-1", Filer: filer, Kind: changequeue.KindPolicies, State: changequeue.StateFailed, DecidedBy: tc.decidedBy, Direct: tc.direct}
-		decidedBy, want := tc.decidedBy, tc.want
+		rec := changequeue.Record{ID: "chg-1", Filer: "client:SHA256:a", Kind: changequeue.KindPolicies, State: changequeue.StateFailed, DecidedBy: decidedBy}
 		if got := changeSummary(rec, nodeBase{}, "").DecidedBy; got != want {
 			t.Errorf("decided by %q: summary says %q, want %q", decidedBy, got, want)
 		}

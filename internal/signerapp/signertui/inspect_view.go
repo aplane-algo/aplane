@@ -19,7 +19,7 @@ import (
 )
 
 // The deployment inspection shows what the node serves and enforces now for
-// the keys an agent generated, or for those the key list shows, as apadmin
+// the keys a client generated, or for those the key list shows, as apadmin
 // inspect prints it. It is read whole, as one state of the node, when it
 // opens, on r, on every keys_changed, changes_changed and enrollment_changed
 // notification, and on the way back from a screen opened from it.
@@ -38,15 +38,15 @@ type inspectRetryMsg struct{ id string }
 
 // inspectState is the choice of what to inspect and the inspection itself.
 type inspectState struct {
-	// agents is the agents offered, as last read.
-	agents protocol.DeploymentAgentsMessage
+	// clients is the clients offered, as last read.
+	clients protocol.DeploymentClientsMessage
 	// picked is the row chosen: the keys the key list shows, then each
-	// agent.
+	// client.
 	picked int
-	// agent and selectors are what is inspected; one of them is set.
-	agent     string
+	// client and selectors are what is inspected; one of them is set.
+	client    string
 	selectors []string
-	// readID names the request in flight, the agents' or a page's. pages is
+	// readID names the request in flight, the clients' or a page's. pages is
 	// what the pages read before it hold, joined, and moved counts the times
 	// this read began again.
 	readID string
@@ -68,9 +68,9 @@ type inspectState struct {
 	status string
 }
 
-// DeploymentAgentsMsg carries the agents an inspection can select.
-type DeploymentAgentsMsg struct {
-	Agents protocol.DeploymentAgentsMessage
+// DeploymentClientsMsg carries the clients an inspection can select.
+type DeploymentClientsMsg struct {
+	Clients protocol.DeploymentClientsMessage
 }
 
 // DeploymentInspectionMsg carries one page of an inspection.
@@ -79,8 +79,8 @@ type DeploymentInspectionMsg struct {
 }
 
 func init() {
-	signerMessageDecoders[protocol.MsgTypeDeploymentAgents] = decodeAs(func(r protocol.DeploymentAgentsMessage) tea.Msg {
-		return DeploymentAgentsMsg{Agents: r}
+	signerMessageDecoders[protocol.MsgTypeDeploymentClients] = decodeAs(func(r protocol.DeploymentClientsMessage) tea.Msg {
+		return DeploymentClientsMsg{Clients: r}
 	})
 	signerMessageDecoders[protocol.MsgTypeDeploymentInspection] = decodeAs(func(r protocol.DeploymentInspectionMessage) tea.Msg {
 		return DeploymentInspectionMsg{Inspection: r}
@@ -96,7 +96,7 @@ func (m Model) openInspectPick() (tea.Model, tea.Cmd) {
 	return m.readInspection()
 }
 
-// readInspection reads what the screen shows from its start: the agents
+// readInspection reads what the screen shows from its start: the clients
 // while the choice is up, and the inspection after.
 func (m Model) readInspection() (Model, tea.Cmd) {
 	m.inspect.pages, m.inspect.moved, m.inspect.dirty = protocol.DeploymentInspectionMessage{}, 0, false
@@ -109,14 +109,14 @@ func (m Model) readInspection() (Model, tea.Cmd) {
 func (m Model) sendInspectRead() (Model, tea.Cmd) {
 	id := newRequestID("inspect")
 	m.inspect.readID = id
-	if m.inspect.agent == "" && m.inspect.selectors == nil {
+	if m.inspect.client == "" && m.inspect.selectors == nil {
 		return m, operationCmd(m.adminClient, id, func(c *IPCClient) error {
-			return c.sendMessage(protocol.ListDeploymentAgentsMessage{BaseMessage: base(protocol.MsgTypeListDeploymentAgents, id)})
+			return c.sendMessage(protocol.ListDeploymentClientsMessage{BaseMessage: base(protocol.MsgTypeListDeploymentClients, id)})
 		})
 	}
 	request := protocol.InspectDeploymentMessage{
 		BaseMessage: base(protocol.MsgTypeInspectDeployment, id),
-		Agent:       m.inspect.agent, Selectors: m.inspect.selectors,
+		Client:      m.inspect.client, Selectors: m.inspect.selectors,
 		Cursor: m.inspect.pages.NextCursor, State: m.inspect.pages.State,
 	}
 	return m, operationCmd(m.adminClient, id, func(c *IPCClient) error { return c.sendMessage(request) })
@@ -152,20 +152,20 @@ func (m Model) handleInspectRetry(msg inspectRetryMsg) (tea.Model, tea.Cmd) {
 	return m.sendInspectRead()
 }
 
-func (m Model) handleDeploymentAgents(msg DeploymentAgentsMsg) (tea.Model, tea.Cmd) {
-	agents := msg.Agents
+func (m Model) handleDeploymentClients(msg DeploymentClientsMsg) (tea.Model, tea.Cmd) {
+	clients := msg.Clients
 	switch {
-	case agents.ID == "" || agents.ID != m.inspect.readID:
+	case clients.ID == "" || clients.ID != m.inspect.readID:
 		return m, nil
-	case !agents.Success:
-		return m.refuseInspectRead(agents.Code, agents.Error, "the agents could not be read")
+	case !clients.Success:
+		return m.refuseInspectRead(clients.Code, clients.Error, "the clients could not be read")
 	}
 	if m.inspect.picked > 0 {
-		// The choice stays on its agent, or returns to the key list's keys.
-		picked := m.inspect.agents.Agents[m.inspect.picked-1].Fingerprint
-		m.inspect.picked = 1 + slices.IndexFunc(agents.Agents, func(a protocol.DeploymentAgentWire) bool { return a.Fingerprint == picked })
+		// The choice stays on its client, or returns to the key list's keys.
+		picked := m.inspect.clients.Clients[m.inspect.picked-1].Fingerprint
+		m.inspect.picked = 1 + slices.IndexFunc(clients.Clients, func(a protocol.DeploymentClientWire) bool { return a.Fingerprint == picked })
 	}
-	m.inspect.agents = agents
+	m.inspect.clients = clients
 	return m.endInspectRead("")
 }
 
@@ -250,7 +250,7 @@ func (m Model) handleInspectPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		m.inspect.picked = max(m.inspect.picked-1, 0)
 	case "down", "j":
-		m.inspect.picked = min(m.inspect.picked+1, len(m.inspect.agents.Agents))
+		m.inspect.picked = min(m.inspect.picked+1, len(m.inspect.clients.Clients))
 	case "r":
 		return m.readInspection()
 	case "enter":
@@ -267,7 +267,7 @@ func (m Model) openInspection() (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case m.inspect.picked > 0:
-		m.inspect.agent = m.inspect.agents.Agents[m.inspect.picked-1].Fingerprint
+		m.inspect.client = m.inspect.clients.Clients[m.inspect.picked-1].Fingerprint
 	case len(listed) == 0:
 		m.inspect.status = "The key list shows no key to inspect."
 		return m, nil
@@ -286,7 +286,7 @@ func (m Model) handleInspectionKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key, selected := m.inspectedKey()
 	switch msg.String() {
 	case "esc", "q":
-		m.inspect = inspectState{agents: m.inspect.agents, picked: m.inspect.picked}
+		m.inspect = inspectState{clients: m.inspect.clients, picked: m.inspect.picked}
 		// Details still being read belong to the inspection left here.
 		m.details.requestID = ""
 		m.viewState = ViewInspectPick
@@ -358,25 +358,25 @@ func (m Model) renderInspectPick() string {
 	if filter := m.keylist.filterInput; filter != "" {
 		listed = termsafe.QuotedField(listed+", filter ", filter, width)
 	}
-	lines, selected := []string{listed, "", "  Agents"}, 0
-	agents := m.inspect.agents
-	for i, agent := range agents.Agents {
+	lines, selected := []string{listed, "", "  Clients"}, 0
+	clients := m.inspect.clients
+	for i, client := range clients.Clients {
 		if i+1 == m.inspect.picked {
 			selected = len(lines) + 1
 		}
-		lines = append(lines, termsafe.Field(cursor(i+1), agent.Fingerprint, width),
-			"      "+policyreview.DeploymentAgentLine(agent, agents.ChangesUnknown))
+		lines = append(lines, termsafe.Field(cursor(i+1), client.Fingerprint, width),
+			"      "+policyreview.DeploymentClientLine(client, clients.ChangesUnknown))
 	}
 	switch {
-	case !agents.Success && m.inspect.err == "":
+	case !clients.Success && m.inspect.err == "":
 		lines = append(lines, "  Reading...")
-	case agents.Success && len(agents.Agents) == 0:
+	case clients.Success && len(clients.Clients) == 0:
 		lines = append(lines, "  None.")
-	case agents.Omitted > 0:
-		lines = append(lines, fmt.Sprintf("  %d more: apadmin inspect names one by its fingerprint", agents.Omitted))
+	case clients.Omitted > 0:
+		lines = append(lines, fmt.Sprintf("  %d more: apadmin inspect names one by its fingerprint", clients.Omitted))
 	}
 
-	footer := "\n" + helpStyle.Render(wrapPlainText("Agents are listed while enrolled, while a key here records them, or for at most 7 days after their last change ended.", width)) + "\n" +
+	footer := "\n" + helpStyle.Render(wrapPlainText("Clients are listed while enrolled, while a key here records them, or for at most 7 days after their last change ended.", width)) + "\n" +
 		m.inspectReport(width)
 	fixed := strings.Count(header, "\n") + strings.Count(footer, "\n")
 	return header + m.listWindow(lines, selected, fixed) + footer
@@ -438,7 +438,7 @@ func (m Model) renderInspection() string {
 // inspectionHeader is the rows above the keys of an inspection.
 func (m Model) inspectionHeader() string {
 	var header strings.Builder
-	for i, line := range policyreview.DeploymentHeader(m.inspect.agent, m.inspect.shown) {
+	for i, line := range policyreview.DeploymentHeader(m.inspect.client, m.inspect.shown) {
 		if i == 0 {
 			// Without the title's margin, a row the smallest screen needs.
 			line = titleStyle.MarginBottom(0).Render(line)

@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// handleChanges handles GET /changes (the agent's changes) and POST
+// handleChanges handles GET /changes (the client's changes) and POST
 // /changes (a new proposal).
 func (fs *Signer) handleChanges(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
@@ -38,7 +38,7 @@ func (fs *Signer) handleChanges(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// handleChange handles GET /changes/{id} (one of the agent's changes) and
+// handleChange handles GET /changes/{id} (one of the client's changes) and
 // DELETE /changes/{id} (its withdrawal).
 func (fs *Signer) handleChange(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodDelete {

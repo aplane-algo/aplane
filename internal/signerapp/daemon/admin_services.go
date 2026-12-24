@@ -275,14 +275,13 @@ func (s signerAdminServices) PendingEnrollments() []protocol.PendingEnrollmentIn
 	out := make([]protocol.PendingEnrollmentInfo, 0, len(entries))
 	for _, entry := range entries {
 		out = append(out, protocol.PendingEnrollmentInfo{
-			Fingerprint:          entry.Fingerprint,
-			Role:                 string(entry.Role),
-			Label:                entry.Label,
-			KeyType:              entry.Key.Type(),
-			RemoteAddr:           entry.RemoteAddr,
-			RequestedAt:          entry.RequestedAt.Unix(),
-			GeneratedKeys:        listing.generated(entry.Role, entry.Fingerprint),
-			EnrollmentDelegation: adminserver.ProtocolEnrollmentDelegation(listing.delegation(entry.Role, entry.Fingerprint)),
+			Fingerprint:   entry.Fingerprint,
+			Role:          string(entry.Role),
+			Label:         entry.Label,
+			KeyType:       entry.Key.Type(),
+			RemoteAddr:    entry.RemoteAddr,
+			RequestedAt:   entry.RequestedAt.Unix(),
+			GeneratedKeys: listing.generated(entry.Role, entry.Fingerprint),
 		})
 	}
 	return out
@@ -725,7 +724,7 @@ func (s signerAdminServices) adminApp() signeradmin.Service {
 
 // signerChain is the node's network mapping and its genesis-checked algod
 // reads: the assets confirmed into the ASA set and the accounts whose
-// authorizers an agent reads.
+// authorizers a client reads.
 type signerChain struct{ signer *Signer }
 
 func (c signerChain) Networks() apconfig.GenesisHashNetworkResolver {

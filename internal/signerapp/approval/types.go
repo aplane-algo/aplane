@@ -4,7 +4,6 @@
 package approval
 
 import (
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/txnreview"
 )
@@ -105,14 +104,13 @@ type SignResponse struct {
 }
 
 // ClientEnrollmentRequest tells the operator that a client's enrollment
-// request is waiting in the queue, with what approving it gives.
+// request is waiting in the queue.
 type ClientEnrollmentRequest struct {
 	ID             string
 	SSHFingerprint string
 	Role           string
 	Label          string
 	GeneratedKeys  *int
-	Delegation     adminproto.EnrollmentDelegation
 	RemoteAddr     string
 	Timestamp      int64
 }

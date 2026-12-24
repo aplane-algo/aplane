@@ -6,7 +6,7 @@ package protocol
 import "time"
 
 // Change review message types: the operator's view of the changes enrolled
-// agents filed for review, and the decisions on them. Reading takes
+// clients filed for review, and the decisions on them. Reading takes
 // policy.view and deciding policy.update.
 const (
 	MsgTypeListChanges         = "list_changes"          // Client → server: a page of the node's changes, newest first
@@ -44,7 +44,7 @@ type ChangeSummaryWire struct {
 	Stale               bool                 `json:"stale,omitempty"`
 }
 
-// ChangeAssetWire names an asset change's asset: the network the agent
+// ChangeAssetWire names an asset change's asset: the network the client
 // named, the chain it named then and the asset ID, with the unit the node
 // observed while the change is open.
 type ChangeAssetWire struct {
@@ -194,7 +194,7 @@ type ApproveChangeResultMessage struct {
 }
 
 // RejectChangeMessage rejects a pending change. Reason, at most 256 bytes,
-// is public: the agent that filed the change reads it.
+// is public: the client that filed the change reads it.
 type RejectChangeMessage struct {
 	BaseMessage
 	ChangeID string `json:"change_id"`

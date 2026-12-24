@@ -22,7 +22,6 @@ internal/apdeployapp.NextCode status
 internal/apdeployapp.NodeStatusCode host_key_mismatch
 internal/apdeployapp.NodeStatusCode host_key_unknown
 internal/apdeployapp.NodeStatusCode locked
-internal/apdeployapp.NodeStatusCode not_agent
 internal/apdeployapp.NodeStatusCode not_enrolled
 internal/apdeployapp.NodeStatusCode ok
 internal/apdeployapp.NodeStatusCode unavailable

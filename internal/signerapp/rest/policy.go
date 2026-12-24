@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
@@ -66,12 +65,12 @@ func (s Service) DefaultPolicy(ir *productruntime.Runtime, snapshot string) (*si
 
 // KeyPolicy answers GET /policy/keys/{selector}: the document that governs
 // a held key, its own or the default, at the snapshot the caller names, if
-// it names one. An agent reads only the keys it generated.
-func (s Service) KeyPolicy(ctx context.Context, ir *productruntime.Runtime, selector, snapshot string) (*signerapi.PolicyDocumentResponse, *svcerr.Error) {
+// it names one.
+func (s Service) KeyPolicy(ir *productruntime.Runtime, selector, snapshot string) (*signerapi.PolicyDocumentResponse, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return nil, err
 	}
-	if err := checkOwnKey(ctx, ir, selector); err != nil {
+	if err := checkHeldKey(ir, selector); err != nil {
 		return nil, err
 	}
 	return s.governingDocument(selector, snapshot)
@@ -96,20 +95,11 @@ func (s Service) governingDocument(selector, snapshot string) (*signerapi.Policy
 	}, nil
 }
 
-// checkOwnKey refuses a read for a key the node does not hold, and an agent
-// one for a key it did not generate (KeyOwnership): the rule of the policy
-// reads and the authorizer reads.
-func checkOwnKey(ctx context.Context, ir *productruntime.Runtime, selector string) *svcerr.Error {
-	identity := auth.IdentityFromContext(ctx)
-	if identity == nil {
-		return &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
-	}
-	held, owned := signeradmin.KeyOwnership(ir, identity, selector)
-	if !held {
+// checkHeldKey refuses a read for a key the node does not hold: the rule of
+// the policy reads and the authorizer reads.
+func checkHeldKey(ir *productruntime.Runtime, selector string) *svcerr.Error {
+	if !signeradmin.HoldsKey(ir, selector) {
 		return &svcerr.Error{Kind: svcerr.KindNotFound, Message: "the node holds no such key"}
-	}
-	if !owned {
-		return &svcerr.Error{Kind: svcerr.KindForbidden, Message: "an agent may name only keys it generated"}
 	}
 	return nil
 }
@@ -125,10 +115,6 @@ func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, re
 	}
 	if err := req.Validate(); err != nil {
 		return nil, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: err.Error()}
-	}
-	identity := auth.IdentityFromContext(ctx)
-	if identity == nil {
-		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
 	}
 	if err := s.chargeChainReads(ctx, 1); err != nil {
 		return nil, err
@@ -146,7 +132,7 @@ const accountReadTimeout = 15 * time.Second
 
 // AccountAuthorizers answers POST /accounts/authorizers: each account's
 // authorizer, from one read through the node's algod for the network. The
-// key the caller names, one it generated, admits the caller; it does not
+// key the caller names, one the node holds, admits the caller; it does not
 // scope the accounts. Each account counts one against the principal's
 // chain-read budget, which asset lookups share. A request counts once it
 // passes its checks, the network's mapping and the key's included, so a
@@ -171,7 +157,7 @@ func (s Service) AccountAuthorizers(ctx context.Context, ir *productruntime.Runt
 	if !ok {
 		return nil, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: "the node has no chain for that network"}
 	}
-	if err := checkOwnKey(ctx, ir, req.Key); err != nil {
+	if err := checkHeldKey(ir, req.Key); err != nil {
 		return nil, err
 	}
 	if err := s.chargeChainReads(ctx, len(accounts)); err != nil {
@@ -185,7 +171,7 @@ func (s Service) AccountAuthorizers(ctx context.Context, ir *productruntime.Runt
 	s.logFailedReads(req.Network, accounts, view, err)
 	if err != nil || len(view.Accounts) == 0 {
 		// The read's detail names the node's algod: the operator's log
-		// has it, the agent does not.
+		// has it, the client does not.
 		return nil, &svcerr.Error{Kind: svcerr.KindUnavailable, Message: "the node could not read the accounts; try again later"}
 	}
 	response := &signerapi.AccountAuthorizersResponse{
@@ -227,7 +213,7 @@ func wireAssetObservation(asset adminproto.ASAObservation) signerapi.AssetObserv
 }
 
 // policyReadError maps a policy read's admin code to the HTTP error model,
-// with a fixed message: the admin detail can name store state an agent has
+// with a fixed message: the admin detail can name store state a client has
 // no business with.
 func policyReadError(code string) *svcerr.Error {
 	switch code {

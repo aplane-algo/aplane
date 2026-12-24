@@ -8,7 +8,7 @@ nodes (read only)
   }
 
 node_status (read only)
-  Read each node's status, or one node's: its role, whether it is locked, whether it holds this agent's key as an agent's (code ok), and how this agent's changes take effect there: review, where its operator approves each in apadmin, or direct, where the node applies them at once.
+  Read each node's status, or one node's: its role, whether it is locked, and whether it holds this agent's key (code ok). Every change this agent files there waits for the node's operator to approve it in apadmin.
   {
     "additionalProperties": false,
     "properties": {
@@ -295,7 +295,7 @@ generate_key (writes)
   }
 
 file_change (writes)
-  File one change on a node, outside any deployment file: prefer deployment_apply, which files what a file declares in the right order. Give exactly one of policies, asset and reference. On a node in direct mode it takes effect at once, with nobody's review; otherwise its operator decides. As an apply does, it checks policy documents against the node first, answers with the open change if this content is already filed, and imports only witness keys this agent generated. It does not do the rest of what an apply does: no deployment file is compared, @node.label is not expanded, nothing is waited for, and another open change for the same key is not withdrawn but makes the node refuse this one.
+  File one change on a node, outside any deployment file: prefer deployment_apply, which files what a file declares in the right order. Give exactly one of policies, asset and reference. The node's operator decides. As an apply does, it checks policy documents against the node first, answers with the open change if this content is already filed, and imports only witness keys this agent generated. It does not do the rest of what an apply does: no deployment file is compared, @node.label is not expanded, nothing is waited for, and another open change for the same key is not withdrawn but makes the node refuse this one.
   {
     "additionalProperties": false,
     "properties": {

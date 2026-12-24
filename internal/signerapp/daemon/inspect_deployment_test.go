@@ -13,7 +13,6 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/authz"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
@@ -46,17 +45,17 @@ func adminReply[T any](t *testing.T, server *Signer, message any) (reply T) {
 	return reply
 }
 
-// inspect asks an admin session of server for agent's inspection, and
+// inspect asks an admin session of server for client's inspection, and
 // returns the reply with what apadmin prints of it.
-func inspect(t *testing.T, server *Signer, agent string) (protocol.DeploymentInspectionMessage, string) {
+func inspect(t *testing.T, server *Signer, client string) (protocol.DeploymentInspectionMessage, string) {
 	t.Helper()
 	reply := adminReply[protocol.DeploymentInspectionMessage](t, server, protocol.InspectDeploymentMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "inspect"}, Agent: agent})
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "inspect"}, Client: client})
 	if !reply.Success {
 		t.Fatalf("inspection = %+v", reply)
 	}
 	var out strings.Builder
-	policyreview.PrintDeployment(&out, agent, reply)
+	policyreview.PrintDeployment(&out, client, reply)
 	return reply, out.String()
 }
 
@@ -71,19 +70,19 @@ func inspectedKey(t *testing.T, reply protocol.DeploymentInspectionMessage, sele
 	return protocol.DeploymentKeyWire{}
 }
 
-// An agent builds a deployment through the signer's routes: it files a
+// A client builds a deployment through the signer's routes: it files a
 // cosigner reference, which the operator approves, generates an account
 // cosigned under it and a plain key, and files a policy for the account. The
 // inspection shows the account's contract, the Witness Key ID and its name
 // here, and the policy that governs each key, and follows what happens next:
-// the operator's own change of that policy and the agent's revocation.
-func TestInspectingWhatAnAgentBuilt(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+// the operator's own change of that policy and the client's revocation.
+func TestInspectingWhatAnClientBuilt(t *testing.T) {
+	server, _, client := routeTestSigner(t)
 	defer configureMockAlgod(t, server)()
 	falcon1024.RegisterClient()
 
-	filed := fileAs(t, server, agent, referenceProposal("vault", 7), http.StatusCreated)
-	if pending, _ := inspect(t, server, agent); pending.OpenChanges != 1 || len(pending.Keys) != 0 || !pending.AgentEnrolled {
+	filed := fileAs(t, server, client, referenceProposal("vault", 7), http.StatusCreated)
+	if pending, _ := inspect(t, server, client); pending.OpenChanges != 1 || len(pending.Keys) != 0 || !pending.ClientEnrolled {
 		t.Fatalf("before anything is built = %+v", pending)
 	}
 	if result := approve(server, filed); !result.Success {
@@ -91,7 +90,7 @@ func TestInspectingWhatAnAgentBuilt(t *testing.T) {
 	}
 
 	witnessID := witnessEnvelope(7).WitnessKeyID
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{
+	w := serveAs(server, client, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{
 		KeyType: "aplane.falcon1024.v1", Label: "treasury", Parameters: map[string]string{
 			boundary.ParameterSpendEffects:   "pay,axfer",
 			boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
@@ -102,16 +101,16 @@ func TestInspectingWhatAnAgentBuilt(t *testing.T) {
 		t.Fatalf("generate = %d %s", w.Code, w.Body.String())
 	}
 	account := decodeRouteReply[signerapi.AdminGenerateResponse](t, w).Address
-	plain := generateAs(t, server, agent, auth.RoleAgent, "plain")
-	operators := generateAs(t, server, enrollTestAgent(t, server, "other"), auth.RoleAgent, "another-agents")
+	plain := generateAs(t, server, client, "plain")
+	operators := generateAs(t, server, enrollTestClient(t, server, "other"), "another-clients")
 
-	base := policyBase(t, server, agent)
-	change := fileAs(t, server, agent, proposal(base, "p", keyDocument(account, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	base := policyBase(t, server, client)
+	change := fileAs(t, server, client, proposal(base, "p", keyDocument(account, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	if result := approve(server, change); !result.Success {
 		t.Fatalf("approve = %+v", result)
 	}
 
-	built, printed := inspect(t, server, agent)
+	built, printed := inspect(t, server, client)
 	got := inspectedKey(t, built, account)
 	if len(built.Keys) != 2 || built.OtherKeys != 1 || built.OtherKeysOnDefault != 1 || built.OpenChanges != 0 ||
 		got.CosignerKeyID != witnessID || len(got.ReferenceNames) != 1 || got.ReferenceNames[0] != "vault" ||
@@ -121,7 +120,7 @@ func TestInspectingWhatAnAgentBuilt(t *testing.T) {
 	if key := inspectedKey(t, built, plain); key.OwnPolicy || key.PolicySHA256 != built.DefaultPolicySHA256 {
 		t.Fatalf("the plain key = %+v", key)
 	}
-	for _, want := range []string{"Agent " + agent + `  "builder"`, account + "\n", `"treasury" (locates only)`, "Transfers:  pay, axfer", "Witness ID: " + witnessID,
+	for _, want := range []string{"Client " + client + `  "builder"`, account + "\n", `"treasury" (locates only)`, "Transfers:  pay, axfer", "Witness ID: " + witnessID,
 		`Library:    "vault"`, "Own policy: " + got.PolicySHA256, "Program:    none; the key alone authorizes any transaction", "Digest:     " + got.RecipientsDigest, "On default: " + built.DefaultPolicySHA256} {
 		if !strings.Contains(printed, want) {
 			t.Errorf("apadmin prints no %q", want)
@@ -131,14 +130,14 @@ func TestInspectingWhatAnAgentBuilt(t *testing.T) {
 
 	// The operator replaces the account's policy: the digest is of the
 	// document in force, whoever wrote it.
-	now := policyBase(t, server, agent)
+	now := policyBase(t, server, client)
 	if applied := server.adminServices().adminApp().ApplyPolicy(adminproto.ApplyPolicyRequest{
 		Documents:               []adminproto.PolicyDocument{{Key: account, Document: policytest.MustDocument(noderole.RoleSigner, account, `{"max_fee_microalgos":"9000"}`)}},
 		ExpectedPolicySetSHA256: now.PolicySetSHA256, ExpectedSnapshotSHA256: now.SnapshotSHA256,
 	}); !applied.Success {
 		t.Fatalf("ApplyPolicy = %+v", applied)
 	}
-	changed, _ := inspect(t, server, agent)
+	changed, _ := inspect(t, server, client)
 	if key := inspectedKey(t, changed, account); key.PolicySHA256 == got.PolicySHA256 || !key.OwnPolicy || changed.State == built.State {
 		t.Fatalf("after the operator's change = %+v", key)
 	}
@@ -147,11 +146,11 @@ func TestInspectingWhatAnAgentBuilt(t *testing.T) {
 		t.Fatalf("the digest shown is not the document's: %+v", document)
 	}
 
-	// Its keys outlive the agent, and so does the inspection of them.
-	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, agent); err != nil {
+	// Its keys outlive the client, and so does the inspection of them.
+	if _, err := server.enrollmentService().Revoke(adminserver.SessionContext{}, client); err != nil {
 		t.Fatal(err)
 	}
-	if revoked, _ := inspect(t, server, agent); revoked.AgentEnrolled || revoked.AgentLabel != "" || len(revoked.Keys) != 2 {
+	if revoked, _ := inspect(t, server, client); revoked.ClientEnrolled || revoked.ClientLabel != "" || len(revoked.Keys) != 2 {
 		t.Fatalf("after the revocation = %+v", revoked)
 	}
 }
@@ -192,17 +191,17 @@ teal: |
 
 // The recipients shown are those of the list the program enforces, under
 // whatever name its template gave it: in the inspection, in the review of a
-// new account, in the key's details and on /keys. An agent that fills a
+// new account, in the key's details and on /keys. A client that fills a
 // parameter called recipients with the addresses the operator expects changes
 // none of them.
 func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 	registerComposedFalconTemplateForTest(t, decoyListYAML)
-	server, _, agent := routeTestSigner(t)
+	server, _, client := routeTestSigner(t)
 	defer configureMockAlgod(t, server)()
 	falcon1024.RegisterClient()
 	const keyType = "test.decoy-list.v1"
 	// A key the node holds, which the inspection names by its label.
-	enforced := generateAs(t, server, agent, auth.RoleAgent, "hot")
+	enforced := generateAs(t, server, client, "hot")
 	decoy := types.Address{31: 1}.String() + "," + types.Address{31: 2}.String() + "," + types.Address{31: 3}.String()
 	parameters := map[string]string{"payees": enforced, "recipients": decoy}
 	_, digest := boundary.RecipientList(enforced)
@@ -213,12 +212,12 @@ func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 		t.Fatalf("review = %+v", review)
 	}
 
-	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{KeyType: keyType, Label: "decoy", Parameters: parameters})
+	w := serveAs(server, client, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{KeyType: keyType, Label: "decoy", Parameters: parameters})
 	if w.Code != http.StatusOK {
 		t.Fatalf("generate = %d %s", w.Code, w.Body.String())
 	}
 	account := decodeRouteReply[signerapi.AdminGenerateResponse](t, w).Address
-	reply, printed := inspect(t, server, agent)
+	reply, printed := inspect(t, server, client)
 	if key := inspectedKey(t, reply, account); key.Recipients != 1 || key.RecipientsDigest != digest ||
 		!strings.Contains(printed, "Recipients: 1, inline") || !strings.Contains(printed, "\n  Recipient:  "+enforced+"\n    label:    \"hot\"\n") || !strings.Contains(printed, "Digest:     "+digest+"\n") {
 		t.Fatalf("the inspection shows another list:\n%s", printed)
@@ -230,7 +229,7 @@ func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 		t.Fatalf("details = %+v", details)
 	}
 
-	listed := decodeRouteReply[signerapi.KeysResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/keys", nil))
+	listed := decodeRouteReply[signerapi.KeysResponse](t, serveAs(server, client, http.MethodGet, "/keys", nil))
 	for _, key := range listed.Keys {
 		if _, shown := key.Parameters["recipients"]; key.Address == account && (shown || key.Parameters["payees"] != enforced) {
 			t.Fatalf("/keys shows %v", key.Parameters)
@@ -242,7 +241,7 @@ func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 	provider := lsigprovider.Get(keyType)
 	lsigprovider.Unregister(keyType)
 	t.Cleanup(func() { lsigprovider.RegisterIfAbsent(provider) })
-	if reply, printed := inspect(t, server, agent); inspectedKey(t, reply, account).RecipientsDigest != "" || !strings.Contains(printed, "list unknown, see details") {
+	if reply, printed := inspect(t, server, client); inspectedKey(t, reply, account).RecipientsDigest != "" || !strings.Contains(printed, "list unknown, see details") {
 		t.Fatalf("without the template:\n%s", printed)
 	}
 	details = adminReply[protocol.KeyDetailsMessage](t, server, protocol.GetKeyDetailsMessage{
@@ -256,7 +255,7 @@ func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 // contract; each says what is true of it.
 func TestInspectingAccountsWithoutAHostContract(t *testing.T) {
 	registerLibraryGenericTemplateForTest(t, "aplane.htlc.v1.yaml")
-	server, _, agent := routeTestSigner(t)
+	server, _, client := routeTestSigner(t)
 	defer configureMockAlgod(t, server)()
 	falcon1024.RegisterClient()
 	rotatingsignerreg.Register()
@@ -273,33 +272,33 @@ func TestInspectingAccountsWithoutAHostContract(t *testing.T) {
 		}, "no key; its own code decides, see its key details"},
 		{"aplane.falcon1024.v1", nil, "no host contract; the key alone authorizes any transaction"},
 	} {
-		w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{KeyType: tc.keyType, Label: fmt.Sprintf("key-%d", i), Parameters: tc.parameters})
+		w := serveAs(server, client, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{KeyType: tc.keyType, Label: fmt.Sprintf("key-%d", i), Parameters: tc.parameters})
 		if w.Code != http.StatusOK {
 			t.Fatalf("generate %s = %d %s", tc.keyType, w.Code, w.Body.String())
 		}
 		account := decodeRouteReply[signerapi.AdminGenerateResponse](t, w).Address
-		reply, printed := inspect(t, server, agent)
+		reply, printed := inspect(t, server, client)
 		if key := inspectedKey(t, reply, account); key.Host != nil || key.KeyType != tc.keyType || !strings.Contains(printed, "Program:    "+tc.program+"\n") {
 			t.Errorf("%s:\n%s", tc.keyType, printed)
 		}
 	}
 }
 
-// A cosigner node's inspection has the witness key an agent made there,
+// A cosigner node's inspection has the witness key a client made there,
 // with its Witness Key ID, its own policy and no word of a library.
 func TestInspectingACosignerNode(t *testing.T) {
 	server, cleanup := setupTestNode(t, noderole.RoleCosigner, policytest.MustDocument(noderole.RoleCosigner, policy.DefaultKey,
 		`{"transfer_policy": {"routes": [{"id": "any", "networks": ["*"], "sources": ["*"], "assets": ["*"], "destinations": ["*"]}]}}`))
 	t.Cleanup(cleanup)
 	server.authorizer = authz.NewProductSingleAuthorizer()
-	agent := enrollTestAgent(t, server, "builder")
+	client := enrollTestClient(t, server, "builder")
 	for i, keyType := range []string{witness.Falcon1024V1, witness.Ed25519V1} {
-		w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{KeyType: keyType, Label: fmt.Sprintf("vault-%d", i)})
+		w := serveAs(server, client, http.MethodPost, "/admin/generate", signerapi.AdminGenerateRequest{KeyType: keyType, Label: fmt.Sprintf("vault-%d", i)})
 		if w.Code != http.StatusOK {
 			t.Fatalf("generate %s = %d %s", keyType, w.Code, w.Body.String())
 		}
 		id := decodeRouteReply[signerapi.AdminGenerateResponse](t, w).Address
-		reply, printed := inspect(t, server, agent)
+		reply, printed := inspect(t, server, client)
 		key := inspectedKey(t, reply, id)
 		if reply.NodeRole != string(noderole.RoleCosigner) || reply.References != "" || key.KeyType != keyType || key.Host != nil || key.PolicySHA256 != reply.DefaultPolicySHA256 ||
 			!strings.Contains(printed, "Cosigner, ") || strings.Contains(printed, "Library") || strings.Contains(printed, "Program") {

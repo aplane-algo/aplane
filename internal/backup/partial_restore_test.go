@@ -153,7 +153,7 @@ func checkMixedArchiveSkipsTheInadmissibleCredential(t *testing.T, paths storepa
 	if err != nil {
 		t.Fatalf("PreviewRestoreWithNodeRole() error = %v", err)
 	}
-	wantKeys := []RestoreKeyInfo{{Address: archive.good, KeyType: "native.ed25519", HasPolicy: true, category: "ed25519"}}
+	wantKeys := []RestoreKeyInfo{{Address: archive.good, KeyType: "native.ed25519", HasPolicy: true}}
 	if !reflect.DeepEqual(preview.Keys, wantKeys) || !slices.Equal(preview.Skipped, wantSkipped) {
 		t.Fatalf("preview = %+v skipped %+v", preview.Keys, preview.Skipped)
 	}

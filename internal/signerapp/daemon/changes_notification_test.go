@@ -23,11 +23,11 @@ import (
 // filing, a rejection, an approval. A request that changes nothing marks
 // nothing.
 func TestChangeQueueUpdatesMarkANotification(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	useTestAuditLog(t, server)
 	app := server.adminServices().adminApp()
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
 
 	notified := func(step string, changed bool) {
 		t.Helper()
@@ -43,9 +43,9 @@ func TestChangeQueueUpdatesMarkANotification(t *testing.T) {
 		}
 	}
 	notified("before", false)
-	first := fileAs(t, server, agent, proposal(base, "r1", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	first := fileAs(t, server, deployer, proposal(base, "r1", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	notified("filing", true)
-	fileAs(t, server, agent, proposal(base, "r1", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusOK)
+	fileAs(t, server, deployer, proposal(base, "r1", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusOK)
 	notified("a replayed filing", false)
 	if rejected := app.RejectChange(context.Background(), adminproto.RejectChangeRequest{ID: first.ID, Principal: "operator"}); !rejected.Success {
 		t.Fatalf("reject = %+v", rejected)
@@ -55,7 +55,7 @@ func TestChangeQueueUpdatesMarkANotification(t *testing.T) {
 		t.Fatalf("a second rejection = %+v", again)
 	}
 	notified("a refused rejection", false)
-	second := fileAs(t, server, agent, proposal(base, "r2", keyDocument(mine, `{"max_fee_microalgos":"6000"}`)), http.StatusCreated)
+	second := fileAs(t, server, deployer, proposal(base, "r2", keyDocument(mine, `{"max_fee_microalgos":"6000"}`)), http.StatusCreated)
 	notified("second filing", true)
 	if approved := approve(server, second); !approved.Success {
 		t.Fatalf("approval = %+v", approved)
@@ -103,14 +103,14 @@ func waitForSends(t *testing.T, sends chan struct{}, want int) {
 	}
 }
 
-// An agent's filing never waits on the admin session: with the owner not
+// A client's filing never waits on the admin session: with the owner not
 // reading its socket, the filing returns and the store mutation lock is
 // free, and the owner reads changes_changed when it reads again.
 func TestAFilingDoesNotWaitOnTheOwnersSocket(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	ipcServer := ipcServerFor(server)
-	base := policyBase(t, server, agent)
-	mine := generateAs(t, server, agent, auth.RoleAgent, "mine")
+	base := policyBase(t, server, deployer)
+	mine := generateAs(t, server, deployer, "mine")
 	serverConn, ownerConn := net.Pipe() // unbuffered: a write waits for a read
 	t.Cleanup(func() { _ = ownerConn.Close(); _ = serverConn.Close() })
 	makeActive(t, server, ipcServer, adminserver.NewSession(adminproto.NewUnixAdminConn(serverConn), server.adminSessionDeps(), adminserver.OriginLocal))
@@ -119,7 +119,7 @@ func TestAFilingDoesNotWaitOnTheOwnersSocket(t *testing.T) {
 	filed := make(chan struct{})
 	go func() {
 		defer close(filed)
-		fileAs(t, server, agent, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+		fileAs(t, server, deployer, proposal(base, "", keyDocument(mine, `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 	}()
 	select {
 	case <-filed:
@@ -187,7 +187,7 @@ func TestChangesChangedRacesDisplacement(t *testing.T) {
 // changes_changed goes to the active admin session only: an auth_only
 // observer, which may not read the queue, is never sent it.
 func TestChangesChangedReachesTheOwnerNotAnObserver(t *testing.T) {
-	server, _, agent := routeTestSigner(t)
+	server, _, deployer := routeTestSigner(t)
 	ipcServer := ipcServerFor(server)
 	ownerConn := &ipcJSONRecorderConn{}
 	makeActive(t, server, ipcServer, adminserver.NewSession(adminproto.NewUnixAdminConn(ownerConn), server.adminSessionDeps(), adminserver.OriginLocal))
@@ -219,7 +219,7 @@ func TestChangesChangedReachesTheOwnerNotAnObserver(t *testing.T) {
 		t.Fatalf("auth_only = %+v, %v", authResult, err)
 	}
 
-	fileAs(t, server, agent, proposal(policyBase(t, server, agent), "", keyDocument(generateAs(t, server, agent, auth.RoleAgent, "mine"), `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
+	fileAs(t, server, deployer, proposal(policyBase(t, server, deployer), "", keyDocument(generateAs(t, server, deployer, "mine"), `{"max_fee_microalgos":"5000"}`)), http.StatusCreated)
 
 	deadline := time.Now().Add(ipcDisconnectTestTimeout)
 	for len(changesChangedSent(t, ownerConn)) == 0 && time.Now().Before(deadline) {

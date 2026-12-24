@@ -36,9 +36,8 @@ type ProductServices interface {
 	PendingEnrollments() []protocol.PendingEnrollmentInfo
 	// ApproveEnrollment enrolls the key of a waiting request, which must
 	// still carry the label the operator was shown; a label, when set,
-	// replaces it. It returns the label recorded and what the approval
-	// gives, which an agent's confirms with its digest, or, refused for the
-	// label shown, the request as it waits now.
+	// replaces it. It returns the label recorded, or, refused for the label
+	// shown, the request as it waits now.
 	ApproveEnrollment(ctx SessionContext, req adminproto.ApproveEnrollmentRequest) (adminproto.ApproveEnrollmentResult, error)
 	// RejectEnrollment drops a waiting request without enrolling its key.
 	RejectEnrollment(ctx SessionContext, fingerprint string) error
@@ -88,7 +87,7 @@ type SettingsServices interface {
 	// with the identity ctx carries.
 	ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest, authorize adminproto.ReferenceAuthorizer) adminproto.ApproveChangeResult
 	RejectChange(ctx context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult
-	ListDeploymentAgents() adminproto.ListDeploymentAgentsResult
+	ListDeploymentClients() adminproto.ListDeploymentClientsResult
 	InspectDeployment(req adminproto.InspectDeploymentRequest) adminproto.DeploymentInspection
 }
 
@@ -96,7 +95,7 @@ type KeyServices interface {
 	ExportKey(ctx context.Context, req adminproto.ExportKeyRequest, deliver adminproto.ExportDelivery) adminproto.ExportKeyResult
 	ListKeys() ([]adminproto.KeyInfo, error)
 	GetKeyDetails(req adminproto.GetKeyDetailsRequest) adminproto.GetKeyDetailsResult
-	PrepareGenerateKey(ctx context.Context, req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult
+	PrepareGenerateKey(req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult
 	GenerateKey(ctx context.Context, req adminproto.GenerateKeyRequest) adminproto.GenerateKeyResult
 	DeleteKey(ctx context.Context, req adminproto.DeleteKeyRequest) adminproto.DeleteKeyResult
 	ImportKey(ctx context.Context, req adminproto.ImportKeyRequest) adminproto.ImportKeyResult

@@ -500,7 +500,7 @@ func (m Model) policyApplyReviewLines() []policyApplyReviewLine {
 
 // continuationMark starts each row a pager line is wrapped onto, after the
 // line's indent, so the row cannot pass for a line of its own, such as a
-// diff row an agent's text spells out: no line the pagers show starts with
+// diff row a client's text spells out: no line the pagers show starts with
 // it.
 const continuationMark = "| "
 

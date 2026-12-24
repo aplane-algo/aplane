@@ -5,12 +5,13 @@ package integration_test
 
 import (
 	"context"
-	"github.com/aplane-algo/aplane/internal/productmode"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/productmode"
 
 	"github.com/aplane-algo/aplane/internal/signerapp/unlockconfig"
 	"github.com/aplane-algo/aplane/internal/signerclient"

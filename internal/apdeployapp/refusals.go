@@ -45,7 +45,6 @@ var refusals = map[string]refusal{
 
 	// The node moved on since it was read. Nothing was written.
 	signerapi.ErrCodePolicySnapshotChanged: {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
-	signerapi.ErrCodeAgentChangesChanged:   {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
 	signerapi.ErrCodeNoChange:              {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
 	signerapi.ErrCodeAssetInSet:            {status: StatusBlocked, code: CodeNodeUnsettled, retry: true},
 

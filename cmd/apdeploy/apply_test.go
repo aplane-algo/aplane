@@ -48,7 +48,7 @@ func TestDeploymentApply(t *testing.T) {
 func TestDeploymentApplyExitCodes(t *testing.T) {
 	dir, _ := initDir(t)
 	vault, _, _ := fakeNodes(t, dir)
-	vault.SetDirect(true)
+	vault.ApproveAtOnce(true)
 	file := planWorkspace(t, planDeployment)
 	vault.Inject("POST /changes", fakenode.Fault{Times: 1, Status: 429, Code: signerapi.ErrCodeRateLimited})
 	if got := runApdeploy(t, "", "-d", dir, "apply", file); got.code != exitOK || !strings.Contains(got.stdout, "Run apply again later") {
@@ -79,7 +79,7 @@ func TestRenderApply(t *testing.T) {
 			{Op: "asset:vault/mainnet/5", Node: "vault", Kind: apdeployapp.WriteFile, Result: apdeployapp.WriteUnknown, Change: &apdeployapp.OpChange{RequestID: "ag1:abc:-:1"}, Detail: "connection " + hostile + "lost"},
 		},
 		Plan: &apdeployapp.Plan{
-			Nodes: []apdeployapp.NodeSummary{{Name: "vault", Endpoint: "vault", URL: "ssh://v:22", Role: "signer", Read: apdeployapp.NodeOK, State: "un" + hostile + "locked", AgentChanges: "direct"}},
+			Nodes: []apdeployapp.NodeSummary{{Name: "vault", Endpoint: "vault", URL: "ssh://v:22", Role: "signer", Read: apdeployapp.NodeOK, State: "un" + hostile + "locked"}},
 			Ops:   []apdeployapp.Op{{ID: "asset:vault/mainnet/5", Kind: apdeployapp.OpAsset, Status: apdeployapp.StatusBlocked, Code: apdeployapp.CodeNodeRefused, Detail: "vault: " + hostile}},
 		},
 		Next: []apdeployapp.NextStep{

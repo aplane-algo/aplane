@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/aplane-algo/aplane/internal/auth"
-	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -43,18 +42,12 @@ func (m Model) renderClientEnrollmentPopup() string {
 		if req.relabelled {
 			rows = append(rows, warningStyle.Render(wrapPlainText(relabelledText(req.Label), width)))
 		}
-		// The keys an agent's approval gives are the keys it generated.
-		if req.Role == auth.RoleAgent {
-			return append(rows, termsafe.Field("Gives: ", givesText(req.GeneratedKeys, req.Delegation), width))
-		}
 		return append(rows, termsafe.Field("Generated: ", generatedKeysText(req.GeneratedKeys), width))
 	}
 	var title, note string
 	switch req.Role {
 	case auth.RoleClient:
 		title, note = "Client Enrollment Request", "Approving enrolls this key as a client; the client then connects on its own."
-	case auth.RoleAgent:
-		title, note = "Agent Enrollment Request", "Approving enrolls this key as an agent: it can list the node's keys and key types and generate keys."
 	default:
 		title, note = "Enrollment Request", fmt.Sprintf("Approving enrolls this key in the %+q role.", string(req.Role))
 	}
@@ -90,32 +83,13 @@ func (m Model) renderClientEnrollmentPopup() string {
 }
 
 // generatedKeysText says how many aplane keys on the node the principal an
-// approval would create generated: approving restores its management of
+// approval would create generated, as a key enrolled here before leaves
 // them.
 func generatedKeysText(count *int) string {
 	if count == nil {
 		return "unknown while the signer is locked"
 	}
 	return fmt.Sprintf("%d aplane key(s) on this node", *count)
-}
-
-// givesText says what approving an agent's request gives it: the aplane
-// keys it is recorded as generating, none included, under the
-// agent_changes mode its confirmation names, and that the mode is not
-// saved, while the signer refuses the approval for it.
-func givesText(generated *int, given protocol.EnrollmentDelegation) string {
-	if generated == nil {
-		return "unknown while the signer is locked"
-	}
-	keys := "no aplane key"
-	if total := len(given.Delegated) + given.DelegatedOmitted; total > 0 {
-		keys = fmt.Sprintf("%d aplane key(s)", total)
-	}
-	text := keys + ", agent_changes " + given.AgentChanges
-	if given.AgentChangesUnsaved {
-		text += " (not saved)"
-	}
-	return text
 }
 
 // enrollmentPopupWidth is the popup width that holds the widest row inside

@@ -13,7 +13,7 @@ import (
 
 // changesNotifier carries changes_changed from the change queue's writers
 // to the admin session without either waiting on the other. A writer holds
-// the store mutation lock, an enrolled agent's filing among them, and the
+// the store mutation lock, an enrolled client's filing among them, and the
 // owner's socket can take its write timeout to accept a message, so a
 // writer only marks a notification due. One worker sends it; the marks made
 // while it sends are one more notification, which is all a client that

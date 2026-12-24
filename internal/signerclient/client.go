@@ -613,8 +613,7 @@ func (c *Client) GetKeysWithContext(ctx context.Context) (*KeysResult, error) {
 }
 
 // AdminGenerate asks Signer to generate a key of the request's type and
-// parameters. The key records the request's label, unique on the node; an
-// agent's generation must give one.
+// parameters. The key records the request's label, unique on the node.
 func (c *Client) AdminGenerate(ctx context.Context, req signerapi.AdminGenerateRequest) (*signerapi.AdminGenerateResponse, error) {
 	return doJSON[signerapi.AdminGenerateResponse](c, ctx, http.MethodPost, "/admin/generate", req, answersOK, mutationTimeout, "failed to generate key")
 }

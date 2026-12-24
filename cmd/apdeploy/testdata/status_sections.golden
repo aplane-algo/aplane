@@ -1,7 +1,7 @@
 PENDING    1 node    0 keys    0 references    0 assets    1 change open    0 of 1 rekey made
 
-NODE   ROLE    READ  STATE  CHANGES          ROUNDS  ENDPOINT
-vault  signer  ok    -      \x1b[2J\u202e\r  0       v ssh://v:22
+NODE   ROLE    READ  STATE  ROUNDS  ENDPOINT
+vault  signer  ok    -      0       v ssh://v:22
 
 Waiting
   rekey:mainnet/@vault.a  rekey_pending  
@@ -10,7 +10,7 @@ Handoff, for each node's operator to compare in apadmin
 
 vault  v ssh://v:22
   host key  SHA256:k
-  role      signer, agent changes \x1b[2J\u202e\r
+  role      signer
   default   sha256 \x1b[2J\u202e\r
   vault.g  \x1b[2J\u202e\r
     type      \x1b[2J\u202e\r                                              ...

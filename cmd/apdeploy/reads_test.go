@@ -26,7 +26,7 @@ func TestReadCommandsAnswerAsTheTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := auth.RoleAgent.PrincipalID(key.Fingerprint)
+	principal := auth.RoleClient.PrincipalID(key.Fingerprint)
 	hot := vault.AddKey(principal, signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "hot\x1b[2J"})
 	witnessKey := control.AddKey(principal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
 	vault.AddCosigner("ops-witness", witness.Ed25519V1, witnessKey.Address)

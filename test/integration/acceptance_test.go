@@ -82,8 +82,8 @@ func (w *planWorld) files(text string) []map[string]any {
 
 // deploy has an assistant take the world's empty nodes to the deployment of
 // text and the workspace's files, which it writes itself to a workspace of its
-// own. In direct mode no one approves anything after the agent's enrollment.
-func (w *planWorld) deploy(text string, direct bool) mcpClient {
+// own. The operators approve what it hands them.
+func (w *planWorld) deploy(text string) mcpClient {
 	w.t.Helper()
 	files := w.files(text)
 	w.workspace = w.t.TempDir()
@@ -101,9 +101,6 @@ func (w *planWorld) deploy(text string, direct bool) mcpClient {
 	}
 	for name := range w.nodes {
 		w.approveAgent(name)
-		if direct {
-			w.setDirect(name)
-		}
 	}
 
 	var written apdeployapp.WriteFilesResult
@@ -118,7 +115,7 @@ func (w *planWorld) deploy(text string, direct bool) mcpClient {
 		if len(applied.Next) == 0 || applied.Next[0].Code == apdeployapp.NextStatus {
 			return assistant
 		}
-		if rounds++; direct || rounds > 3 {
+		if rounds++; rounds > 3 {
 			w.t.Fatalf("after %d rounds of review, next = %+v", rounds-1, applied.Next)
 		}
 		w.operatorApproves(applied.Next)
@@ -183,9 +180,9 @@ func openDefault(t *testing.T) string {
 // approving what it hands them. One client then spends from the cosigned
 // account. Another cannot spend what either node's policy refuses, though the
 // account's program and the other node allow it.
-func TestAcceptancePairUnderReview(t *testing.T) {
+func TestAcceptancePair(t *testing.T) {
 	w, text := startPair(t)
-	assistant := w.deploy(text, false)
+	assistant := w.deploy(text)
 	w.requireKeys(map[string]int{"vault": 3, "control": 1})
 	assistant.deploymentStatus(apdeployapp.StateConverged, "deployment.resolved.yaml")
 	// The command line agrees, of the manifest too.
@@ -211,22 +208,6 @@ func TestAcceptancePairUnderReview(t *testing.T) {
 	first.pays(payment{treasury, hot, witnessLimit, "control"})
 	second.refused(payment{treasury, hot, witnessLimit + 1, "control"}, "control", "transfer_policy:own:reject_above")
 	second.refused(payment{treasury, reserve, 200_000, "control"}, "vault", "transfer_policy:route_miss")
-}
-
-// With agent_changes direct on both nodes the same deployment takes no
-// approval after the agent's enrollment, and spends as well.
-func TestAcceptancePairDirect(t *testing.T) {
-	w, text := startPair(t)
-	assistant := w.deploy(text, true)
-	assistant.deploymentStatus(apdeployapp.StateConverged, "")
-	w.requireKeys(map[string]int{"vault": 3, "control": 1})
-
-	treasury, hot := w.heldSelector("vault", "treasury"), w.heldSelector("vault", "hot")
-	client := w.newSpendingClient("vault", "control")
-	client.ownsListed(treasury)
-	client.owns(hot)
-	w.fund(2_000_000, treasury)
-	client.pays(payment{treasury, hot, 200_000, "control"})
 }
 
 // Two signers and two cosigners: an account on each signer names control's one
@@ -275,7 +256,7 @@ keys:
   - {node: east, name: control, witness: "@control.ops"}
   - {node: west, name: control, witness: "@control.ops"}
   - {node: west, name: second, witness: "@second.ops"}
-`, true).deploymentStatus(apdeployapp.StateConverged, "")
+`).deploymentStatus(apdeployapp.StateConverged, "")
 	for id := range accounts {
 		node, label, _ := strings.Cut(id, ".")
 		accounts[id] = w.heldSelector(node, label)
@@ -364,7 +345,7 @@ rekeys:
 	rekey := func(label string) string {
 		return fmt.Sprintf("  - {network: %s, account: \"@vault.%s\", to: \"@vault.guard\"}\n", w.network, label)
 	}
-	assistant := w.deploy(head+rekey("saved")+rekey("moved")+rekey("shared"), true)
+	assistant := w.deploy(head + rekey("saved") + rekey("moved") + rekey("shared"))
 
 	saved, moved, shared := w.heldSelector("vault", "saved"), w.heldSelector("vault", "moved"), w.heldSelector("vault", "shared")
 	earlier, guard := w.heldSelector("vault", "earlier"), w.heldSelector("vault", "guard")

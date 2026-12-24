@@ -4,8 +4,6 @@
 package tui
 
 import (
-	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/crypto"
 )
 
@@ -217,13 +215,6 @@ func (m *Model) clampRestorePreviewScroll() {
 	if m.restore.selectedKey >= m.restore.previewScrollOffset+visibleHeight {
 		m.restore.previewScrollOffset = m.restore.selectedKey - visibleHeight + 1
 	}
-}
-
-// restoreDelegationDigest confirms the keys of the selection that the
-// preview, shown beside the Restore button, said the restore gives to
-// enrolled agents, and the agent_changes mode it reported.
-func (m Model) restoreDelegationDigest(addresses []string) string {
-	return adminproto.DelegationDigest(m.restore.agentChanges, apadminapp.RestoreDelegations(m.restore.previewKeys, addresses))
 }
 
 func (m Model) selectedRestoreAddresses() []string {

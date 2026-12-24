@@ -242,9 +242,6 @@ func (m Model) settlePolicySnapshot() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
-	if next, ok := m.takeAgentChangesPolicy(msg); ok {
-		return next, nil
-	}
 	if next, cmd, ok := m.takeChangeReviewPolicy(msg); ok {
 		return next, cmd
 	}

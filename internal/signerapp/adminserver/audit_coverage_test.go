@@ -165,7 +165,7 @@ var unaudited = map[string]bool{
 	protocol.MsgTypeListChanges:            true,
 	protocol.MsgTypeGetChangeReview:        true,
 	protocol.MsgTypeGetChangeDocument:      true,
-	protocol.MsgTypeListDeploymentAgents:   true,
+	protocol.MsgTypeListDeploymentClients:  true,
 	protocol.MsgTypeInspectDeployment:      true,
 }
 

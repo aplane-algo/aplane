@@ -142,7 +142,7 @@ func (p *planner) readTarget(target planTarget) {
 	})
 	summary.Read = code
 	if view != nil && view.status != nil {
-		summary.NodeRole, summary.State, summary.AgentChanges = view.status.NodeRole, view.status.State, view.status.AgentChanges
+		summary.NodeRole, summary.State = view.status.NodeRole, view.status.State
 	}
 	if err != nil {
 		summary.Detail = err.Error()

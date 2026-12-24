@@ -14,28 +14,28 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 )
 
-// The agents, and an inspection that names one, take keys.view, policy.view
+// The clients, and an inspection that names one, take keys.view, policy.view
 // and clients.view; an inspection of keys named takes the first two. A
 // denial of any is audited and never reaches the service. A session without
 // cosigners.view is answered, with the service told to leave the library
 // out, and an auth_only session reads neither.
 func TestInspectionAuthorization(t *testing.T) {
 	ir := productruntime.New(productruntime.Config{})
-	const agent = "SHA256:agent"
+	const client = "SHA256:client"
 	for _, tc := range []struct {
 		name  string
 		msg   any
 		needs []auth.Action
 	}{
-		{"agents", protocol.ListDeploymentAgentsMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListDeploymentAgents, ID: "r"}},
+		{"clients", protocol.ListDeploymentClientsMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListDeploymentClients, ID: "r"}},
 			[]auth.Action{auth.ActionKeysView, auth.ActionPolicyView, auth.ActionClientsView}},
-		{"an agent", protocol.InspectDeploymentMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "r"}, Agent: agent},
+		{"a client", protocol.InspectDeploymentMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "r"}, Client: client},
 			[]auth.Action{auth.ActionKeysView, auth.ActionPolicyView, auth.ActionClientsView}},
 		{"keys", protocol.InspectDeploymentMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "r"}, Selectors: []string{"A"}},
 			[]auth.Action{auth.ActionKeysView, auth.ActionPolicyView}},
 	} {
 		ask := func(deny auth.Action, authOnly bool) (adminProtoWrite, *stubServices, int) {
-			svc := &stubServices{deploymentAgents: adminproto.ListDeploymentAgentsResult{Success: true}, inspection: adminproto.DeploymentInspection{Success: true}}
+			svc := &stubServices{deploymentClients: adminproto.ListDeploymentClientsResult{Success: true}, inspection: adminproto.DeploymentInspection{Success: true}}
 			audit, conn := &recordingAuthorizationAudit{}, &queueConn{}
 			session := NewSession(conn, SessionDeps{Settings: svc, Authorizer: &actionDenier{deny: deny}, Audit: audit}, OriginLocal)
 			session.authenticatedOnly = authOnly
@@ -145,7 +145,7 @@ func requireSameFields(t *testing.T, path string, want, got reflect.Value) {
 func TestInspectionRepliesCarryEveryField(t *testing.T) {
 	svc := &stubServices{}
 	next := 0
-	fill(reflect.ValueOf(&svc.deploymentAgents).Elem(), &next)
+	fill(reflect.ValueOf(&svc.deploymentClients).Elem(), &next)
 	fill(reflect.ValueOf(&svc.inspection).Elem(), &next)
 	conn := &queueConn{}
 	session := NewSession(conn, SessionDeps{Settings: svc}, OriginLocal)
@@ -153,15 +153,15 @@ func TestInspectionRepliesCarryEveryField(t *testing.T) {
 	check := func(which string) {
 		t.Helper()
 		conn.writes = nil
-		session.HandleListDeploymentAgents("r")
-		var agents protocol.DeploymentAgentsMessage
-		if err := decodeSingleWrite(conn, &agents); err != nil {
+		session.HandleListDeploymentClients("r")
+		var clients protocol.DeploymentClientsMessage
+		if err := decodeSingleWrite(conn, &clients); err != nil {
 			t.Fatal(err)
 		}
-		requireSameFields(t, which+" agents", reflect.ValueOf(svc.deploymentAgents), reflect.ValueOf(agents))
+		requireSameFields(t, which+" clients", reflect.ValueOf(svc.deploymentClients), reflect.ValueOf(clients))
 		conn.writes = nil
 		session.HandleInspectDeployment(&protocol.InspectDeploymentMessage{
-			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "r"}, Agent: "an agent", Selectors: []string{"a key"}, Cursor: "a cursor", State: "a state"})
+			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "r"}, Client: "a client", Selectors: []string{"a key"}, Cursor: "a cursor", State: "a state"})
 		var inspection protocol.DeploymentInspectionMessage
 		if err := decodeSingleWrite(conn, &inspection); err != nil {
 			t.Fatal(err)
@@ -169,7 +169,7 @@ func TestInspectionRepliesCarryEveryField(t *testing.T) {
 		requireSameFields(t, which+" inspection", reflect.ValueOf(svc.inspection), reflect.ValueOf(inspection))
 	}
 	check("all set:")
-	want := adminproto.InspectDeploymentRequest{Agent: "an agent", Selectors: []string{"a key"}, Cursor: "a cursor", State: "a state", ReferencesReadable: true}
+	want := adminproto.InspectDeploymentRequest{Client: "a client", Selectors: []string{"a key"}, Cursor: "a cursor", State: "a state", ReferencesReadable: true}
 	if !reflect.DeepEqual(*svc.lastInspection, want) {
 		t.Errorf("request = %+v, want %+v", *svc.lastInspection, want)
 	}
@@ -190,7 +190,7 @@ func TestInspectionRepliesCarryEveryField(t *testing.T) {
 			bools = append(bools, v)
 		}
 	}
-	collect(reflect.ValueOf(&svc.deploymentAgents))
+	collect(reflect.ValueOf(&svc.deploymentClients))
 	collect(reflect.ValueOf(&svc.inspection))
 	for i := range bools {
 		for j, v := range bools {

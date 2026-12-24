@@ -317,9 +317,7 @@ func required(yes bool) string {
 func nodeText(node apdeployapp.NodeStatus) string {
 	switch node.Code {
 	case apdeployapp.NodeOK:
-		return fmt.Sprintf("%s  %s, agent changes %s", node.Node, termsafe.Line(node.NodeRole), termsafe.Line(node.AgentChanges))
-	case apdeployapp.NodeNotAgent:
-		return fmt.Sprintf("%s  %s, holds this key as %s, not an agent's", node.Node, termsafe.Line(node.NodeRole), termsafe.Line(node.Role))
+		return fmt.Sprintf("%s  %s", node.Node, termsafe.Line(node.NodeRole))
 	}
 	return fmt.Sprintf("%s  %s", node.Node, node.Code)
 }

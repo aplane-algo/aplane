@@ -14,7 +14,6 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/asaset"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/signerclient"
@@ -105,8 +104,6 @@ func readNodeOnce(ctx context.Context, client *signerclient.Client, governs func
 	}
 	view.status = status
 	switch {
-	case status.Role != string(auth.RoleAgent):
-		return view, NodeNotAgent, fmt.Errorf("the node holds this agent's key in the %q role, not as an agent's", status.Role)
 	case status.SignerLocked && status.State == stateRecovery:
 		return view, NodeLocked, errors.New("the node is in recovery: its operator restores or reconciles its store")
 	case status.SignerLocked:

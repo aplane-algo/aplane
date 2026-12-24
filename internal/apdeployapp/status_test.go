@@ -12,13 +12,12 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/auth"
-	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// statusHandler answers /status as a node does: its role and change mode,
-// and the role the connection's key is enrolled in.
-func statusHandler(nodeRole, changes string) http.Handler {
+// statusHandler answers /status as a node of nodeRole does, to a connection
+// whose key is enrolled.
+func statusHandler(nodeRole string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/status" {
 			http.NotFound(w, r)
@@ -33,16 +32,15 @@ func statusHandler(nodeRole, changes string) http.Handler {
 		_ = json.NewEncoder(w).Encode(signerapi.StatusResponse{
 			NodeRole:     nodeRole,
 			Role:         string(identity.Role),
-			AgentChanges: changes,
 			State:        "unlocked",
 			BuildVersion: "test",
 		})
 	})
 }
 
-func TestStatusReadsANodeAsAnAgent(t *testing.T) {
+func TestStatusReadsANode(t *testing.T) {
 	agent, _ := initAgent(t)
-	node := serveNode(t, statusHandler("signer", "review"), false)
+	node := serveNode(t, statusHandler("signer"), false)
 	addNode(t, agent, "vault", node)
 	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "vault", Label: "builder"}, nil); err != nil {
 		t.Fatalf("Enroll: %v", err)
@@ -54,7 +52,7 @@ func TestStatusReadsANodeAsAnAgent(t *testing.T) {
 	}
 	want := NodeStatus{
 		Node: "vault", Code: NodeOK,
-		NodeRole: "signer", State: "unlocked", Role: "agent", AgentChanges: "review",
+		NodeRole: "signer", State: "unlocked",
 	}
 	if len(result.Nodes) != 1 || result.Nodes[0] != want {
 		t.Fatalf("Status() = %+v, want %+v", result.Nodes, want)
@@ -67,29 +65,20 @@ func TestStatusReadsANodeAsAnAgent(t *testing.T) {
 func TestStatusReportsEachNodeItCannotRead(t *testing.T) {
 	agent, identity := initAgent(t)
 
-	ready := serveNode(t, statusHandler("cosigner", "direct"), false)
+	ready := serveNode(t, statusHandler("cosigner"), false)
 	addNode(t, agent, "ready", ready)
 	if _, err := agent.Enroll(t.Context(), EnrollRequest{Node: "ready", Label: "builder"}, nil); err != nil {
 		t.Fatalf("Enroll: %v", err)
 	}
 
-	pending := serveNode(t, statusHandler("signer", "review"), true)
+	pending := serveNode(t, statusHandler("signer"), true)
 	addNode(t, agent, "pending", pending)
 	if result, err := agent.Enroll(t.Context(), EnrollRequest{Node: "pending", Label: "builder"}, nil); err != nil || !result.Pending {
 		t.Fatalf("Enroll() = %+v, %v; want pending", result, err)
 	}
 
-	// The agent's key enrolled in the client role, as an operator importing
-	// it would.
-	client := serveNode(t, statusHandler("signer", "review"), false)
-	addNode(t, agent, "client", client)
-	enrollAsClient := sshtunnel.NewClient(client.Host, client.Port, agent.path(identityFile), pinsPath(agent))
-	if _, err := enrollAsClient.RequestEnrollment(t.Context(), auth.RoleClient, ""); err != nil {
-		t.Fatalf("enroll as a client: %v", err)
-	}
-
-	moved := serveNode(t, statusHandler("signer", "review"), false)
-	unpinned := serveNode(t, statusHandler("signer", "review"), false)
+	moved := serveNode(t, statusHandler("signer"), false)
+	unpinned := serveNode(t, statusHandler("signer"), false)
 	for name, url := range map[string]string{"moved": moved.URL, "unpinned": unpinned.URL, "down": closedPortURL(t)} {
 		addEndpoint(t, agent, name, url)
 	}
@@ -103,7 +92,6 @@ func TestStatusReportsEachNodeItCannotRead(t *testing.T) {
 		t.Fatalf("Status: %v", err)
 	}
 	want := map[string]NodeStatusCode{
-		"client":   NodeNotAgent,
 		"down":     NodeUnavailable,
 		"moved":    NodeHostKeyMismatch,
 		"pending":  NodeNotEnrolled,
@@ -117,23 +105,16 @@ func TestStatusReportsEachNodeItCannotRead(t *testing.T) {
 			t.Errorf("%s: code %s (%s), want %s", status.Node, status.Code, status.Detail, want[status.Node])
 		}
 		// A node that answered sent no error.
-		if answered := status.Code == NodeOK || status.Code == NodeNotAgent; answered == (status.Detail != "") {
+		if answered := status.Code == NodeOK; answered == (status.Detail != "") {
 			t.Errorf("%s: code %s with detail %q", status.Node, status.Code, status.Detail)
 		}
 	}
-	if len(names) != len(want) || names[0] != "client" || names[len(names)-1] != "unpinned" {
+	if len(names) != len(want) || names[0] != "down" || names[len(names)-1] != "unpinned" {
 		t.Fatalf("Status() read %v, want every node by name", names)
 	}
 	for _, status := range result.Nodes {
-		switch status.Node {
-		case "ready":
-			if status.NodeRole != "cosigner" || status.Role != "agent" || status.AgentChanges != "direct" {
-				t.Errorf("ready: %+v", status)
-			}
-		case "client":
-			if status.Role != "client" {
-				t.Errorf("client: role %q, want client", status.Role)
-			}
+		if status.Node == "ready" && status.NodeRole != "cosigner" {
+			t.Errorf("ready: %+v", status)
 		}
 	}
 	if pending.Enrolled(identity.Fingerprint) {
@@ -169,8 +150,8 @@ func TestStatusReportsAFailedRead(t *testing.T) {
 
 func TestStatusOfOneNode(t *testing.T) {
 	agent, _ := initAgent(t)
-	vault := serveNode(t, statusHandler("signer", "review"), false)
-	control := serveNode(t, statusHandler("cosigner", "review"), false)
+	vault := serveNode(t, statusHandler("signer"), false)
+	control := serveNode(t, statusHandler("cosigner"), false)
 	addNode(t, agent, "vault", vault)
 	addNode(t, agent, "control", control)
 

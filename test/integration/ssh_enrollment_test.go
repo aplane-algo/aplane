@@ -519,100 +519,77 @@ func TestRequestEnrollmentQueueIsCapped(t *testing.T) {
 	}
 }
 
-// A key asks to be enrolled as an agent with enroll-agent. The request
-// carries its role and, though no key records the agent, the agent_changes
-// mode with its digest; an approval naming the client role is refused, as
-// is one that does not confirm the mode, and the approved key lands in
-// agent_keys alone. Over its tunnel the agent lists
-// keys, generates one, recorded as its own, reads the policy that governs
-// it, and may not sign. Revoking
-// it ends its tunnel and its access, and when the same key asks again the
-// request counts the key it generated.
-func TestAgentEnrollmentEndToEnd(t *testing.T) {
-	node := startAgentNode(t)
+// A key asks to be enrolled, and the approval lands it in authorized_keys.
+// Over its tunnel the client lists keys, generates one, recorded as its own,
+// and reads the policy that governs it. Revoking it ends its tunnel and its
+// access, and when the same key asks again the request counts the key it
+// generated.
+func TestClientEnrollmentEndToEnd(t *testing.T) {
+	node := startClientNode(t)
 	node.request("builder")
 
 	pending := mustListPendingEnrollmentsViaIPC(t, node.ipc)
-	if len(pending) != 1 || pending[0].Role != "agent" || pending[0].Label != "builder" ||
-		pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 0 ||
-		pending[0].AgentChanges != "review" || pending[0].DelegationDigest == "" || len(pending[0].Delegated) != 0 {
-		t.Fatalf("pending = %+v, want one agent request that generated nothing, under review with a digest", pending)
+	if len(pending) != 1 || pending[0].Role != "client" || pending[0].Label != "builder" ||
+		pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 0 {
+		t.Fatalf("pending = %+v, want one client request that generated nothing", pending)
 	}
-	if refused := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "client", "", ""); refused.Success || !strings.Contains(refused.Error, "as agent, not client") {
-		t.Fatalf("approval as client = %+v, want a refusal naming both roles", refused)
+	if label := mustApproveEnrollmentViaIPC(t, node.ipc, node.fingerprint, ""); label != "builder" {
+		t.Fatalf("approved under %q", label)
 	}
-	if refused := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "agent", "", ""); refused.Success ||
-		refused.Code != protocol.ResultCodeEnrollmentDelegationMismatch || refused.DelegationDigest != pending[0].DelegationDigest {
-		t.Fatalf("approval as agent without a digest = %+v, want a refusal reporting the listing's digest", refused)
-	}
-	if approved := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "agent", "", pending[0].DelegationDigest); !approved.Success || approved.Label != "builder" {
-		t.Fatalf("approval as agent = %+v", approved)
-	}
-	env := node.env
 	blob := mustClientKeyBlob(t, node.keyPath+".pub")
-	if data := readFileIfExists(t, filepath.Join(filepath.Dir(env.AuthorizedKeysPath), "agent_keys")); !strings.Contains(data, blob) {
-		t.Fatalf("agent_keys does not hold the key:\n%s", data)
-	}
-	if data := readFileIfExists(t, env.AuthorizedKeysPath); strings.Contains(data, blob) {
-		t.Fatalf("authorized_keys holds the agent key:\n%s", data)
+	if data := readFileIfExists(t, node.env.AuthorizedKeysPath); !strings.Contains(data, blob) {
+		t.Fatalf("authorized_keys does not hold the key:\n%s", data)
 	}
 
 	api := node.connect()
 	status, body := api.call(http.MethodGet, "/status", "")
 	var signerStatus signerapi.StatusResponse
-	if status != http.StatusOK || json.Unmarshal([]byte(body), &signerStatus) != nil || signerStatus.Role != "agent" || signerStatus.AgentChanges != "review" {
-		t.Fatalf("agent GET /status = %d %s, want role agent under review", status, body)
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &signerStatus) != nil || signerStatus.Role != "client" {
+		t.Fatalf("GET /status = %d %s, want role client", status, body)
 	}
 	if status, body := api.call(http.MethodGet, "/cosigners", ""); status != http.StatusOK {
-		t.Fatalf("agent GET /cosigners = %d %s", status, body)
-	}
-	if status, body := api.call(http.MethodPost, "/admin/generate", `{"key_type":"native.ed25519"}`); status != http.StatusBadRequest {
-		t.Fatalf("agent POST /admin/generate without a label = %d %s, want 400", status, body)
+		t.Fatalf("GET /cosigners = %d %s", status, body)
 	}
 	status, body = api.call(http.MethodPost, "/admin/generate", `{"key_type":"native.ed25519","label":"builder-1"}`)
 	var generated signerapi.AdminGenerateResponse
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &generated) != nil || generated.Address == "" {
-		t.Fatalf("agent POST /admin/generate = %d %s", status, body)
+		t.Fatalf("POST /admin/generate = %d %s", status, body)
 	}
-	if held := api.keysLabelled("builder-1"); len(held) != 1 || held[0].Address != generated.Address || held[0].GeneratedBy != "agent:"+node.fingerprint {
-		t.Fatalf("keys labelled builder-1 = %+v, want the agent's key", held)
+	if held := api.keysLabelled("builder-1"); len(held) != 1 || held[0].Address != generated.Address || held[0].GeneratedBy != "client:"+node.fingerprint {
+		t.Fatalf("keys labelled builder-1 = %+v, want the client's key", held)
 	}
 	status, body = api.call(http.MethodGet, "/policy/context", "")
 	var policyContext signerapi.PolicyContextResponse
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &policyContext) != nil || policyContext.SnapshotSHA256 == "" {
-		t.Fatalf("agent GET /policy/context = %d %s", status, body)
+		t.Fatalf("GET /policy/context = %d %s", status, body)
 	}
 	status, body = api.call(http.MethodGet, "/policy/keys/"+generated.Address+"?snapshot="+policyContext.SnapshotSHA256, "")
 	var governing signerapi.PolicyDocumentResponse
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &governing) != nil || governing.Source != signerapi.PolicySourceDefault || governing.Document == "" {
-		t.Fatalf("agent GET /policy/keys/<its key> = %d %s, want the default", status, body)
+		t.Fatalf("GET /policy/keys/<its key> = %d %s, want the default", status, body)
 	}
-	if status, body := api.call(http.MethodPost, "/sign", `{}`); status != http.StatusForbidden {
-		t.Fatalf("agent POST /sign = %d %s, want 403", status, body)
-	}
-
 	if closed := mustRevokeKeyViaIPC(t, node.ipc, node.fingerprint); closed != 1 {
 		t.Fatalf("revocation closed %d connections, want 1", closed)
 	}
 	if status, body := api.call(http.MethodGet, "/keys", ""); status == http.StatusOK {
-		t.Fatalf("agent GET /keys after revocation = %d %s", status, body)
+		t.Fatalf("GET /keys after revocation = %d %s", status, body)
 	}
 
 	node.request("builder")
 	pending = mustListPendingEnrollmentsViaIPC(t, node.ipc)
 	if len(pending) != 1 || pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 1 {
-		t.Fatalf("pending after the agent generated a key = %+v, want it to count that key", pending)
+		t.Fatalf("pending after the client generated a key = %+v, want it to count that key", pending)
 	}
 
-	// The agent asks again under another label after the operator listed the
+	// The client asks again under another label after the operator listed the
 	// request: the approval of what was listed is refused, showing the label
 	// now, and the approval of that is taken.
 	node.request("renamed")
-	refused := approveShownViaIPC(t, node.ipc, node.fingerprint, "agent", pending[0].Label, "", pending[0].DelegationDigest)
+	refused := approveShownViaIPC(t, node.ipc, node.fingerprint, pending[0].Label, "")
 	if refused.Success || refused.Code != protocol.ResultCodeEnrollmentLabelChanged || refused.Waiting == nil || refused.Waiting.Label != "renamed" {
 		t.Fatalf("approval of the label listed before = %+v, want enrollment_label_changed with the label now", refused)
 	}
-	if approved := approveShownViaIPC(t, node.ipc, node.fingerprint, "agent", refused.Waiting.Label, "", pending[0].DelegationDigest); !approved.Success || approved.Label != "renamed" {
+	if approved := approveShownViaIPC(t, node.ipc, node.fingerprint, refused.Waiting.Label, ""); !approved.Success || approved.Label != "renamed" {
 		t.Fatalf("approval of the label now = %+v", approved)
 	}
 }
@@ -1274,21 +1251,9 @@ func mustListPendingEnrollmentsViaIPC(t *testing.T, ipcClient *transport.IPCClie
 	return result.Requests
 }
 
-// mustApproveEnrollmentViaIPC approves a waiting client request and returns
-// the label recorded.
+// mustApproveEnrollmentViaIPC approves a waiting client request under the
+// label its listing shows, and returns the label recorded.
 func mustApproveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, label string) string {
-	t.Helper()
-	result := approveEnrollmentViaIPC(t, ipcClient, fingerprint, "client", label, "")
-	if !result.Success {
-		t.Fatalf("approve-enrollment failed: %s", result.Error)
-	}
-	return result.Label
-}
-
-// approveEnrollmentViaIPC approves a waiting request as role, under the
-// label its listing shows, confirming what it gives with digest, and
-// returns the signer's answer.
-func approveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, label, digest string) protocol.ApproveEnrollmentResultMessage {
 	t.Helper()
 	shown := ""
 	for _, request := range mustListPendingEnrollmentsViaIPC(t, ipcClient) {
@@ -1296,33 +1261,24 @@ func approveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, finge
 			shown = request.Label
 		}
 	}
-	return approveShownViaIPC(t, ipcClient, fingerprint, role, shown, label, digest)
+	result := approveShownViaIPC(t, ipcClient, fingerprint, shown, label)
+	if !result.Success {
+		t.Fatalf("approve-enrollment failed: %s", result.Error)
+	}
+	return result.Label
 }
 
-// approveShownViaIPC is approveEnrollmentViaIPC for a request shown under
-// shown.
-func approveShownViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, shown, label, digest string) protocol.ApproveEnrollmentResultMessage {
+// approveShownViaIPC approves a client request shown under shown, and returns
+// the signer's answer.
+func approveShownViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, shown, label string) protocol.ApproveEnrollmentResultMessage {
 	t.Helper()
 	id := fmt.Sprintf("approve-%d", time.Now().UnixNano())
 	var result protocol.ApproveEnrollmentResultMessage
 	ipcRequest(t, ipcClient, protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: id},
-		Fingerprint: fingerprint, Role: role, ShownLabel: shown, Label: label, DelegationDigest: digest,
+		Fingerprint: fingerprint, Role: "client", ShownLabel: shown, Label: label,
 	}, id, protocol.MsgTypeApproveEnrollmentResult, &result)
 	return result
-}
-
-// listedAgentDigest is the delegation digest the listing of fingerprint's
-// waiting agent request reports, which its approval confirms.
-func listedAgentDigest(t *testing.T, ipcClient *transport.IPCClient, fingerprint string) string {
-	t.Helper()
-	for _, request := range mustListPendingEnrollmentsViaIPC(t, ipcClient) {
-		if request.Fingerprint == fingerprint && request.Role == "agent" && request.DelegationDigest != "" {
-			return request.DelegationDigest
-		}
-	}
-	t.Fatalf("no agent request of %s is listed with a delegation digest", fingerprint)
-	return ""
 }
 
 // mustSendRejectEnrollmentViaIPC rejects a request and returns the error

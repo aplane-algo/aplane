@@ -51,8 +51,7 @@ const (
 // client sends the verb of the role it asks for from this table
 // (enrollmentCommandLine), so each role has exactly one verb.
 var enrollVerbs = map[string]auth.Role{
-	"enroll":       auth.RoleClient,
-	"enroll-agent": auth.RoleAgent,
+	"enroll": auth.RoleClient,
 }
 
 // isClosedConnError returns true if the error is due to use of a closed connection

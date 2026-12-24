@@ -16,7 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-const deploymentTestAgent = "SHA256:uNiVztksCsDhcc0u9e8BrrJXVGDRy6FqM3bSF3UMxPk"
+const deploymentTestClient = "SHA256:uNiVztksCsDhcc0u9e8BrrJXVGDRy6FqM3bSF3UMxPk"
 
 func rowsOf(rows []DeploymentRow) string {
 	var lines []string
@@ -150,11 +150,11 @@ func TestReferenceNamesAreCutOneByOne(t *testing.T) {
 // The output has each notice, and speaks of the library as the inspection
 // does.
 func TestPrintDeploymentSaysWhatItCouldNotTell(t *testing.T) {
-	msg := protocol.DeploymentInspectionMessage{Success: true, AgentChangesUnsaved: true, ChangesUnknown: true, PoliciesNotHeld: 2,
+	msg := protocol.DeploymentInspectionMessage{Success: true, ChangesUnknown: true, PoliciesNotHeld: 2,
 		References: adminproto.ReferencesUnknown, Keys: []protocol.DeploymentKeyWire{cosignedKey()}}
 	var out strings.Builder
-	PrintDeployment(&out, deploymentTestAgent, msg)
-	for _, want := range []string{"\nnote: agent_changes is NOT SAVED", "\nnote: The change queue can't be read", "\nnote: The reference library can't be read. Policies for keys not held: 2.\n",
+	PrintDeployment(&out, deploymentTestClient, msg)
+	for _, want := range []string{"\nnote: The change queue can't be read", "\nnote: The reference library can't be read. Policies for keys not held: 2.\n",
 		"Library:    unknown: the reference library can't be read\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the output lacks %q:\n%s", want, out.String())
@@ -172,8 +172,8 @@ func TestPrintDeploymentEscapes(t *testing.T) {
 	plain := cosignedKey()
 	print := func(key protocol.DeploymentKeyWire, text string) string {
 		var out strings.Builder
-		PrintDeployment(&out, deploymentTestAgent, protocol.DeploymentInspectionMessage{
-			Success: true, NodeRole: "signer", GenerationID: text, AgentChanges: text, AgentLabel: text, DefaultPolicySHA256: text,
+		PrintDeployment(&out, deploymentTestClient, protocol.DeploymentInspectionMessage{
+			Success: true, NodeRole: "signer", GenerationID: text, ClientLabel: text, DefaultPolicySHA256: text,
 			References: adminproto.ReferencesRead, Keys: []protocol.DeploymentKeyWire{key},
 		})
 		return out.String()
@@ -190,45 +190,45 @@ func TestPrintDeploymentEscapes(t *testing.T) {
 			t.Fatalf("the label is not cut to its width: %q", row.Value)
 		}
 	}
-	if line := DeploymentAgentLine(protocol.DeploymentAgentWire{Label: strings.Repeat(hostile, 3)}, false); !termsafe.PrintableASCII(line) || len(line) > DeploymentWidth-6 {
-		t.Fatalf("agent line = %q", line)
+	if line := DeploymentClientLine(protocol.DeploymentClientWire{Label: strings.Repeat(hostile, 3)}, false); !termsafe.PrintableASCII(line) || len(line) > DeploymentWidth-6 {
+		t.Fatalf("client line = %q", line)
 	}
 }
 
-// The header names the agent, the node and what else its default policy
+// The header names the client, the node and what else its default policy
 // governs; the notices say what the inspection could not tell. Each line
 // fits the smallest terminal with the longest values.
 func TestDeploymentHeaderAndNotices(t *testing.T) {
 	msg := protocol.DeploymentInspectionMessage{
-		Success: true, NodeRole: "cosigner", GenerationID: "gen-1766102400-ab12cd34", AgentChanges: "review", DefaultPolicySHA256: strings.Repeat("b", 64),
-		AgentEnrolled: true, AgentLabel: "build-bot", OpenChanges: 3, Selected: 2, OtherKeys: 5, OtherKeysOnDefault: 4,
+		Success: true, NodeRole: "cosigner", GenerationID: "gen-1766102400-ab12cd34", DefaultPolicySHA256: strings.Repeat("b", 64),
+		ClientEnrolled: true, ClientLabel: "build-bot", OpenChanges: 3, Selected: 2, OtherKeys: 5, OtherKeysOnDefault: 4,
 	}
-	want := "Agent " + deploymentTestAgent + `  "build-bot"
-Cosigner, gen-1766102400-ab12cd34; agent_changes review; open changes 3
+	want := "Client " + deploymentTestClient + `  "build-bot"
+Cosigner, gen-1766102400-ab12cd34; open changes 3
 Node default  ` + strings.Repeat("b", 64) + `
 Enrolled; its recorded keys 2; others here 5, 4 on the default`
-	if got := strings.Join(DeploymentHeader(deploymentTestAgent, msg), "\n"); got != want {
+	if got := strings.Join(DeploymentHeader(deploymentTestClient, msg), "\n"); got != want {
 		t.Fatalf("header:\n%s\nwant:\n%s", got, want)
 	}
 	if notices := DeploymentNotices(msg); len(notices) != 0 {
 		t.Fatalf("notices = %q", notices)
 	}
 	msg.NodeRole = "signer"
-	if got := DeploymentHeader("", msg); len(got) != 3 || got[0] != "Signer, gen-1766102400-ab12cd34; agent_changes review" ||
+	if got := DeploymentHeader("", msg); len(got) != 3 || got[0] != "Signer, gen-1766102400-ab12cd34" ||
 		got[2] != "Keys named 2; others here 5, 4 on the default" {
 		t.Fatalf("the header of keys named = %q", got)
 	}
 
-	msg.AgentEnrolled, msg.AgentLabel, msg.OpenChanges = false, strings.Repeat("\u202e", 21), 64
+	msg.ClientEnrolled, msg.ClientLabel, msg.OpenChanges = false, strings.Repeat("\u202e", 21), 64
 	msg.Selected, msg.OtherKeys, msg.OtherKeysOnDefault = 99999, 99999, 99999
-	msg.AgentChangesUnsaved, msg.ChangesUnknown, msg.References, msg.PoliciesNotHeld = true, true, adminproto.ReferencesUnknown, 99999
+	msg.ChangesUnknown, msg.References, msg.PoliciesNotHeld = true, adminproto.ReferencesUnknown, 99999
 	notices := DeploymentNotices(msg)
-	for i, want := range []string{"NOT SAVED", "open changes are unknown", "reference library can't be read. Policies for keys not held: 99999."} {
-		if len(notices) != 3 || !strings.Contains(notices[i], want) {
+	for i, want := range []string{"open changes are unknown", "reference library can't be read. Policies for keys not held: 99999."} {
+		if len(notices) != 2 || !strings.Contains(notices[i], want) {
 			t.Fatalf("notices = %q, want %q", notices, want)
 		}
 	}
-	header := DeploymentHeader(deploymentTestAgent, msg)
+	header := DeploymentHeader(deploymentTestClient, msg)
 	if !strings.HasPrefix(header[3], "Not enrolled; ") || !strings.Contains(header[1], "open changes unknown") {
 		t.Fatalf("header = %q", header)
 	}

@@ -48,7 +48,7 @@ func (s *Session) HandleApproveEnrollment(msg *protocol.ApproveEnrollmentMessage
 		return
 	}
 	result, err := s.productServices.ApproveEnrollment(s.SessionContext(), adminproto.ApproveEnrollmentRequest{
-		Fingerprint: msg.Fingerprint, Role: auth.Role(msg.Role), ShownLabel: msg.ShownLabel, Label: msg.Label, DelegationDigest: msg.DelegationDigest,
+		Fingerprint: msg.Fingerprint, Role: auth.Role(msg.Role), ShownLabel: msg.ShownLabel, Label: msg.Label,
 	})
 	_ = s.WriteJSON(ProtocolApproveEnrollmentResultMessage(msg.ID, msg.Fingerprint, result, err))
 }
@@ -565,7 +565,6 @@ func (s *Session) HandleRestoreBackup(msg *protocol.RestoreBackupMessage) {
 		Addresses:        append([]string(nil), msg.Addresses...),
 		ExportPassphrase: exportPassphrase,
 		ReplaceExisting:  msg.ReplaceExisting,
-		DelegationDigest: msg.DelegationDigest,
 	})
 	s.audit.LogCredentialRestoreContext(s.SessionContext(), result)
 	_ = s.WriteJSON(ProtocolRestoreBackupResultMessage(msg.ID, result))
@@ -579,8 +578,7 @@ func (s *Session) HandleRollbackRestore(msg *protocol.RollbackRestoreMessage) {
 		return
 	}
 	result := s.backupServices.RollbackRestore(adminproto.RollbackRestoreRequest{
-		OperationID:      msg.ID,
-		DelegationDigest: msg.DelegationDigest,
+		OperationID: msg.ID,
 	})
 	s.audit.LogCredentialRestoreRollbackContext(s.SessionContext(), result)
 	_ = s.WriteJSON(ProtocolRollbackRestoreResultMessage(msg.ID, result))
@@ -810,7 +808,7 @@ func (s *Session) HandlePrepareGenerateKey(msg *protocol.PrepareGenerateKeyMessa
 	if !s.requireLocal(msg.ID, auth.ActionKeysGenerate, resource, "generation preparation is only available on local AP Admin") {
 		return
 	}
-	result := s.keyServices.PrepareGenerateKey(s.auditContext(), adminproto.PrepareGenerateKeyRequest{
+	result := s.keyServices.PrepareGenerateKey(adminproto.PrepareGenerateKeyRequest{
 		KeyType:    msg.KeyType,
 		Parameters: msg.Parameters,
 		Label:      msg.Label,

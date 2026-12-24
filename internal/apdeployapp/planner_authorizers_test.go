@@ -344,7 +344,7 @@ func TestPlanSharesChainReadsWithAssets(t *testing.T) {
 // read fails no finished apply, and the status after it has every read left.
 func TestApplyReadsNoAuthorizer(t *testing.T) {
 	n := manyRekeys(t, 3)
-	n.nodes["vault"].SetDirect(true)
+	n.nodes["vault"].ApproveAtOnce(true)
 	n.text = strings.Replace(n.text, "  vault.b: ", "  vault.c: {key_type: native.ed25519, policy: inherit}\n  vault.b: ", 1) + "assets:\n  - {node: vault, network: mainnet, asset_id: 7}\n"
 	n.nodes["vault"].SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 7})
 	// Another node has writes left for a round more than vault, which the
@@ -353,7 +353,7 @@ func TestApplyReadsNoAuthorizer(t *testing.T) {
 	n.text = strings.Replace(n.text, "nodes:\n", "nodes:\n  spare: {endpoint: spare, role: signer}\n", 1)
 	n.files["c.json"] = policytest.Signer(t, "@spare.c", "")
 	n.start("spare", noderole.RoleSigner)
-	n.nodes["spare"].SetDirect(true)
+	n.nodes["spare"].ApproveAtOnce(true)
 	reads := n.authorizerReads("vault")
 	if result := n.apply(); len(result.Writes) != 4 || *reads != nil || len(result.Next) != 1 || result.Next[0].Code != NextStatus || len(result.Next[0].Ops) != 4 {
 		t.Fatalf("writes %+v, reads %v, next %+v", result.Writes, *reads, result.Next)

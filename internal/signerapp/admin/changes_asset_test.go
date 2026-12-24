@@ -88,12 +88,12 @@ func TestAssetReviewFlagsCollisions(t *testing.T) {
 		}
 		return next, rec
 	}
-	q, reviewed := file(&changequeue.Queue{}, "agent:a", 77, "Widget", builtin.UnitName+" ")
-	q, theirs := file(q, "agent:b", 78, "WIDGET", "")
-	q, same := file(q, "agent:b", 77, "Widget", "x")
-	q, ended := file(q, "agent:c", 79, "Widget", "")
-	q, _, _ = q.Withdraw(ended.ID, "agent:c", now)
-	q, _ = file(q, "agent:c", 80, "", "")
+	q, reviewed := file(&changequeue.Queue{}, "client:a", 77, "Widget", builtin.UnitName+" ")
+	q, theirs := file(q, "client:b", 78, "WIDGET", "")
+	q, same := file(q, "client:b", 77, "Widget", "x")
+	q, ended := file(q, "client:c", 79, "Widget", "")
+	q, _, _ = q.Withdraw(ended.ID, "client:c", now)
+	q, _ = file(q, "client:c", 80, "", "")
 
 	var result adminproto.ChangeReviewResult
 	reviewAsset(&result, reviewed, base, q)

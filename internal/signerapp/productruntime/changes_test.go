@@ -50,7 +50,7 @@ func TestUpdateChangesPublishesAndReloads(t *testing.T) {
 	if changeCount(t, ir) != 0 {
 		t.Fatal("a never-loaded queue is not empty")
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); err != nil {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:a")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ir.UpdateChanges(changeTime, func(*changequeue.Queue) (*changequeue.Queue, error) {
@@ -72,7 +72,7 @@ func TestUpdateChangesPublishesAndReloads(t *testing.T) {
 
 func TestUpdateChangesReportsExpiry(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); err != nil {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:a")); err != nil {
 		t.Fatal(err)
 	}
 	later := changeTime.Add(changequeue.TTL)
@@ -103,7 +103,7 @@ func TestDamagedChangeQueueRefusesEverything(t *testing.T) {
 	if _, err := ir.Changes(changeTime); !errors.Is(err, ErrChangeQueueDamaged) {
 		t.Fatalf("Changes = %v", err)
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); !errors.Is(err, ErrChangeQueueDamaged) {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:a")); !errors.Is(err, ErrChangeQueueDamaged) {
 		t.Fatalf("UpdateChanges = %v", err)
 	}
 	if data, _ := os.ReadFile(ir.keyPaths.ChangeQueuePath()); string(data) != "{" {
@@ -123,13 +123,13 @@ func TestChangeQueueRetriesRequireSuccessfulSync(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { fsutil.TestHook = nil })
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); !errors.Is(err, ErrAppliedNotDurable) {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:a")); !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("after-rename failure = %v, want applied and not durable", err)
 	}
 	if changeCount(t, ir) != 1 {
 		t.Fatal("the applied change is not in the view")
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:b")); err == nil || errors.Is(err, ErrAppliedNotDurable) {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:b")); err == nil || errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("update while unsynced = %v, want a plain refusal", err)
 	}
 	if changeCount(t, ir) != 1 {
@@ -142,11 +142,11 @@ func TestChangeQueueRetriesRequireSuccessfulSync(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:b")); err == nil || errors.Is(err, ErrAppliedNotDurable) {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:b")); err == nil || errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("before-rename failure = %v, want not applied", err)
 	}
 	fsutil.TestHook = nil
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:b")); err != nil {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:b")); err != nil {
 		t.Fatal(err)
 	}
 	if changeCount(t, ir) != 2 {
@@ -159,7 +159,7 @@ func TestChangeQueueRetriesRequireSuccessfulSync(t *testing.T) {
 // read republishes what the failed write intended.
 func TestUnreadableChangeQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); err != nil {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:a")); err != nil {
 		t.Fatal(err)
 	}
 	good, err := os.ReadFile(ir.keyPaths.ChangeQueuePath())
@@ -167,13 +167,13 @@ func TestUnreadableChangeQueueIsNeverWrittenBackEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	failSyncAndCorrupt(t, ir.keyPaths.ChangeQueuePath())
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:b")); !errors.Is(err, ErrAppliedNotDurable) {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:b")); !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("unreadable after the write = %v", err)
 	}
 	if q, err := ir.Changes(changeTime); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("read of an unreadable queue = %v, %v; want it refused, not an empty queue", q, err)
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:c")); err == nil || !strings.Contains(err.Error(), "unreadable") {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:c")); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("update on an unreadable queue = %v", err)
 	}
 	if err := os.WriteFile(ir.keyPaths.ChangeQueuePath(), good, 0o600); err != nil {
@@ -185,7 +185,7 @@ func TestUnreadableChangeQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	if onDisk, err := changequeue.Load(ir.keyPaths.ChangeQueuePath()); err != nil || len(onDisk.Records()) != 2 {
 		t.Fatalf("the read did not republish the intended queue: %v", err)
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:c")); err != nil {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:c")); err != nil {
 		t.Fatal(err)
 	}
 	if changeCount(t, ir) != 3 {
@@ -215,7 +215,7 @@ func TestOnChangesFollowsEachInstalledQueue(t *testing.T) {
 			t.Fatalf("%s: hook called %d times, want %d", name, calls, want)
 		}
 	}
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); err != nil {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:a")); err != nil {
 		t.Fatal(err)
 	}
 	step("a filing", 1)
@@ -233,7 +233,7 @@ func TestOnChangesFollowsEachInstalledQueue(t *testing.T) {
 	step("a refusal, a no-op and a read", 1)
 
 	failSyncAndCorrupt(t, ir.keyPaths.ChangeQueuePath())
-	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:b")); !errors.Is(err, ErrAppliedNotDurable) {
+	if _, err := ir.UpdateChanges(changeTime, fileChange("client:b")); !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("unreadable after the write = %v", err)
 	}
 	step("the placeholder", 2)
@@ -257,7 +257,7 @@ func fileReference(t *testing.T, ir *Runtime, name string) string {
 	key := bytes.Repeat([]byte{0xab}, witness.Ed25519PublicKeySize)
 	id := changequeue.NewID()
 	if _, err := ir.UpdateChanges(changeTime, func(q *changequeue.Queue) (*changequeue.Queue, error) {
-		next, _, err := q.File(changequeue.Filing{ID: id, Filer: "agent:a", Kind: changequeue.KindReference,
+		next, _, err := q.File(changequeue.Filing{ID: id, Filer: "client:a", Kind: changequeue.KindReference,
 			Reference: &changequeue.ReferenceChange{Name: name, KeyType: witness.Ed25519V1,
 				WitnessKeyID: witness.DeriveID(witness.Ed25519V1, key), PublicKeyHex: hex.EncodeToString(key)}}, changeTime)
 		return next, err
@@ -383,7 +383,7 @@ func TestALoadedQueueCountsAsDurableOnlyOnceSynced(t *testing.T) {
 	if !restarted.ReferenceNameHeld("ops", "") {
 		t.Fatal("a restart freed the name of a receipt never synced")
 	}
-	_, werr := restarted.UpdateChanges(changeTime, fileChange("agent:b"))
+	_, werr := restarted.UpdateChanges(changeTime, fileChange("client:b"))
 	if werr == nil || errors.Is(werr, ErrAppliedNotDurable) || !strings.Contains(werr.Error(), "the load at startup") {
 		t.Fatalf("a write on a queue whose load sync failed = %v", werr)
 	}

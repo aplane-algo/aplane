@@ -42,7 +42,6 @@ func TestApdeployBuildsANetworkFile(t *testing.T) {
 	w := newPlanWorld(t)
 	w.addNode("vault", "signer")
 	w.approveAgent("vault")
-	w.setDirect("vault")
 	w.nameNetworkAndHome()
 	w.write("mesh.net", fmt.Sprintf(`aplane network v1
 network %s
@@ -54,7 +53,7 @@ a, b may be rekeyed only to d, home
 a, b fee at most 0.02 algo
 `, w.network))
 
-	result := w.applyFile("mesh.net")
+	result := w.settle("mesh.net")
 	if len(result.Writes) != 6 || !result.Plan.Settled() || len(result.Plan.Warnings) != 0 || len(result.Plan.Names) != 1 {
 		t.Fatalf("writes %+v, warnings %+v, names %+v", result.Writes, result.Plan.Warnings, result.Plan.Names)
 	}
@@ -115,7 +114,6 @@ func TestApdeployBuildsACosignedNetworkFile(t *testing.T) {
 	for node, role := range map[string]string{"vault": "signer", "control": "cosigner"} {
 		w.addNode(node, role)
 		w.approveAgent(node)
-		w.setDirect(node)
 	}
 	w.nameNetworkAndHome()
 	text := fmt.Sprintf(`aplane network v1
@@ -135,9 +133,9 @@ control-node allows a to be rekeyed to home
 treasury, a, b fee at most 0.02 algo
 `, w.network)
 	w.write("mesh.net", text)
-	result := w.applyFile("mesh.net")
+	result := w.settle("mesh.net")
 	if !result.Plan.Settled() || len(result.Plan.Warnings) != 0 {
-		t.Fatalf("the first apply leaves %+v, warnings %+v", result.Next, result.Plan.Warnings)
+		t.Fatalf("the first applies leave %+v, warnings %+v", result.Next, result.Plan.Warnings)
 	}
 	if again := w.applyFile("mesh.net"); len(again.Writes) != 0 {
 		t.Fatalf("a second apply wrote %+v", again.Writes)
@@ -184,7 +182,7 @@ treasury, a, b fee at most 0.02 algo
 
 	// One more line opens b's exit, and changes the cosigner's policy alone.
 	w.write("mesh.net", text+"control-node allows b to be rekeyed to home\n")
-	opened := w.applyFile("mesh.net")
+	opened := w.settle("mesh.net")
 	if len(opened.Writes) != 1 || !opened.Plan.Settled() {
 		t.Fatalf("opening an exit wrote %+v and leaves %+v", opened.Writes, opened.Next)
 	}

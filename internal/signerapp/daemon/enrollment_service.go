@@ -18,7 +18,6 @@ import (
 func (fs *Signer) enrollmentService() enrollment.Service {
 	svc := enrollment.Service{
 		Registry:     fs.productRuntime(),
-		Keys:         fs.productRuntime(),
 		MutationLock: &fs.storeMutationLock,
 		Changes:      fs.adminServices().adminApp(),
 		Notify:       func(req enrollment.Request) { fs.notifyEnrollmentRequest(req, listingFor(fs.productRuntime())) },
@@ -50,18 +49,15 @@ func (fs *Signer) notifyEnrollmentRequest(req enrollment.Request, listing *reque
 		RemoteAddr:     req.RemoteAddr,
 		Timestamp:      req.RequestedAt.Unix(),
 		GeneratedKeys:  listing.generated(req.Role, req.Fingerprint),
-		Delegation:     listing.delegation(req.Role, req.Fingerprint),
 	})
 }
 
-// requestListing is what a waiting request is listed against: the
-// published key index and the agent_changes mode. It is nil while the
-// signer is locked and its keys can't be read, and it reads no store, as a
-// listing is refetched on every enrollment change.
+// requestListing is the published key index a waiting request is listed
+// against. It is nil while the signer is locked and its keys can't be read,
+// and it reads no store, as a listing is refetched on every enrollment
+// change.
 type requestListing struct {
 	snapshot productruntime.KeyIndexSnapshot
-	mode     string
-	unsaved  bool
 }
 
 // listingFor reads the published key index of ir, or returns nil while the
@@ -81,14 +77,12 @@ func listingFor(ir *productruntime.Runtime) *requestListing {
 	if !ir.IsUnlockedIn(generation) {
 		return nil
 	}
-	cfg := ir.Config()
-	return &requestListing{snapshot: snapshot, mode: string(cfg.AgentChanges()), unsaved: cfg.IsUnsaved(adminproto.AdminSettingAgentChanges)}
+	return &requestListing{snapshot: snapshot}
 }
 
 // generated is how many of the node's aplane keys the principal an approval
-// of fingerprint as role would create generated: enrolling the same SSH key
-// in the same role again restores its management of them. It is nil when
-// the keys can't be read.
+// of fingerprint as role would create generated, as a key enrolled here
+// before leaves them. It is nil when the keys can't be read.
 func (l *requestListing) generated(role auth.Role, fingerprint string) *int {
 	if l == nil {
 		return nil
@@ -100,15 +94,6 @@ func (l *requestListing) generated(role auth.Role, fingerprint string) *int {
 		}
 	}
 	return &count
-}
-
-// delegation is what approving fingerprint as role gives it, for the
-// operator to confirm; nothing while the keys can't be read.
-func (l *requestListing) delegation(role auth.Role, fingerprint string) adminproto.EnrollmentDelegation {
-	if l == nil {
-		return adminproto.EnrollmentDelegation{}
-	}
-	return enrollment.GivenFromSnapshot(l.snapshot, role, fingerprint, l.mode, l.unsaved)
 }
 
 // notifyEnrollmentChanged tells the connected operator that the enrollment

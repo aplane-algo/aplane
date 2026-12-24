@@ -326,7 +326,7 @@ func TestToolsReadANode(t *testing.T) {
 		t.Fatalf("node_status = %+v", status)
 	}
 	n.do("node_status", args{"node": "finance-signer"}, &status)
-	if len(status.Nodes) != 1 || status.Nodes[0].NodeRole != "signer" || status.Nodes[0].AgentChanges != "review" {
+	if len(status.Nodes) != 1 || status.Nodes[0].NodeRole != "signer" {
 		t.Fatalf("node_status = %+v", status)
 	}
 	var types KeyTypesResult
@@ -578,7 +578,7 @@ func TestManualsExamplesAreValid(t *testing.T) {
 			t.Errorf("the anchor accounts' policy decides %s of a payment to %s, rekeyed to %q, not %s", got, test.to, test.rekeyTo, test.want)
 		}
 	}
-	n.vault.SetDirect(true)
+	n.vault.ApproveAtOnce(true)
 	for _, tool := range []string{"deployment_plan", "deployment_apply", "deployment_status"} {
 		var answer struct {
 			Plan
@@ -701,8 +701,8 @@ func TestToolApplyInterrupted(t *testing.T) {
 		t.Fatalf("a cancelled call sent %d writes", after-before)
 	}
 
-	n.vault.SetDirect(true)
-	n.control.SetDirect(true)
+	n.vault.ApproveAtOnce(true)
+	n.control.ApproveAtOnce(true)
 	n.do("deployment_apply", args{"file": "deployment.yaml"}, &result)
 	if len(result.Next) != 0 || len(n.vault.Keys()) != 2 {
 		t.Fatalf("next = %+v, %d keys", result.Next, len(n.vault.Keys()))
@@ -809,8 +809,8 @@ func TestErrorsNameNoPathOfTheMachine(t *testing.T) {
 // Files that change while the nodes are read give the status and no manifest.
 func TestToolWritesNoManifestOfFilesThatChanged(t *testing.T) {
 	n := newToolNet(t)
-	n.vault.SetDirect(true)
-	n.control.SetDirect(true)
+	n.vault.ApproveAtOnce(true)
+	n.control.ApproveAtOnce(true)
 	files := planExampleFiles(t)
 	files["deployment.yaml"] = planExample
 	n.write(files)

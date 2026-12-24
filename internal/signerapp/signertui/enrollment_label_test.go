@@ -14,6 +14,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
+// hostileKeyLabel would, drawn raw, end its row and start one that reads
+// like a key's.
+const hostileKeyLabel = "x\n  FAKEFAKEFAKE\n    native.ed25519\x1b[2J\u202e"
+
+func typed(key string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)} }
+
 // relabelled is the signer's refusal of the approval id because the request
 // of fingerprint carries label now.
 func relabelled(id, fingerprint, label string) ApproveEnrollmentResultMsg {
@@ -117,70 +123,6 @@ func TestARelabelledRequestWaitsBehindThePopup(t *testing.T) {
 	}
 }
 
-// An agent's confirmation sends the label it shows, opened from the popup
-// or the list, and a refusal because the request carries another now keeps
-// it open with that label and what the approval gives, on Cancel and
-// unarmed; approving it names the label now.
-func TestTheAgentConfirmationShowsTheNewLabel(t *testing.T) {
-	for _, from := range []string{"popup", "list"} {
-		clock := stoppedClock(t)
-		client, written := wireClient(t)
-		m := confirmFromClients(t, client, twoGivenKeys())
-		if from == "popup" {
-			two := 2
-			m = Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
-			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-				SSHFingerprint: confirmAgent, Role: "agent", Label: "builder", GeneratedKeys: &two, Delegation: twoGivenKeys()}})
-			*clock = clock.Add(approvalArmDelay)
-			m = updateModel(t, m, typed("y"))
-		}
-		*clock = clock.Add(approvalArmDelay)
-		// Sent with the focus on approve, which the refusal takes back.
-		m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyTab})
-		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-		m = next.(Model)
-		sent := sentApprovalMessage(t, written, cmd)
-		if sent.ShownLabel != "builder" || sent.DelegationDigest != "DIGEST" {
-			t.Fatalf("%s: sent %+v, want the label and the digest shown", from, sent)
-		}
-		m = updateModel(t, m, relabelled(sent.ID, confirmAgent, "builder-2"))
-		for name, sized := range map[string]Model{"plain": m, "tall status bar": tallStatusBar(t, m)} {
-			view := requireFits(t, sized, MinWidth, MinHeight)
-			for _, want := range []string{"The signer refused: the request's label is now the one shown.", `Label: "builder-2"`, "Fingerprint: " + confirmAgent, "GIVENONE", "APPROVE"} {
-				if !strings.Contains(view, want) {
-					t.Fatalf("%s, %s: the confirmation lacks %q:\n%s", from, name, want, view)
-				}
-			}
-		}
-		if m.agentEnrollment.focus != 0 {
-			t.Fatalf("%s: the refusal left the focus on approve", from)
-		}
-		m = updateModel(t, m, typed("y"))
-		if m.agentEnrollment.requestID != "" {
-			t.Fatalf("%s: a key repeated from the refused approval approved the new label", from)
-		}
-		*clock = clock.Add(approvalArmDelay)
-		m.adminClient, written = wireClient(t)
-		_, cmd = m.Update(typed("y"))
-		if sent := sentApprovalMessage(t, written, cmd); sent.ShownLabel != "builder-2" || sent.DelegationDigest != "DIGEST" {
-			t.Fatalf("%s: sent %+v, want the label shown now with the same digest", from, sent)
-		}
-	}
-}
-
-// A confirmation opened while the signer was locked, so without what the
-// approval gives, still says so after a refusal for the label.
-func TestTheNewLabelKeepsWhatWasNotRead(t *testing.T) {
-	armImmediately(t)
-	m := Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, width: 80, height: 24}
-	m.clients.pending = []protocol.PendingEnrollmentInfo{{Fingerprint: confirmAgent, Role: "agent", Label: "builder"}}
-	m = pressThrough(t, m, "a", "y")
-	m = updateModel(t, m, relabelled(m.agentEnrollment.requestID, confirmAgent, "builder-2"))
-	if view := requireFits(t, m, 80, 24); !strings.Contains(view, `Label: "builder-2"`) || !strings.Contains(view, "could not be read while the signer was locked") {
-		t.Fatalf("the confirmation after the refusal:\n%s", view)
-	}
-}
-
 // The refusal's request as it waits is read from the wire.
 func TestTheLabelRefusalDecodesTheWaitingRequest(t *testing.T) {
 	msg, err := signerMessageDecoders[protocol.MsgTypeApproveEnrollmentResult]([]byte(`{"kind":"response","type":"approve_enrollment_result","id":"a",` +
@@ -209,7 +151,7 @@ func TestApprovingAClientFromItsRowOpensThePopup(t *testing.T) {
 		}}
 	}
 	m := Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
-	m = updateModel(t, m, listed("laptop", "agent"))
+	m = updateModel(t, m, listed("laptop", "later"))
 	*clock = clock.Add(time.Hour)
 	// The row changed, role and label, as the key was pressed.
 	m = updateModel(t, m, listed("ops-root", "client"))
@@ -303,26 +245,16 @@ func TestALabelRefusalWithNoPopupIsReported(t *testing.T) {
 	if view := requireFits(t, m, 80, 24); m.viewState != ViewEnrolledClients || !strings.Contains(view, "Approval of SHA256:one failed: another label") {
 		t.Fatalf("the refusal is not on the screen:\n%s", view)
 	}
-
-	// An agent's, once its confirmation was left, is reported too, and
-	// raises no popup of the agent's.
-	m = Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, width: 80, height: 24}
-	m.clients.pending = []protocol.PendingEnrollmentInfo{{Fingerprint: confirmAgent, Role: "agent", Label: "builder"}}
-	m = updateModel(t, pressThrough(t, m, "a", "y"), tea.KeyMsg{Type: tea.KeyEsc})
-	m = updateModel(t, m, relabelled(m.enrollmentApproval.answering[0].id, confirmAgent, "builder-2"))
-	if view := requireFits(t, m, 80, 24); m.viewState != ViewEnrolledClients || m.enrollmentApproval.request != nil || !strings.Contains(view, "Approval of "+confirmAgent+" failed") {
-		t.Fatalf("the agent's refusal left view %v, popup %+v:\n%s", m.viewState, m.enrollmentApproval.request, view)
-	}
 }
 
 // After a refusal for the label it is shown whole, each part quoted on as
 // many rows as it needs, so a change where one row would cut it shows; the
 // widest a node admits, all escapes, fits the smallest window under the
-// tallest status bar, an agent's with keys to scroll.
+// tallest status bar.
 func TestAChangedLabelIsShownWhole(t *testing.T) {
 	armImmediately(t)
 	for _, label := range []string{strings.Repeat(`\`, 64), strings.Repeat(`"`, 30) + "BBBB" + strings.Repeat(`"`, 30)} {
-		whole := func(what string, m Model) {
+		whole := func(m Model) {
 			t.Helper()
 			for name, sized := range map[string]Model{"plain": m, "tall status bar": tallStatusBar(t, m)} {
 				view := requireFits(t, sized, MinWidth, MinHeight)
@@ -337,12 +269,12 @@ func TestAChangedLabelIsShownWhole(t *testing.T) {
 					}
 					text, err := strconv.Unquote(part)
 					if err != nil {
-						t.Fatalf("%s, %s: row %q is not quoted: %v", what, name, line, err)
+						t.Fatalf("%s: row %q is not quoted: %v", name, line, err)
 					}
 					shown += text
 				}
 				if shown != label || !strings.Contains(view, "APPROVE") {
-					t.Fatalf("%s, %s: shown %q, want %q whole above the buttons:\n%s", what, name, shown, label, view)
+					t.Fatalf("%s: shown %q, want %q whole above the buttons:\n%s", name, shown, label, view)
 				}
 			}
 		}
@@ -351,15 +283,6 @@ func TestAChangedLabelIsShownWhole(t *testing.T) {
 		m.clients.pending = []protocol.PendingEnrollmentInfo{{Fingerprint: fingerprint, Role: "client", Label: "laptop"}}
 		m = pressThrough(t, m, "a", "y")
 		m = updateModel(t, m, relabelled(m.enrollmentApproval.answering[0].id, fingerprint, label))
-		whole("popup", m)
-
-		given := twoGivenKeys()
-		given.DelegatedOmitted = 900
-		two := 2
-		m = Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, width: 80, height: 24}
-		m.clients.pending = []protocol.PendingEnrollmentInfo{{Fingerprint: confirmAgent, Role: "agent", Label: "builder", GeneratedKeys: &two, EnrollmentDelegation: given}}
-		m = pressThrough(t, m, "a", "y")
-		m = updateModel(t, m, relabelled(m.agentEnrollment.requestID, confirmAgent, label))
-		whole("confirmation", m)
+		whole(m)
 	}
 }

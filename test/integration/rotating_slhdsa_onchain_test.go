@@ -8,9 +8,10 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/rotatingkey"
 
 	"github.com/aplane-algo/aplane/internal/crypto/rotatinghybrid"
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"

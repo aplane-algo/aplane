@@ -194,8 +194,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleEnrollmentChanged()
 	case ChangesChangedMsg:
 		return m.handleChangesChanged()
-	case DeploymentAgentsMsg:
-		return m.handleDeploymentAgents(msg)
+	case DeploymentClientsMsg:
+		return m.handleDeploymentClients(msg)
 	case DeploymentInspectionMsg:
 		return m.handleDeploymentInspection(msg)
 	case inspectRetryMsg:
@@ -586,10 +586,6 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleBackupDeleteConfirmKeys(msg)
 	case ViewBackupUndoConfirm:
 		return m.handleBackupUndoConfirmKeys(msg)
-	case ViewRollbackDelegationConfirm:
-		return m.handleRollbackDelegationConfirmKeys(msg)
-	case ViewAgentEnrollmentConfirm:
-		return m.handleAgentEnrollmentConfirmKeys(msg)
 	case ViewBackupExport:
 		return m.handleBackupExportKeys(msg)
 	case ViewBackupImport:
@@ -658,8 +654,6 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleTEALFullDisplayKeys(msg)
 	case ViewAdminPanel:
 		return m.handleAdminPanelKeys(msg)
-	case ViewAgentChangesConfirm:
-		return m.handleAgentChangesConfirmKeys(msg)
 	case ViewAutoApproveConfirm:
 		return m.handleAutoApproveConfirmKeys(msg)
 	case ViewChanges:
@@ -754,7 +748,6 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewBackups,
 		ViewBackupDeleteConfirm,
 		ViewBackupUndoConfirm,
-		ViewRollbackDelegationConfirm,
 		ViewBackupExport,
 		ViewBackupImport,
 		ViewRestorePassphrase,
@@ -762,11 +755,9 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewDeleteConfirm,
 		ViewDeleting,
 		ViewRevokeClientConfirm,
-		ViewAgentEnrollmentConfirm,
 		ViewImportClientKey,
 		ViewLockConfirm,
 		ViewDisplaceConfirm,
-		ViewAgentChangesConfirm,
 		ViewAutoApproveConfirm,
 		ViewChangeApprove,
 		ViewChangeReject,

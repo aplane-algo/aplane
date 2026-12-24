@@ -244,7 +244,7 @@ func TestApdeployChatBuildsADeployment(t *testing.T) {
 
 	chat := startChat(t, w.clientData, w.workspace)
 	consent := chat.prompt("[y/N] ")
-	for _, want := range []string{"model provider fakemodel", "model      scripted", "payer      none named", "vault-node  signer, agent changes review",
+	for _, want := range []string{"model provider fakemodel", "model      scripted", "payer      none named", "vault-node  signer",
 		"control-node  cosigner"} {
 		if !strings.Contains(consent, want) {
 			t.Fatalf("the consent lacks %q", want)
@@ -303,7 +303,6 @@ func TestApdeployChatBuildsANetworkFile(t *testing.T) {
 	w := newPlanWorld(t)
 	w.addNode("vault", "signer")
 	w.approveAgent("vault")
-	w.setDirect("vault")
 	w.nameNetworkAndHome()
 	w.workspace = t.TempDir()
 	draft := fmt.Sprintf(`aplane network v1

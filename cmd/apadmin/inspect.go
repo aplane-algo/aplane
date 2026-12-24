@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policycmd"
 )
 
-// runInspectCommand prints what the node serves and enforces for an agent's
+// runInspectCommand prints what the node serves and enforces for a client's
 // keys or for keys named by selector.
 func runInspectCommand(ctx context.Context, args []string, globals adminBatchGlobalOptions, streams adminBatchStreams) int {
 	return runSessionCommand(ctx, args, globals, streams, policycmd.ParseInspectCommand, policycmd.OnlineRunner.RunInspect)

@@ -25,7 +25,7 @@ func TestChangeEntriesNameAnAssetChangesTarget(t *testing.T) {
 	}
 	defer func() { _ = logger.Close() }()
 	rec := changequeue.Record{
-		ID: "chg-1", Filer: "agent:SHA256:aaaa", Kind: changequeue.KindAsset, State: changequeue.StatePending,
+		ID: "chg-1", Filer: "client:SHA256:aaaa", Kind: changequeue.KindAsset, State: changequeue.StatePending,
 		ContentSHA256: strings.Repeat("ab", 32), OperationID: "change-chg-1",
 		Asset: &changequeue.AssetChange{
 			Network: "testnet", GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", AssetID: 12345,
@@ -72,7 +72,7 @@ func TestChangeEntriesNameAReferenceChangesTarget(t *testing.T) {
 	const id = "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ"
 	key := strings.Repeat("3b", 32)
 	rec := changequeue.Record{
-		ID: "chg-1", Filer: "agent:SHA256:aaaa", Kind: changequeue.KindReference, State: changequeue.StatePending,
+		ID: "chg-1", Filer: "client:SHA256:aaaa", Kind: changequeue.KindReference, State: changequeue.StatePending,
 		ContentSHA256: strings.Repeat("ab", 32), OperationID: "change-chg-1",
 		Reference: &changequeue.ReferenceChange{Name: "ops-cosigner", KeyType: "aplane.witness-ed25519.v1", WitnessKeyID: id, PublicKeyHex: key},
 	}
@@ -103,33 +103,27 @@ func TestChangeEntriesNameAReferenceChangesTarget(t *testing.T) {
 	}
 }
 
-// A decided change's entries name its decider as the approver and the mode
-// it was decided under, as the queue records it: direct for a change filed
-// under direct, and review for one decided otherwise, by its filer's
-// principal too. An undecided change's name neither.
-func TestChangeEntriesNameTheDeciderAndTheMode(t *testing.T) {
+// A decided change's entries name its decider as the approver, as the queue
+// records it. An undecided change's name none.
+func TestChangeEntriesNameTheDecider(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	logger, err := NewAuditLogger(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = logger.Close() }()
-	const filer = "agent:SHA256:aaaa"
 	ctx := context.Background()
-	for _, decided := range []struct {
-		by     string
-		direct bool
-	}{{"", false}, {"operator", false}, {filer, true}, {filer, false}} {
-		rec := changequeue.Record{ID: "chg-1", Filer: filer, Kind: changequeue.KindPolicies, State: changequeue.StateApplying,
-			ContentSHA256: strings.Repeat("ab", 32), OperationID: "change-chg-1", DecidedBy: decided.by, Direct: decided.direct}
+	for _, by := range []string{"", "operator"} {
+		rec := changequeue.Record{ID: "chg-1", Filer: "client:SHA256:aaaa", Kind: changequeue.KindPolicies, State: changequeue.StateApplying,
+			ContentSHA256: strings.Repeat("ab", 32), OperationID: "change-chg-1", DecidedBy: by}
 		if err := logger.LogChangeApplyIntentDurable(ctx, rec); err != nil {
 			t.Fatal(err)
 		}
 	}
 	entries := mutationEntries(t, path)
-	for i, want := range []struct{ approver, mode any }{{nil, nil}, {"operator", "review"}, {filer, "direct"}, {filer, "review"}} {
-		if entries[i]["approver_principal"] != want.approver || entries[i]["agent_changes"] != want.mode {
-			t.Errorf("entry %d = %#v, want approver %v under %v", i, entries[i], want.approver, want.mode)
+	for i, want := range []any{nil, "operator"} {
+		if entries[i]["approver_principal"] != want {
+			t.Errorf("entry %d = %#v, want approver %v", i, entries[i], want)
 		}
 	}
 }

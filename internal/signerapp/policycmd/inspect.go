@@ -16,30 +16,30 @@ import (
 )
 
 // InspectUsage names the forms of the inspect command.
-const InspectUsage = "usage: apadmin inspect [SHA256:<agent-fingerprint> | <selector>...]"
+const InspectUsage = "usage: apadmin inspect [SHA256:<client-fingerprint> | <selector>...]"
 
-// agentPrefix starts an agent's key fingerprint, and no key's selector.
-const agentPrefix = "SHA256:"
+// clientPrefix starts a client's key fingerprint, and no key's selector.
+const clientPrefix = "SHA256:"
 
 // maxMissingNamed bounds the keys not served that an error names; the output
 // marks every one.
 const maxMissingNamed = 8
 
 // InspectCommand is one apadmin inspect command: what the node serves and
-// enforces for an agent's keys or for the keys named, or with neither, the
-// agents it can inspect.
+// enforces for a client's keys or for the keys named, or with neither, the
+// clients it can inspect.
 type InspectCommand struct {
-	Agent     string
+	Client    string
 	Selectors []string
 }
 
 // ParseInspectCommand parses the arguments after "apadmin inspect".
 func ParseInspectCommand(args []string) (InspectCommand, error) {
-	if len(args) == 1 && strings.HasPrefix(args[0], agentPrefix) {
-		return InspectCommand{Agent: args[0]}, nil
+	if len(args) == 1 && strings.HasPrefix(args[0], clientPrefix) {
+		return InspectCommand{Client: args[0]}, nil
 	}
 	for _, arg := range args {
-		if arg == "" || strings.HasPrefix(arg, agentPrefix) || strings.HasPrefix(arg, "-") {
+		if arg == "" || strings.HasPrefix(arg, clientPrefix) || strings.HasPrefix(arg, "-") {
 			return InspectCommand{}, errors.New(InspectUsage)
 		}
 	}
@@ -55,28 +55,28 @@ func (r OnlineRunner) RunInspect(_ context.Context, command InspectCommand, stre
 	return r.withBackend(streams, false, func(backend onlineBackend) error {
 		// Labels and reference names are text someone chose.
 		out := escapedWriter{streams.Stdout}
-		if command.Agent == "" && len(command.Selectors) == 0 {
-			return listDeploymentAgents(backend, out)
+		if command.Client == "" && len(command.Selectors) == 0 {
+			return listDeploymentClients(backend, out)
 		}
 		inspection, err := inspectDeployment(backend, command)
 		if err != nil {
 			return err
 		}
-		policyreview.PrintDeployment(out, command.Agent, inspection)
+		policyreview.PrintDeployment(out, command.Client, inspection)
 		return inspectedNothing(command, inspection)
 	})
 }
 
 // inspectedNothing is the error of an inspection that names something this
-// node has no trace of: an agent nothing here names, or keys it doesn't
+// node has no trace of: a client nothing here names, or keys it doesn't
 // serve. A script that checks a deployment must not read such a name, mistyped
 // or of another node, as one in order.
 func inspectedNothing(command InspectCommand, inspection protocol.DeploymentInspectionMessage) error {
-	if inspection.AgentUnknown {
+	if inspection.ClientUnknown {
 		if inspection.ChangesUnknown {
-			return fmt.Errorf("%s is not enrolled and no key here records it; whether it filed a change is unknown, as the change queue can't be read", command.Agent)
+			return fmt.Errorf("%s is not enrolled and no key here records it; whether it filed a change is unknown, as the change queue can't be read", command.Client)
 		}
-		return fmt.Errorf("%s is not enrolled, and no key or change here names it", command.Agent)
+		return fmt.Errorf("%s is not enrolled, and no key or change here names it", command.Client)
 	}
 	var missing []string
 	for _, key := range inspection.Keys {
@@ -94,25 +94,25 @@ func inspectedNothing(command InspectCommand, inspection protocol.DeploymentInsp
 	}
 }
 
-func listDeploymentAgents(backend onlineBackend, out io.Writer) error {
+func listDeploymentClients(backend onlineBackend, out io.Writer) error {
 	msg, err := inspectionRead(backend, func() any {
-		return protocol.ListDeploymentAgentsMessage{
-			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListDeploymentAgents, ID: onlineRequestID("inspect-agents")},
+		return protocol.ListDeploymentClientsMessage{
+			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListDeploymentClients, ID: onlineRequestID("inspect-clients")},
 		}
-	}, protocol.MsgTypeDeploymentAgents, func(m *protocol.DeploymentAgentsMessage) string { return m.Code })
+	}, protocol.MsgTypeDeploymentClients, func(m *protocol.DeploymentClientsMessage) string { return m.Code })
 	if err != nil {
 		return err
 	}
 	if !msg.Success {
 		return resultError(msg.Code, msg.Error)
 	}
-	if len(msg.Agents) == 0 {
-		_, _ = fmt.Fprintln(out, "no agent is enrolled, recorded by a key here or in the change queue")
+	if len(msg.Clients) == 0 {
+		_, _ = fmt.Fprintln(out, "no client is enrolled, recorded by a key here or in the change queue")
 		return nil
 	}
-	_, _ = fmt.Fprintf(out, "%d agent(s)\n", len(msg.Agents)+msg.Omitted)
-	for _, agent := range msg.Agents {
-		_, _ = fmt.Fprintf(out, "  %s\n      %s\n", agent.Fingerprint, policyreview.DeploymentAgentLine(agent, msg.ChangesUnknown))
+	_, _ = fmt.Fprintf(out, "%d client(s)\n", len(msg.Clients)+msg.Omitted)
+	for _, client := range msg.Clients {
+		_, _ = fmt.Fprintf(out, "  %s\n      %s\n", client.Fingerprint, policyreview.DeploymentClientLine(client, msg.ChangesUnknown))
 	}
 	if msg.Omitted > 0 {
 		_, _ = fmt.Fprintf(out, "%d more not listed; inspect one by its fingerprint\n", msg.Omitted)
@@ -138,7 +138,7 @@ func inspectDeploymentOnce(backend onlineBackend, command InspectCommand) (proto
 		page, err := inspectionRead(backend, func() any {
 			return protocol.InspectDeploymentMessage{
 				BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: onlineRequestID("inspect")},
-				Agent:       command.Agent, Selectors: command.Selectors, Cursor: whole.NextCursor, State: whole.State,
+				Client:      command.Client, Selectors: command.Selectors, Cursor: whole.NextCursor, State: whole.State,
 			}
 		}, protocol.MsgTypeDeploymentInspection, func(m *protocol.DeploymentInspectionMessage) string { return m.Code })
 		if err != nil || page.Code == protocol.ResultCodeInspectionMoved {

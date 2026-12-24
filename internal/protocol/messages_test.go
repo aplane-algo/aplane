@@ -157,9 +157,9 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 // docs/ARCH_ADMIN.md ("Transport notes"). 17 binds every enrollment approval
 // to the request's label: approve_enrollment's shown_label is required to
 // approve a request that carries one.
-func TestAdminProtocolVersionIsV18(t *testing.T) {
-	if AdminProtocolVersion != 18 {
-		t.Fatalf("AdminProtocolVersion = %d, want 18", AdminProtocolVersion)
+func TestAdminProtocolVersionIsV19(t *testing.T) {
+	if AdminProtocolVersion != 19 {
+		t.Fatalf("AdminProtocolVersion = %d, want 19", AdminProtocolVersion)
 	}
 }
 
@@ -401,30 +401,19 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 			msg: ClientEnrollmentRequestMessage{
 				BaseMessage:    BaseMessage{Type: MsgTypeClientEnrollmentRequest, ID: "token-1"},
 				SSHFingerprint: "SHA256:abc",
-				Role:           "agent",
+				Role:           "client",
 				RemoteAddr:     "127.0.0.1:1234",
 				Timestamp:      1700000001,
 				GeneratedKeys:  &generatedKeys,
-				EnrollmentDelegation: EnrollmentDelegation{
-					Delegated:        []EnrollmentKey{{Selector: "ADDR1", KeyType: "native.ed25519", Label: "builder-1"}, {Selector: "ADDR2", KeyType: "native.ed25519"}},
-					DelegatedOmitted: 3, AgentChanges: "review", DelegationDigest: "ab12",
-				},
 			},
 			wantMap: map[string]any{
 				"type":            MsgTypeClientEnrollmentRequest,
 				"id":              "token-1",
 				"ssh_fingerprint": "SHA256:abc",
-				"role":            "agent",
+				"role":            "client",
 				"remote_addr":     "127.0.0.1:1234",
 				"timestamp":       float64(1700000001),
 				"generated_keys":  float64(2),
-				"delegated": []any{
-					map[string]any{"selector": "ADDR1", "key_type": "native.ed25519", "label": "builder-1"},
-					map[string]any{"selector": "ADDR2", "key_type": "native.ed25519"},
-				},
-				"delegated_omitted": float64(3),
-				"agent_changes":     "review",
-				"delegation_digest": "ab12",
 			},
 		},
 		{
@@ -445,7 +434,6 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				EndpointAdvertiseURL: "ssh://signer.example:1127",
 				EndpointDisplayURL:   "ssh://192.168.1.42:1127",
 				Theme:                "dark",
-				AgentChanges:         "review",
 			},
 			wantMap: map[string]any{
 				"type":                   MsgTypeAdminSettings,
@@ -464,7 +452,6 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"endpoint_advertise_url": "ssh://signer.example:1127",
 				"endpoint_display_url":   "ssh://192.168.1.42:1127",
 				"theme":                  "dark",
-				"agent_changes":          "review",
 			},
 		},
 		{
@@ -1442,7 +1429,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":18}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":19}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

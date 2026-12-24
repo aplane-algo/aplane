@@ -1,8 +1,8 @@
 PLAN    No writes    2 nodes    3 keys    1 reference    1 asset    0 rekeys
 
-NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
-control  cosigner  ok    unlocked  review   0       control ssh://control:PORT
-vault    signer    ok    unlocked  review   2       vault ssh://vault:PORT
+NODE     ROLE      READ  STATE     ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  0       control ssh://control:PORT
+vault    signer    ok    unlocked  2       vault ssh://vault:PORT
 
 NETWORK   GENESIS                                       AGREED BY
 localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault

@@ -43,30 +43,25 @@ type ChangeAudit interface {
 	LogChangeReleased(ctx context.Context, rec changequeue.Record, code, reason string)
 }
 
-// KeyOwnership reports whether the node holds selector, and whether
-// identity may act on its policy (auth.Identity.OwnsKey).
-func KeyOwnership(ir *productruntime.Runtime, identity *auth.Identity, selector string) (held, owned bool) {
-	metadata, held := ir.KeyIndexSnapshot().KeyMetadata[selector]
-	return held, held && identity.OwnsKey(metadata.GeneratedBy)
+// HoldsKey reports whether the node holds selector.
+func HoldsKey(ir *productruntime.Runtime, selector string) bool {
+	_, held := ir.KeyIndexSnapshot().KeyMetadata[selector]
+	return held
 }
 
-// FileChange files an agent's proposal. Under the store mutation lock it
-// admits the caller (unlocked, not in recovery, its connection not revoked,
-// its key still enrolled), returns the change a repeated request ID filed,
-// whatever the node's mode or policy is by then, and otherwise reads the
-// node's agent_changes mode (filingModeLocked) and judges the proposal: for
-// policies, every key the node default or one the caller generated, the
-// base the node's current one, the documents valid, and the change not a
-// no-op; for an asset, see fileAssetChange, and for a reference
-// fileReferenceChange. Under review the change is filed pending, for the
-// operator's review; pending changes whose base the node has moved from are
-// marked stale first, so a stale proposal never blocks a fresh one. A
-// filing written but not durable fails with its change, and a retry with
-// the same request ID returns it once the queue is durable. Under direct
-// the change is applied at once, its agent deciding it (applyDirectLocked),
-// and chargeDirect counts it against its agent's budget when it would mint
-// a generation.
-func (s Service) FileChange(ctx context.Context, req adminproto.FileChangeRequest, chargeDirect adminproto.DirectChangeCharger) adminproto.ChangeResult {
+// FileChange files a client's proposal for the operator's review. Under the
+// store mutation lock it admits the caller (unlocked, not in recovery, its
+// connection not revoked, its key still enrolled), returns the change a
+// repeated request ID filed, whatever the node's policy is by then, and
+// otherwise judges the proposal: for policies, every key the node default or
+// one the node holds, the base the node's current one, the documents valid,
+// and the change not a no-op; for an asset, see fileAssetChange, and for a
+// reference fileReferenceChange. The change is filed pending, and no filing
+// applies one: only ApproveChange does. Pending changes whose base the node
+// has moved from are marked stale first, so a stale proposal never blocks a
+// fresh one. A filing written but not durable fails with its change, and a
+// retry with the same request ID returns it once the queue is durable.
+func (s Service) FileChange(ctx context.Context, req adminproto.FileChangeRequest) adminproto.ChangeResult {
 	identity := auth.IdentityFromContext(ctx)
 	if identity == nil {
 		return changeFailure(protocol.ErrCodeInternal, "request has no identity")
@@ -74,7 +69,7 @@ func (s Service) FileChange(ctx context.Context, req adminproto.FileChangeReques
 	filing := changequeue.Filing{Filer: identity.ID, RequestID: req.RequestID, Kind: changequeue.Kind(req.Kind)}
 	switch filing.Kind {
 	case changequeue.KindAsset:
-		return s.fileAssetChange(ctx, identity, filing, req.Asset, chargeDirect)
+		return s.fileAssetChange(ctx, identity, filing, req.Asset)
 	case changequeue.KindReference:
 		return s.fileReferenceChange(ctx, identity, filing, req.Reference)
 	}
@@ -90,44 +85,21 @@ func (s Service) FileChange(ctx context.Context, req adminproto.FileChangeReques
 	filing.Policies = change
 	var result adminproto.ChangeResult
 	_ = s.Deps.WithStoreMutation(func() error {
-		result = s.filePolicyChangeLocked(ctx, identity, filing, chargeDirect)
+		result = s.filePolicyChangeLocked(ctx, identity, filing)
 		return nil
 	})
 	return result
 }
 
-func (s Service) filePolicyChangeLocked(ctx context.Context, identity *auth.Identity, filing changequeue.Filing, chargeDirect adminproto.DirectChangeCharger) adminproto.ChangeResult {
-	if refusal := s.admitAgentLocked(identity); refusal != nil {
+func (s Service) filePolicyChangeLocked(ctx context.Context, identity *auth.Identity, filing changequeue.Filing) adminproto.ChangeResult {
+	if refusal := s.admitClientLocked(identity); refusal != nil {
 		return *refusal
 	}
 	s.resolveApplyingLocked()
 	if replay, done := s.replayFilingLocked(filing, s.now()); done {
 		return replay
 	}
-	return s.fileJudgedLocked(ctx, filing, s.filingModeLocked(), chargeDirect, func() *adminproto.ChangeResult {
-		return s.checkProposal(identity, *filing.Policies)
-	})
-}
-
-// filingModeLocked reports whether a filing acts under agent_changes
-// direct, with the store mutation lock held, which every agent_changes
-// update holds too, so the mode stays as read until the hold ends. The mode
-// in effect is the one a restart keeps whenever it is direct: a switch to
-// direct is published only once saved, and only the restrictive review is
-// ever in effect unsaved (setting_publish.tla, SP2).
-func (s Service) filingModeLocked() (direct bool) {
-	return s.Runtime.Config().AgentChanges() == productruntime.AgentChangesDirect
-}
-
-// fileJudgedLocked files filing, with the store mutation lock held, the
-// filer admitted and its request ID new: under direct it is applied at once
-// (applyDirectLocked, which judges it there); under review judge's refusal
-// refuses it, and otherwise it is filed pending.
-func (s Service) fileJudgedLocked(ctx context.Context, filing changequeue.Filing, direct bool, chargeDirect adminproto.DirectChangeCharger, judge func() *adminproto.ChangeResult) adminproto.ChangeResult {
-	if direct {
-		return s.applyDirectLocked(ctx, filing, chargeDirect, judge)
-	}
-	if refusal := judge(); refusal != nil {
+	if refusal := s.checkProposal(*filing.Policies); refusal != nil {
 		return *refusal
 	}
 	return s.fileChangeLocked(ctx, filing)
@@ -164,11 +136,11 @@ func (s Service) fileChangeLocked(ctx context.Context, filing changequeue.Filing
 	return adminproto.ChangeResult{Success: true, Change: changeSummary(filed, base, "")}
 }
 
-// fileReferenceChange files an agent's proposal to import a cosigner
+// fileReferenceChange files a client's proposal to import a cosigner
 // reference: a name and a public witness envelope, parsed as the operator's
 // import parses one. It is one step under the store mutation lock, with no
 // network I/O: it admits the caller, answers a retry from its request ID,
-// and judges the proposal (judgeReferenceLocked) before filing it. The node
+// and judges the proposal (checkReferenceProposal) before filing it. The node
 // is a signer: the HTTP handler refused a cosigner, whose role never
 // changes.
 func (s Service) fileReferenceChange(ctx context.Context, identity *auth.Identity, filing changequeue.Filing, req adminproto.ImportCosignerReferenceRequest) adminproto.ChangeResult {
@@ -181,7 +153,7 @@ func (s Service) fileReferenceChange(ctx context.Context, identity *auth.Identit
 	}
 	var result adminproto.ChangeResult
 	_ = s.Deps.WithStoreMutation(func() error {
-		if refusal := s.admitAgentLocked(identity); refusal != nil {
+		if refusal := s.admitClientLocked(identity); refusal != nil {
 			result = *refusal
 			return nil
 		}
@@ -190,45 +162,24 @@ func (s Service) fileReferenceChange(ctx context.Context, identity *auth.Identit
 			result = replay
 			return nil
 		}
-		direct := s.filingModeLocked()
-		// A reference mints no generation, so no budget charges it.
-		result = s.fileJudgedLocked(ctx, filing, direct, nil, func() *adminproto.ChangeResult {
-			return s.judgeReferenceLocked(*filing.Reference, direct)
-		})
+		if refusal := checkReferenceProposal(readReferenceLibrary(s.Deps.KeyPaths()), *filing.Reference); refusal != nil {
+			result = *refusal
+			return nil
+		}
+		result = s.fileChangeLocked(ctx, filing)
 		return nil
 	})
 	return result
 }
 
-// judgeReferenceLocked judges a reference proposal against the reference
-// library (checkReferenceProposal), with the store mutation lock held.
-// Under review a change filed for a held name waits, and its approval
-// checks the hold and syncs the library before its fresh read. Under
-// direct the filing is that approval, so it first makes the checks the
-// approval makes (referenceReadyLocked).
-func (s Service) judgeReferenceLocked(c changequeue.ReferenceChange, direct bool) *adminproto.ChangeResult {
-	if direct {
-		var refusal adminproto.ChangeResult
-		switch code, err := s.referenceReadyLocked(c.Name, ""); code {
-		case "":
-		case protocol.ResultCodeReferenceNameHeld:
-			refusal = changeFailure(code, "another agent change to this name is still being recorded; file it again shortly")
-			return &refusal
-		default:
-			refusal = changeFailure(code, "the cosigner reference directory could not be synced: "+err.Error())
-			return &refusal
-		}
-	}
-	return checkReferenceProposal(readReferenceLibrary(s.Deps.KeyPaths()), c)
-}
-
 // checkReferenceProposal judges a reference proposal against the reference
-// library. The proposed key already under the name is no change; anything
+// library. A change filed for a held name waits, and its approval checks the
+// hold and syncs the library before its fresh read (referenceBaseLocked). The proposed key already under the name is no change; anything
 // else under it, an entry that is not a valid reference included, is
-// reference_in_use; and the key under another name is no change, since an
-// agent names a cosigner by its Witness Key ID. A Witness Key ID derives
+// reference_in_use; and the key under another name is no change, since a
+// client can name a cosigner by its Witness Key ID. A Witness Key ID derives
 // from the key's type and bytes, so the same ID is the same key. The
-// messages never quote the agent's name, whose form the queue checks after
+// messages never quote the client's name, whose form the queue checks after
 // this.
 func checkReferenceProposal(refs referenceLibrary, c changequeue.ReferenceChange) *adminproto.ChangeResult {
 	var refusal adminproto.ChangeResult
@@ -248,7 +199,7 @@ func checkReferenceProposal(refs referenceLibrary, c changequeue.ReferenceChange
 	return &refusal
 }
 
-// fileAssetChange files an agent's proposal to add an asset to the ASA set,
+// fileAssetChange files a client's proposal to add an asset to the ASA set,
 // in three steps, so the store mutation lock is never held across network
 // I/O. Under the lock it admits the caller, resolves the network to the
 // chain it names now (unknown_network), and answers a retry from its
@@ -257,18 +208,12 @@ func checkReferenceProposal(refs referenceLibrary, c changequeue.ReferenceChange
 // the request's context, refusing an asset already in the set as
 // LookupASA does. Under the lock again it admits and answers a retry
 // again, checks the network still names the chain and the asset is still
-// addable, and files the observation it read: that read is the only one,
-// under direct too, as it is seconds old. Each hold reads the node's
-// agent_changes mode after its replay, and a second hold that reads the
-// other mode than the first refuses the filing, in either direction, with
-// nothing filed (agent_changes_changed): the asset was read for one mode,
-// and a filing never moves to the other on its own.
-func (s Service) fileAssetChange(ctx context.Context, identity *auth.Identity, filing changequeue.Filing, req adminproto.LookupASARequest, chargeDirect adminproto.DirectChangeCharger) adminproto.ChangeResult {
+// addable, and files the observation it read.
+func (s Service) fileAssetChange(ctx context.Context, identity *auth.Identity, filing changequeue.Filing, req adminproto.LookupASARequest) adminproto.ChangeResult {
 	var result adminproto.ChangeResult
-	var entryDirect bool
 	done := true
 	_ = s.Deps.WithStoreMutation(func() error {
-		if refusal := s.admitAgentLocked(identity); refusal != nil {
+		if refusal := s.admitClientLocked(identity); refusal != nil {
 			result = *refusal
 			return nil
 		}
@@ -279,9 +224,7 @@ func (s Service) fileAssetChange(ctx context.Context, identity *auth.Identity, f
 		}
 		filing.Asset = &changequeue.AssetChange{Network: req.Network, GenesisHash: genesis.String(), AssetID: req.AssetID}
 		s.resolveApplyingLocked()
-		if result, done = s.replayFilingLocked(filing, s.now()); !done {
-			entryDirect = s.filingModeLocked()
-		}
+		result, done = s.replayFilingLocked(filing, s.now())
 		return nil
 	})
 	if done {
@@ -297,7 +240,7 @@ func (s Service) fileAssetChange(ctx context.Context, identity *auth.Identity, f
 	filing.Asset.ObservedAt = s.now()
 	filing.Asset.Observation = queueObservation(looked.Asset)
 	_ = s.Deps.WithStoreMutation(func() error {
-		if refusal := s.admitAgentLocked(identity); refusal != nil {
+		if refusal := s.admitClientLocked(identity); refusal != nil {
 			result = *refusal
 			return nil
 		}
@@ -306,14 +249,11 @@ func (s Service) fileAssetChange(ctx context.Context, identity *auth.Identity, f
 			result = replay
 			return nil
 		}
-		direct := s.filingModeLocked()
-		if direct != entryDirect {
-			result = changeFailure(protocol.ResultCodeAgentChangesChanged, "the node's agent_changes mode changed while the change was being filed; nothing was filed")
+		if refusal := s.checkAssetProposal(*filing.Asset); refusal != nil {
+			result = *refusal
 			return nil
 		}
-		result = s.fileJudgedLocked(ctx, filing, direct, chargeDirect, func() *adminproto.ChangeResult {
-			return s.checkAssetProposal(*filing.Asset)
-		})
+		result = s.fileChangeLocked(ctx, filing)
 		return nil
 	})
 	return result
@@ -406,21 +346,14 @@ func (s Service) replayFilingLocked(filing changequeue.Filing, now time.Time) (r
 }
 
 // checkProposal judges a proposal against the node's current policy, with
-// the store mutation lock held: every key the default or one the caller
-// generated, the base current, the documents valid, and a change.
-func (s Service) checkProposal(identity *auth.Identity, change changequeue.PolicyChange) *adminproto.ChangeResult {
+// the store mutation lock held: every key the default or one the node
+// holds, the base current, the documents valid, and a change.
+func (s Service) checkProposal(change changequeue.PolicyChange) *adminproto.ChangeResult {
 	docs := make([]adminproto.PolicyDocument, 0, len(change.Documents))
 	for _, doc := range change.Documents {
-		if doc.Key != policy.DefaultKey {
-			held, owned := KeyOwnership(s.Runtime, identity, doc.Key)
-			if !held {
-				refusal := changeFailure(protocol.ResultCodeNotFound, fmt.Sprintf("the node holds no key %s", doc.Key))
-				return &refusal
-			}
-			if !owned {
-				refusal := changeFailure(protocol.ResultCodeChangeKeyNotOwned, fmt.Sprintf("an agent proposes policy only for the default and keys it generated, not %s", doc.Key))
-				return &refusal
-			}
+		if doc.Key != policy.DefaultKey && !HoldsKey(s.Runtime, doc.Key) {
+			refusal := changeFailure(protocol.ResultCodeNotFound, fmt.Sprintf("the node holds no key %s", doc.Key))
+			return &refusal
 		}
 		docs = append(docs, adminproto.PolicyDocument{Key: doc.Key, Document: doc.Document})
 	}
@@ -468,7 +401,7 @@ func (s Service) ListOwnChanges(ctx context.Context, req adminproto.ListChangesR
 }
 
 // GetOwnChange returns one of the caller's changes, with its content while
-// it is open. Another agent's change reads as absent.
+// it is open. Another client's change reads as absent.
 func (s Service) GetOwnChange(ctx context.Context, id string) adminproto.ChangeResult {
 	identity := auth.IdentityFromContext(ctx)
 	if identity == nil {
@@ -502,7 +435,7 @@ func (s Service) WithdrawChange(ctx context.Context, id string) adminproto.Chang
 	}
 	var result adminproto.ChangeResult
 	_ = s.Deps.WithStoreMutation(func() error {
-		if refusal := s.admitAgentLocked(identity); refusal != nil {
+		if refusal := s.admitClientLocked(identity); refusal != nil {
 			result = *refusal
 			return nil
 		}
@@ -538,7 +471,7 @@ func (s Service) endChangeLocked(ctx context.Context, transition func(*changeque
 	return adminproto.ChangeResult{Success: true, Change: changeSummary(ended, base, "")}
 }
 
-// admitAgentLocked admits a caller's queue mutation, with the store
+// admitClientLocked admits a caller's queue mutation, with the store
 // mutation lock held: the signer unlocked and not in recovery, the
 // caller's connection not revoked, and its key still enrolled. The HTTP
 // handler checked the lock state before the request queued on this lock;
@@ -546,9 +479,9 @@ func (s Service) endChangeLocked(ctx context.Context, transition func(*changeque
 // revocation sets its connections' flags under the same lock, so a
 // request admitted here lands before the revocation completes, and one
 // admitted after it is refused, its key enrolled again since or not. The
-// enrollment check is deliberately layered on the flag: an agent's change
+// enrollment check is deliberately layered on the flag: a client's change
 // must never outlive its enrollment.
-func (s Service) admitAgentLocked(identity *auth.Identity) *adminproto.ChangeResult {
+func (s Service) admitClientLocked(identity *auth.Identity) *adminproto.ChangeResult {
 	var refusal adminproto.ChangeResult
 	switch {
 	case s.Runtime.IsRecovery():
@@ -782,15 +715,11 @@ func changeSummary(rec changequeue.Record, base nodeBase, filerLabel string) adm
 }
 
 // changeDecider is who decided rec: no one until the queue records a
-// principal deciding it; its agent for a change filed under direct; and
-// otherwise the operator, since only an admin session approves or rejects
-// a change, whatever admin role it holds.
+// principal deciding it, and then the operator, since only an admin session
+// approves or rejects a change, whatever admin role it holds.
 func changeDecider(rec changequeue.Record) string {
-	switch {
-	case rec.DecidedBy == "":
+	if rec.DecidedBy == "" {
 		return ""
-	case rec.Direct:
-		return adminproto.ChangeDecidedByAgent
 	}
 	return adminproto.ChangeDecidedByOperator
 }
@@ -820,13 +749,13 @@ func changeQueueFailure(err error) adminproto.ChangeResult {
 	case errors.Is(err, changequeue.ErrNotPending), errors.Is(err, changequeue.ErrNotApplying):
 		return changeFailure(protocol.ResultCodeChangeNotPending, "the change is no longer pending")
 	case errors.Is(err, changequeue.ErrTargetConflict):
-		return changeFailure(protocol.ResultCodeChangeConflict, "a pending change of this agent already names one of the keys, the asset, or the reference name; withdraw it first")
+		return changeFailure(protocol.ResultCodeChangeConflict, "a pending change of this client already names one of the keys, the asset, or the reference name; withdraw it first")
 	case errors.Is(err, changequeue.ErrRequestConflict):
 		return changeFailure(protocol.ResultCodeChangeConflict, "the request ID was already used for a different change")
 	case errors.Is(err, changequeue.ErrFilerFull):
-		return changeFailure(protocol.ResultCodeChangeQueueFull, fmt.Sprintf("the agent has %d changes open; withdraw one or wait for review", changequeue.MaxOpenPerFiler))
+		return changeFailure(protocol.ResultCodeChangeQueueFull, fmt.Sprintf("the client has %d changes open; withdraw one or wait for review", changequeue.MaxOpenPerFiler))
 	case errors.Is(err, changequeue.ErrFilerContentFull):
-		return changeFailure(protocol.ResultCodeChangeQueueFull, fmt.Sprintf("the agent's open changes would hold more than %d MiB of documents; withdraw one or wait for review", changequeue.MaxOpenContentBytesPerFiler>>20))
+		return changeFailure(protocol.ResultCodeChangeQueueFull, fmt.Sprintf("the client's open changes would hold more than %d MiB of documents; withdraw one or wait for review", changequeue.MaxOpenContentBytesPerFiler>>20))
 	case errors.Is(err, changequeue.ErrQueueFull):
 		return changeFailure(protocol.ResultCodeChangeQueueFull, "the node's change queue is full; try again after the operator reviews it")
 	default:

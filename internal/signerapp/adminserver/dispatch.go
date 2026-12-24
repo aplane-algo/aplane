@@ -104,8 +104,8 @@ var dispatchTable = map[string]dispatchFunc{
 	protocol.MsgTypeApproveChange:      typed("approve change", (*Session).HandleApproveChange),
 	protocol.MsgTypeRejectChange:       typed("reject change", (*Session).HandleRejectChange),
 
-	protocol.MsgTypeListDeploymentAgents: typed("list deployment agents", func(s *Session, m *protocol.ListDeploymentAgentsMessage) {
-		s.HandleListDeploymentAgents(m.ID)
+	protocol.MsgTypeListDeploymentClients: typed("list deployment clients", func(s *Session, m *protocol.ListDeploymentClientsMessage) {
+		s.HandleListDeploymentClients(m.ID)
 	}),
 	protocol.MsgTypeInspectDeployment: typed("inspect deployment", (*Session).HandleInspectDeployment),
 

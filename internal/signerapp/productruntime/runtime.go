@@ -203,7 +203,7 @@ type Runtime struct {
 	pendingUnsynced bool
 	pendingIntended *enrollqueue.Queue
 
-	// The change queue: agents' proposals and their receipts. changesUnsynced
+	// The change queue: clients' proposals and their receipts. changesUnsynced
 	// and changesIntended are its file's markers, as the enrollment queue's;
 	// changesDamaged marks a file that did not load at startup. A nil queue
 	// is empty.
@@ -823,7 +823,6 @@ func (ir *Runtime) Config() *RuntimeConfig {
 // directory. Every role in auth's role table has one.
 var registryFiles = map[auth.Role]string{
 	auth.RoleClient: "authorized_keys",
-	auth.RoleAgent:  "agent_keys",
 }
 
 // roleRegistry is one role's registry of enrolled keys.
@@ -972,23 +971,6 @@ func (ir *Runtime) EnrolledKey(role auth.Role, fingerprint string) (clientregist
 		return rr.view.LookupFingerprint(fingerprint)
 	}
 	return clientregistry.Entry{}, false
-}
-
-// CommittedFingerprints returns the fingerprints role's registry stands
-// committed to, read at once. A failed write's intended registry counts
-// while the file can't be read, though its placeholder view refuses every
-// key meanwhile: the registry becomes the intended one without the store
-// mutation lock, so a check under that lock must already count it.
-func (ir *Runtime) CommittedFingerprints(role auth.Role) map[string]bool {
-	ir.clientsMu.RLock()
-	defer ir.clientsMu.RUnlock()
-	fingerprints := make(map[string]bool)
-	if rr := ir.registries[role]; rr != nil {
-		for _, entry := range rr.committed().Entries() {
-			fingerprints[entry.Fingerprint] = true
-		}
-	}
-	return fingerprints
 }
 
 // EnrolledKeys returns the enrolled keys of every role, in role-table order

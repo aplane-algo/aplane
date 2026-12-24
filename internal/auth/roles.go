@@ -14,25 +14,24 @@ import (
 type Role string
 
 const (
-	// RoleClient is an enrolled client key: it may sign and read, and it
-	// never administers.
+	// RoleClient is an enrolled client key: it may sign, read, generate
+	// keys and propose changes for the operator's review, and it never
+	// administers.
 	RoleClient Role = "client"
-	// RoleAgent is an enrolled agent key: it may read public inventory and
-	// generate keys, and it never signs or administers.
-	RoleAgent Role = "agent"
 )
 
 // roles is the role table: each role an enrolled key can hold, with the
 // prefix of its principal IDs. A new role is a row here and one in each
 // table keyed by Role: the registries, the enroll verbs and the
-// authorizer's allowlists. A role granted keys.generate also decides
-// whether keyadmin's agent generation rules bind it (agentCaller).
+// authorizer's allowlists. With one row, the guards that keep an SSH key in
+// one role only (enrollqueue.ErrRoleConflict, productruntime's
+// ErrEnrolledInOtherRole and ErrRoleMismatch) can't fire; they are kept for
+// the row a later admin role adds.
 var roles = []struct {
 	role   Role
 	prefix string
 }{
 	{RoleClient, "client:"},
-	{RoleAgent, "agent:"},
 }
 
 // Roles returns every role, in the role table's order.
@@ -138,12 +137,4 @@ func (k *SessionKeys) Remove(selector string) {
 	if k != nil {
 		delete(k.written, selector)
 	}
-}
-
-// OwnsKey reports whether the identity may act as its own on an aplane key
-// whose recorded generated_by is generatedBy: an agent only on a key it
-// generated, any other caller on any key. /keys names every key's
-// generator, so the answer reveals nothing.
-func (i *Identity) OwnsKey(generatedBy string) bool {
-	return i.Role != RoleAgent || generatedBy == i.ID
 }

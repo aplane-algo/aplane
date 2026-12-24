@@ -101,10 +101,10 @@ type fakeOnlineSession struct {
 	changeDocs     map[string]string
 	approveResult  protocol.ApproveChangeResultMessage
 	changeRequests []any
-	// agents answers the listing of agents, and inspectionPages the
+	// clients answers the listing of clients, and inspectionPages the
 	// inspection requests in turn, the last of them every later one too.
 	// inspections records those requests.
-	agents          protocol.DeploymentAgentsMessage
+	clients         protocol.DeploymentClientsMessage
 	inspectionPages []protocol.DeploymentInspectionMessage
 	inspections     []protocol.InspectDeploymentMessage
 }
@@ -300,7 +300,7 @@ func (f *fakeOnlineSession) SendAndReceive(message interface{}, _ time.Duration)
 		protocol.ApproveChangeMessage, protocol.RejectChangeMessage:
 		f.changeRequests = append(f.changeRequests, request)
 		return f.changeReply(request)
-	case protocol.ListDeploymentAgentsMessage, protocol.InspectDeploymentMessage:
+	case protocol.ListDeploymentClientsMessage, protocol.InspectDeploymentMessage:
 		return f.inspectReply(request)
 	default:
 		return nil, errors.New("unexpected request")

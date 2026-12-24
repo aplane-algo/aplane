@@ -119,10 +119,10 @@ const MaxAuthorizerAccounts = 16
 // /accounts/authorizers.
 type AccountAuthorizersRequest struct {
 	Network string `json:"network"`
-	// Key names a key the caller generated, as the node names its keys. It
-	// admits the caller, as it does for a key's policy read; it does not
-	// scope the accounts: an agent with one key may read any account's
-	// authorizer, which is public chain data.
+	// Key names a key the node holds, as the node names its keys. It admits
+	// the caller, as it does for a key's policy read; it does not scope the
+	// accounts: a client may read any account's authorizer, which is public
+	// chain data.
 	Key string `json:"key"`
 	// Accounts are 1 to MaxAuthorizerAccounts distinct Algorand addresses.
 	Accounts []string `json:"accounts"`

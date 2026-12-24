@@ -62,8 +62,7 @@ func TestParseEnrollmentCommand(t *testing.T) {
 	}{
 		{"enroll", auth.RoleClient, "", true},
 		{"enroll laptop", auth.RoleClient, "laptop", true},
-		{"enroll-agent", auth.RoleAgent, "", true},
-		{"enroll-agent builder one", auth.RoleAgent, "builder one", true},
+		{"enroll builder one", auth.RoleClient, "builder one", true},
 		// The label is returned as sent; it is checked, and trimmed, when the
 		// request is admitted, which refuses it with a reason
 		// (validEnrollmentLabel).
@@ -71,7 +70,7 @@ func TestParseEnrollmentCommand(t *testing.T) {
 		{"enroll ", auth.RoleClient, "", true},
 		{"enroll    ", auth.RoleClient, "   ", true},
 		{"enrollx", "", "", false},
-		{"enroll-agentx", "", "", false},
+		{"enroll-agent", "", "", false},
 		{"enroll-client", "", "", false},
 		{"enroll-admin", "", "", false},
 		{"provision", "", "", false},
@@ -111,8 +110,6 @@ func TestEnrollmentCommandLineNamesTheRole(t *testing.T) {
 	}{
 		{auth.RoleClient, "", "enroll"},
 		{auth.RoleClient, "laptop", "enroll laptop"},
-		{auth.RoleAgent, "", "enroll-agent"},
-		{auth.RoleAgent, "builder one", "enroll-agent builder one"},
 	} {
 		command, ok := enrollmentCommandLine(tt.role, tt.label)
 		if !ok || command != tt.command {
@@ -416,27 +413,6 @@ func TestEnrollment_Pending(t *testing.T) {
 	}
 	if len(requests) != 1 || requests[0] != fingerprint+" laptop" {
 		t.Errorf("recorded requests = %q", requests)
-	}
-}
-
-// The agent verb asks for the agent role, with its label.
-func TestEnrollment_AgentVerbAsksForTheAgentRole(t *testing.T) {
-	srv, _ := testServer(t)
-	var asked []string
-	setEnrollmentHooks(srv, EnrollmentHooks{Request: func(key ssh.PublicKey, role auth.Role, label, _ string) (bool, error) {
-		asked = append(asked, string(role)+" "+label)
-		return true, nil
-	}})
-	clientSigner, clientPub := generateClientKey(t)
-	output, exitCode, err := runEnrollmentSessionWithCommand(t, srv, clientSigner, "enroll-agent builder")
-	if err != nil || exitCode != 0 {
-		t.Fatalf("session = %q, exit %d, err %v", output, exitCode, err)
-	}
-	if want := "pending " + ssh.FingerprintSHA256(clientPub) + "\n"; output != want {
-		t.Errorf("output = %q, want %q", output, want)
-	}
-	if len(asked) != 1 || asked[0] != "agent builder" {
-		t.Errorf("requests = %q, want one agent request labeled builder", asked)
 	}
 }
 

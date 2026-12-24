@@ -271,17 +271,6 @@ func TestAnExistingKeyIsNotRecorded(t *testing.T) {
 	requireRefused(t, "an existing key", err, ErrorKeyDeleteRefused, "not created on this connection")
 }
 
-// Nothing is recorded for an agent, which deletes no key.
-func TestAnAgentsKeyIsNotRecorded(t *testing.T) {
-	service := Service{Runtime: setupProductRuntime(t)}
-	agent := agentContext()
-	set := &auth.SessionKeys{}
-	auth.IdentityFromContext(agent).SessionKeys = set
-	if address := generateAs(t, service, agent, "native.ed25519", nil, "agents"); holds(set, address) {
-		t.Fatal("an agent's key was recorded")
-	}
-}
-
 // contendedLock runs first what another holder of the lock did while its
 // taker waited.
 type contendedLock struct {

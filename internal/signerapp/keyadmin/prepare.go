@@ -4,7 +4,6 @@
 package keyadmin
 
 import (
-	"context"
 	"encoding/hex"
 	"fmt"
 
@@ -42,11 +41,9 @@ type PreparedGeneration struct {
 // store state, and returns nothing that can sign. Generation repeats every
 // check, so this result grants nothing. label is the label the generation
 // would record; it is checked here so the operator learns of a held label
-// before the review rather than after it. An agent's request is judged under
-// the agent rules, as its generation would be.
-func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params map[string]string, label string) (*PreparedGeneration, *Error) {
-	agent, err := checkGenerationRequest(ctx, label, params)
-	if err != nil {
+// before the review rather than after it.
+func (s Service) PrepareGenerateKey(keyType string, params map[string]string, label string) (*PreparedGeneration, *Error) {
+	if err := checkLabel(label); err != nil {
 		return nil, err
 	}
 	unlockMutation, lockErr := s.lockUnlockedMutation()
@@ -57,13 +54,13 @@ func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params 
 	if err := checkLabelFree(s.Runtime, label); err != nil {
 		return nil, err
 	}
-	return s.prepareLocked(keyType, params, agent)
+	return s.prepareLocked(keyType, params)
 }
 
 // prepareLocked runs generation's checks after the label's, and describes
 // the account the request would create. The caller holds the mutation lock.
-func (s Service) prepareLocked(keyType string, params map[string]string, agent bool) (*PreparedGeneration, *Error) {
-	creation, resolveErr := s.resolveCreation(keyType, params, agent)
+func (s Service) prepareLocked(keyType string, params map[string]string) (*PreparedGeneration, *Error) {
+	creation, resolveErr := s.resolveCreation(keyType, params)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}

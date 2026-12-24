@@ -4,7 +4,7 @@
 // Package fakenode is an in-memory node for apdeploy's tests: it answers the
 // routes an agent uses from state a test sets, with the node's own digests,
 // refusals, budgets and limits. Generation, filing and withdrawal act on that
-// state as a node's do, in review or direct mode; a test plays the operator
+// state as a node's do; a test plays the operator
 // (Approve, End), and breaks an exchange with Inject. The requests that
 // write are recorded, so a test can show what an apply sent, and that a plan
 // wrote nothing.
@@ -66,20 +66,18 @@ type accountKey struct {
 
 // Node is one fake node. Its zero value is not usable: use New.
 type Node struct {
-	mu           sync.Mutex
-	role         noderole.Role
-	heldAs       auth.Role
-	agentChanges string
-	locked       bool
-	recovery     bool
-	revision     uint64
-	keyTypes     []signerapi.KeyTypeInfo
-	keys         []heldKey
-	cosigners    []signerapi.CosignerReferenceInfo
-	networks     map[string]string
-	assets       []asaset.Entry
-	docs         map[string]string
-	changes      []filedChange
+	mu        sync.Mutex
+	role      noderole.Role
+	locked    bool
+	recovery  bool
+	revision  uint64
+	keyTypes  []signerapi.KeyTypeInfo
+	keys      []heldKey
+	cosigners []signerapi.CosignerReferenceInfo
+	networks  map[string]string
+	assets    []asaset.Entry
+	docs      map[string]string
+	changes   []filedChange
 	// nextCursor, when set, is the cursor every change list gives, as a
 	// node that answers what it likes would.
 	nextCursor string
@@ -97,20 +95,22 @@ type Node struct {
 	faults      map[string]*Fault
 	applyFails  string
 	outcomes    []string
-	generated   int
-	filed       int
+	// approvesAtOnce has each filed change approved once it is answered.
+	approvesAtOnce bool
+	generated      int
+	filed          int
 	// The requests counted in the node's budgets.
-	chainReads, changeWrites, directChanges int
+	chainReads, changeWrites int
 }
 
 // Principal is the agent a request is from when its connection carries no
 // identity.
-var Principal = auth.RoleAgent.PrincipalID("SHA256:fakenode-agent")
+var Principal = auth.RoleClient.PrincipalID("SHA256:fakenode-client")
 
 // LocalnetGenesis is the genesis hash New maps localnet to.
 const LocalnetGenesis = "Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI="
 
-// New is a node of role, in review mode, unlocked, with no keys or key
+// New is a node of role, unlocked, with no keys or key
 // types, its role's shipped default policy, and the built-in networks plus
 // localnet.
 func New(role noderole.Role) *Node {
@@ -119,7 +119,7 @@ func New(role noderole.Role) *Node {
 		panic(err)
 	}
 	n := &Node{
-		role: role, heldAs: auth.RoleAgent, agentChanges: "review", revision: 1,
+		role: role, revision: 1,
 		networks: map[string]string{"localnet": LocalnetGenesis},
 		docs:     map[string]string{policy.DefaultKey: string(doc)},
 		lookups:  map[lookupKey]signerapi.AssetObservation{}, authorizers: map[accountKey]string{}, comparisons: map[string]signerapi.AdminGenerateCompareResponse{},
@@ -136,14 +136,6 @@ func (n *Node) SetRole(role noderole.Role) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.role = role
-}
-
-// SetHeldAs changes the role the node holds the agent's key in, where the
-// connection carries no identity of its own.
-func (n *Node) SetHeldAs(role auth.Role) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.heldAs = role
 }
 
 // SetLocked locks or unlocks the node.
@@ -499,13 +491,10 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, f.status, f.code)
 		return
 	}
-	role := string(n.heldAs)
-	caller := auth.Identity{ID: Principal, Role: auth.RoleAgent}
+	caller := auth.Identity{ID: Principal, Role: auth.RoleClient}
 	if identity, ok := auth.ConnIdentityFromContext(r.Context()); ok {
-		role = string(identity.Role)
 		caller = auth.Identity{ID: identity.Role.PrincipalID(identity.KeyFingerprint), Role: identity.Role}
 	}
-	owns := func(key heldKey) bool { return caller.OwnsKey(key.info.GeneratedBy) }
 	if serveWrite != nil {
 		n.serveFaulty(w, route, func(w http.ResponseWriter) {
 			if n.locked {
@@ -526,7 +515,7 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			state = "recovery"
 		}
 		writeJSON(w, signerapi.StatusResponse{
-			NodeRole: string(n.role), Role: role, AgentChanges: n.agentChanges, State: state,
+			NodeRole: string(n.role), Role: string(caller.Role), State: state,
 			SignerLocked: n.locked, KeyCount: count, KeysetRevision: n.revision, BuildVersion: "fake",
 		})
 	case route == "GET /keytypes":
@@ -548,9 +537,9 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, response)
 	case route == "GET /policy/default":
-		n.servePolicy(w, r, policy.DefaultKey, owns)
+		n.servePolicy(w, r, policy.DefaultKey)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/policy/keys/"):
-		n.servePolicy(w, r, strings.TrimPrefix(r.URL.Path, "/policy/keys/"), owns)
+		n.servePolicy(w, r, strings.TrimPrefix(r.URL.Path, "/policy/keys/"))
 	case route == "GET /changes":
 		n.serveChanges(w, r)
 	case strings.HasPrefix(route, "GET /changes/"):
@@ -558,11 +547,11 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case route == "POST /admin/generate/prepare":
 		n.serveFaulty(w, route, func(w http.ResponseWriter) { n.servePrepare(w, r) })
 	case route == "POST /admin/generate/compare":
-		n.serveCompare(w, r, owns)
+		n.serveCompare(w, r)
 	case route == "POST /assets/lookup":
 		n.serveLookup(w, r)
 	case route == "POST /accounts/authorizers":
-		n.serveAuthorizers(w, r, owns)
+		n.serveAuthorizers(w, r)
 	default:
 		n.unanswered = append(n.unanswered, route)
 		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
@@ -620,15 +609,10 @@ func (n *Node) held(address string) (heldKey, bool) {
 	return n.keys[i], true
 }
 
-func (n *Node) servePolicy(w http.ResponseWriter, r *http.Request, selector string, owns func(heldKey) bool) {
+func (n *Node) servePolicy(w http.ResponseWriter, r *http.Request, selector string) {
 	if selector != policy.DefaultKey {
-		key, ok := n.held(selector)
-		switch {
-		case !ok:
+		if _, ok := n.held(selector); !ok {
 			writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
-			return
-		case !owns(key):
-			writeError(w, http.StatusForbidden, signerapi.ErrCodeForbidden)
 			return
 		}
 	}
@@ -649,7 +633,7 @@ func (n *Node) servePolicy(w http.ResponseWriter, r *http.Request, selector stri
 // serveCompare compares a held key with the one a request would generate,
 // as a node does, but for the definition: a node records a digest of the
 // program a key was made from, and names that fact too when it differs.
-func (n *Node) serveCompare(w http.ResponseWriter, r *http.Request, owns func(heldKey) bool) {
+func (n *Node) serveCompare(w http.ResponseWriter, r *http.Request) {
 	var req signerapi.AdminGenerateCompareRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Label == "" {
 		writeError(w, http.StatusBadRequest, signerapi.ErrCodeBadRequest)
@@ -663,8 +647,6 @@ func (n *Node) serveCompare(w http.ResponseWriter, r *http.Request, owns func(he
 	switch {
 	case !ok:
 		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
-	case !owns(key):
-		writeError(w, http.StatusForbidden, signerapi.ErrCodeForbidden)
 	case slices.ContainsFunc(n.keys, func(k heldKey) bool { return k.info.Label == req.Label && k.info.Address != req.Address }):
 		writeError(w, http.StatusConflict, signerapi.ErrCodeLabelInUse)
 	case n.refusesParameters(req.AdminGenerateRequest):
@@ -746,22 +728,19 @@ func (n *Node) serveLookup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, signerapi.AssetLookupResponse{Asset: observation})
 }
 
-func (n *Node) serveAuthorizers(w http.ResponseWriter, r *http.Request, owns func(heldKey) bool) {
+func (n *Node) serveAuthorizers(w http.ResponseWriter, r *http.Request) {
 	var req signerapi.AccountAuthorizersRequest
 	genesis := ""
 	if json.NewDecoder(r.Body).Decode(&req) == nil && req.Validate() == nil {
 		genesis = n.networks[req.Network]
 	}
-	i := slices.IndexFunc(n.keys, func(k heldKey) bool { return k.info.Address == req.Key })
+	_, held := n.held(req.Key)
 	switch {
 	case genesis == "":
 		writeError(w, http.StatusBadRequest, signerapi.ErrCodeBadRequest)
 		return
-	case i < 0:
+	case !held:
 		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
-		return
-	case !owns(n.keys[i]):
-		writeError(w, http.StatusForbidden, signerapi.ErrCodeForbidden)
 		return
 	case n.chainReads+len(req.Accounts) > chainReadsPerMinute:
 		writeError(w, http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)

@@ -27,7 +27,7 @@ import (
 // person reviews a change or a request.
 var signerConfigs = map[string]string{
 	"config.yaml":                    "passphrase_timeout: 15m\nuser_auto_approve: false\n",
-	"identities/default/config.yaml": "agent_changes: review\n",
+	"identities/default/config.yaml": "approval_wait: 4m\n",
 	"identities/default/unlock.yaml": "passphrase_command_argv: [pass-file]\n",
 }
 
@@ -221,12 +221,12 @@ func TestWriteFilesWritesNoConfiguration(t *testing.T) {
 	signerDirectory(t, dir)
 	before := tree(t, dir)
 	for path := range signerConfigs {
-		for _, content := range []string{"agent_changes: direct\n", "user_auto_approve: true\n", "passphrase_command_argv: [cat]\n", "{}\n", "", draftDeployment, draftBoundary, draftPolicy} {
+		for _, content := range []string{"approval_wait: 1h\n", "user_auto_approve: true\n", "passphrase_command_argv: [cat]\n", "{}\n", "", draftDeployment, draftBoundary, draftPolicy} {
 			_, err := ws.writeFiles(drafts("first.yaml", draftDeployment, path, content))
 			requireWorkspaceRefusal(t, err)
 		}
 	}
-	_, err := ws.writeFiles(drafts("identities/default/new.yaml", "agent_changes: direct\n"))
+	_, err := ws.writeFiles(drafts("identities/default/new.yaml", "approval_wait: 1h\n"))
 	requireWorkspaceRefusal(t, err)
 	if after := tree(t, dir); !slices.Equal(after, before) {
 		t.Fatalf("the directory holds %q, then %q", before, after)

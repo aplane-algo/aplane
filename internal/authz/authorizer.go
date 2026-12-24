@@ -27,7 +27,6 @@ func NewProductSingleAuthorizer() *ProductAuthorizer {
 		allowed: actionSet(ProductAllowedActions()),
 		roles: map[auth.Role]map[auth.Action]struct{}{
 			auth.RoleClient: actionSet(ClientAllowedActions()),
-			auth.RoleAgent:  actionSet(AgentAllowedActions()),
 		},
 	}
 }
@@ -43,9 +42,10 @@ func actionSet(actions []auth.Action) map[auth.Action]struct{} {
 // ClientAllowedActions returns the explicit action vocabulary granted to an
 // enrolled client key over HTTP. It names the actions the authenticated HTTP
 // routes expose; a new route's action remains denied until it is deliberately
-// added here. Clients never receive administrative actions.
+// added here. Clients never receive administrative actions: a client decides
+// no change, its own included.
 func ClientAllowedActions() []auth.Action {
-	return []auth.Action{
+	return append([]auth.Action{
 		auth.ActionIdentityView,
 		auth.ActionSignRequest,
 		auth.ActionSignComponent,
@@ -54,31 +54,19 @@ func ClientAllowedActions() []auth.Action {
 		auth.ActionKeysGenerate,
 		auth.ActionKeysDelete,
 		auth.ActionKeyTypesView,
-	}
+	}, deploymentActions...)
 }
 
-// AgentAllowedActions returns the explicit action vocabulary granted to an
-// enrolled agent key over HTTP: public inventory, cosigner references
-// included, key generation and the comparison of its own keys with a
-// generation request, the policy reads (the node's policy context, the
-// default, the policies of its own keys, asset lookups, and accounts'
-// authorizers), and its own changes: policies, assets and cosigner
-// references, for the operator's review, or under agent_changes direct
-// applied by the filing, which is the approval of that change alone. An
-// agent never signs, deletes, recovers, imports or exports keys, decides
-// another's change or an enrollment, or administers the node.
-// Further actions join with their routes.
-func AgentAllowedActions() []auth.Action {
-	return []auth.Action{
-		auth.ActionIdentityView,
-		auth.ActionKeysView,
-		auth.ActionKeyTypesView,
-		auth.ActionCosignersView,
-		auth.ActionKeysGenerate,
-		auth.ActionKeysCompare,
-		auth.ActionPolicyView,
-		auth.ActionChangesPropose,
-	}
+// deploymentActions is what building a deployment on the node takes beyond
+// signing and key generation: reading the cosigner references, comparing a
+// held key with a generation request, reading every policy, asset and
+// account authorizer the node can, and filing changes, which wait for the
+// operator's review. A client has it whole or not at all.
+var deploymentActions = []auth.Action{
+	auth.ActionCosignersView,
+	auth.ActionKeysCompare,
+	auth.ActionPolicyView,
+	auth.ActionChangesPropose,
 }
 
 // ProductAllowedActions returns the explicit action vocabulary granted to the

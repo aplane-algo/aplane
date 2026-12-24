@@ -1,7 +1,7 @@
 PLAN    No writes    1 node    4 keys    0 references    0 assets    2 rekeys
 
-NODE   ROLE    READ  STATE     CHANGES  ROUNDS  ENDPOINT
-vault  signer  ok    unlocked  review   0       vault ssh://vault:PORT
+NODE   ROLE    READ  STATE     ROUNDS  ENDPOINT
+vault  signer  ok    unlocked  0       vault ssh://vault:PORT
 
 NETWORK  GENESIS                                       AGREED BY
 mainnet  wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  vault
