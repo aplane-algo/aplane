@@ -39,6 +39,14 @@ func (d *Deployer) clientNames() (*clientNames, error) {
 	}, nil
 }
 
+// Networks are those networks_allowed lists, or without it those configured.
+func (n *clientNames) Networks() []string {
+	if len(n.config.NetworksAllowed) > 0 {
+		return slices.Compact(slices.Sorted(slices.Values(n.config.NetworksAllowed)))
+	}
+	return slices.Sorted(maps.Keys(n.config.Networks))
+}
+
 func (n *clientNames) CheckNetwork(network string) error {
 	_, configured := n.config.Networks[network]
 	if !configured && !config.IsReservedNetworkID(network) {

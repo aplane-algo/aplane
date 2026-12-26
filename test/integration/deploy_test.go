@@ -17,6 +17,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/cache"
+	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/deployapp"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -67,7 +68,13 @@ func (c *spendingClient) mayDeploy(node, setting string) {
 // write describes the network, on the world's chain.
 func (n *network) write(statements string) {
 	n.w.t.Helper()
-	text := fmt.Sprintf("aplane network v1\nnetwork %s\nsigner %s\n%s", n.w.network, signerName, statements)
+	n.writeOn(n.w.network, statements)
+}
+
+// writeOn is write for the networks named.
+func (n *network) writeOn(networks, statements string) {
+	n.w.t.Helper()
+	text := fmt.Sprintf("aplane network v1\nnetwork %s\nsigner %s\n%s", networks, signerName, statements)
 	if err := os.WriteFile(n.file, []byte(text), 0o600); err != nil {
 		n.w.t.Fatal(err)
 	}
@@ -343,6 +350,74 @@ east, west fee at most 0.02 algo
 	if _, err := n.alone("control", n.freeze(allowed), west); err == nil {
 		t.Fatal("control signed a payment of an account that needs second")
 	}
+}
+
+// allowNetworks sets networks_allowed in the client's config.yaml, from the
+// world's own network alone.
+func (n *network) allowNetworks(networks ...string) {
+	n.w.t.Helper()
+	path := filepath.Join(n.dir, "config.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		n.w.t.Fatal(err)
+	}
+	old := "networks_allowed: [" + n.w.network + "]"
+	if !strings.Contains(string(data), old) {
+		n.w.t.Fatalf("%s has no line %q", path, old)
+	}
+	text := strings.Replace(string(data), old, "networks_allowed: ["+strings.Join(networks, ", ")+"]", 1)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		n.w.t.Fatal(err)
+	}
+}
+
+// A file for two networks makes one account, whose rules hold on both, and each
+// line that names a network on that one alone. The mainnet payments are signed,
+// and never sent.
+func TestDeployOnSeveralNetworks(t *testing.T) {
+	w := newDeployWorld(t)
+	w.addNode(signerName, "signer")
+	w.addNode("control", "cosigner")
+	n := w.newNetwork("control")
+	n.allowNetworks(w.network, "mainnet")
+	n.writeOn("*", `cosigner control
+account hot, far : ed25519, unrestricted
+account pool     : falcon, bounded
+pool may send algo to hot
+pool may send algo to far on mainnet
+pool needs control for payments
+control refuses over 0.5 algo from pool on `+w.network+`
+control refuses over 0.2 algo from pool on mainnet
+pool may be rekeyed only to home
+pool fee at most 0.02 algo
+`)
+	n.deploy()
+	n.status(deployapp.StateConverged)
+
+	hot, far, pool := n.key(signerName, "hot"), n.key(signerName, "far"), n.key(signerName, "pool")
+	n.ownsListed(pool)
+	n.owns(hot)
+	w.fund(2_000_000, pool)
+	n.pays(payment{pool, hot, 500_000, "control"})
+	n.refused(payment{pool, hot, 500_001, "control"}, policy.MaxAlgoPaymentExceededRuleID)
+
+	// Each node alone holds pool to its rules.
+	requireSigned := func(p payment, bySigner, byCosigner bool) {
+		t.Helper()
+		group := n.freeze(p)
+		for node, want := range map[string]bool{signerName: bySigner, "control": byCosigner} {
+			if _, err := n.alone(node, group, pool); (err == nil) != want {
+				t.Fatalf("%s on %s of %+v = %v, want it signed: %t", node, n.genesisHash(), p, err, want)
+			}
+		}
+	}
+	requireSigned(payment{pool, far, 100_000, "control"}, false, false)
+	n.genesis = config.AlgorandMainnetGenesisHash
+	requireSigned(payment{pool, far, 100_000, "control"}, true, true)
+	requireSigned(payment{pool, hot, 200_000, "control"}, true, true)
+	requireSigned(payment{pool, hot, 200_001, "control"}, true, false)
+	n.genesis = config.AlgorandBetanetGenesisHash
+	requireSigned(payment{pool, hot, 100_000, "control"}, false, false)
 }
 
 // A cosigner signs a treasury's payments up to a limit, and no rekey of a mesh

@@ -206,6 +206,8 @@ are in `deploy_world_test.go`:
   the mesh, refusals outside it, and a recovery that a later status leaves alone
 - `TestDeployTwoCosigners`: each account spends with its own cosigner up to its
   limit, and another cosigner's signature does not stand in for it
+- `TestDeployOnSeveralNetworks`: one file for two networks makes one account, and
+  each node holds it to its rules on both, and signs for no other network
 - `TestDeployCosignedNetwork`: a treasury with a limit, and a mesh whose exits
   the cosigner's policy opens one at a time
 - `TestDeployTakesUpWhereItStopped`: an interrupted apply, a change gone stale,

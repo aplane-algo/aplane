@@ -229,6 +229,8 @@ type Op struct {
 	// Problems are a policies operation's local check: what the node would
 	// refuse (errors), then its advisories (warnings).
 	Problems []policyauthor.Problem
+	// Network is the network a rekey is on.
+	Network string
 	// Review is how a rekey's signer meets it: its policy's outcome and
 	// rule.
 	Review string

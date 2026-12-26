@@ -1,0 +1,48 @@
+mainnet, testnet, localnet vault [control]
+a: ed25519 anchor, guarded by falcon
+  may pay only b [program]
+  sends algo to b [policy]
+  sends usdc (31566704 on mainnet, 10458941 on testnet) to b on testnet and mainnet [policy]
+  sends nothing else [policy]
+  may opt in to usdc (31566704 on mainnet, 10458941 on testnet) only [policy]
+  may be rekeyed only to cash [program]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+b: ed25519 anchor, guarded by falcon
+  may pay only a [program]
+  sends algo to a, and nothing else [policy]
+  may opt in to usdc (31566704 on mainnet, 10458941 on testnet) only [policy]
+  may be rekeyed only to cash [program]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+pool: falcon, bounded
+  may pay only cash [program]
+  sends algo and usdc (31566704 on mainnet, 10458941 on testnet) to cash on mainnet and testnet [policy]
+  sends 7 (on localnet) to cash on localnet [policy]
+  sends nothing else [policy]
+  may opt in to usdc (31566704 on mainnet, 10458941 on testnet) and 7 (on localnet) only [policy]
+  needs control to sign every payment and opt-in too [program]
+  control signs no payment over 2.5 usdc (31566704 on mainnet, 10458941 on testnet) on mainnet and testnet [cosigner]
+  control signs no payment over 1 algo on mainnet [cosigner]
+  control signs no payment over 50 algo on testnet [cosigner]
+  may be rekeyed to any address, if control signs the rekey too [program]
+  control signs no rekey [cosigner]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+till: falcon, bounded
+  may pay anyone [program]
+  sends algo to anyone [policy]
+  sends gold (246516580 on mainnet) to anyone on mainnet [policy]
+  sends nothing else [policy]
+  may opt in to gold (246516580 on mainnet) only [policy]
+  needs control to sign every payment and opt-in too [program]
+  control signs no payment over 1 algo [cosigner]
+  may never be rekeyed [program]
+  pays at most 0.02 ALGO in fees on a transaction [program]
+  makes no close-out, clawback or other type of transaction [program]
+cash: falcon, unrestricted
+  follows vault's default policy: each transaction is as its operator decides []
+  a and b may be rekeyed to it, and then follow its rules, not their own []
+The rules of a and b are not in force until each is rekeyed to its guard, on each network. Until then its own key can do anything the signer's default policy lets it.
+Without control, nothing can leave pool and till. If its keys are lost, so is what is there: have its operator back it up before you fund the account.
+Only a payment of pool and till has a limit on its amount, and only of the assets and on the networks named with it. Several payments can add up to more. A payment these rules allow still meets the signer's approval, as its operator set it.

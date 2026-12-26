@@ -22,7 +22,11 @@ var heldBy = map[netlang.Holder]string{
 }
 
 func renderDescription(w io.Writer, d netlang.Description) {
-	writef(w, "Network %s, signer %s", d.Network, d.Signer)
+	label := "Network"
+	if len(d.Networks) > 1 {
+		label = "Networks"
+	}
+	writef(w, "%s %s, signer %s", label, strings.Join(d.Networks, ", "), d.Signer)
 	if len(d.Cosigners) > 0 {
 		writef(w, ", cosigned by %s", strings.Join(d.Cosigners, ", "))
 	}

@@ -578,8 +578,8 @@ func (d *Deployment) parseRekeys(entries []rekeyEntry, ps *problems) {
 	for _, node := range d.Nodes {
 		if count := onNode[node.Name]; count > MaxNodeRekeys {
 			ps.add("rekeys", CodeTooManyRekeys,
-				"%d accounts are rekeyed to keys on %s, more than %d: the node reads who authorizes at most %d accounts a minute, so no run could confirm them all; split the deployment, one file for at most %d of them",
-				count, node.Name, MaxNodeRekeys, MaxNodeRekeys, MaxNodeRekeys)
+				"%d rekeys go to keys on %s, more than %d, counting an account once for each network: the node reads who authorizes at most %d accounts a minute, so no run could confirm them all; split the deployment by account, with all of an account's networks in one file",
+				count, node.Name, MaxNodeRekeys, MaxNodeRekeys)
 		}
 	}
 	for i, rekey := range d.Rekeys {

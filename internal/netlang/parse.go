@@ -106,16 +106,25 @@ func (k Kind) ruled() bool { return k == KindFalconBounded || k == KindAnchor }
 // file is a parsed network file: its statements, checked one by one and not
 // yet together.
 type file struct {
-	network, signer named
-	cosigners       []named
-	accounts        []*account
-	byName          map[string]*account
-	sends           []sendStatement
-	rekeys          []rekeyStatement
-	fees            []feeStatement
-	needs           []needStatement
-	caps            []capStatement
-	exits           []exitStatement
+	networks  networksStatement
+	signer    named
+	cosigners []named
+	accounts  []*account
+	byName    map[string]*account
+	sends     []sendStatement
+	rekeys    []rekeyStatement
+	fees      []feeStatement
+	needs     []needStatement
+	caps      []capStatement
+	exits     []exitStatement
+}
+
+// networksStatement says which networks the file is for.
+type networksStatement struct {
+	line  int
+	names []string
+	// every is set for every network the client uses, which names leaves out.
+	every bool
 }
 
 // named is a name and the line that gives it.
@@ -136,6 +145,8 @@ type sendStatement struct {
 	to       []string
 	eachOne  bool // to each other
 	toAnyone bool
+	// networks are those it is for, or empty for every one of the file's.
+	networks []string
 }
 
 type rekeyStatement struct {
@@ -167,6 +178,8 @@ type capStatement struct {
 	amount   string
 	asset    string
 	accounts []string
+	// networks are those it is for, or empty for every one of the file's.
+	networks []string
 }
 
 // exitStatement says where a cosigner lets accounts be rekeyed.
@@ -182,17 +195,17 @@ type exitStatement struct {
 var reserved = []string{"account", "algo", "anyone", "aplane", "cosigner", "each", "network", "signer"}
 
 // StatementForms are the language's statements, a line each.
-const StatementForms = `  network NAME
+const StatementForms = `  network NAMES | *
   signer NODE
   cosigner NODE
   account NAMES : ed25519, unrestricted | falcon, unrestricted | falcon, bounded | ed25519 anchor, guarded by falcon
-  NAMES may send ASSETS to NAMES | each other | anyone
+  NAMES may send ASSETS to NAMES | each other | anyone [on NETWORKS]
   NAMES may be rekeyed only to NAMES
   NAMES may never be rekeyed
   NAMES may be rekeyed anywhere with COSIGNER
   NAMES fee at most N algo
   NAMES needs COSIGNER for payments
-  COSIGNER refuses over N ASSET from NAMES
+  COSIGNER refuses over N ASSET from NAMES [on NETWORKS]
   COSIGNER allows NAMES to be rekeyed to NAMES`
 
 // parse reads a network file's statements.
@@ -266,7 +279,7 @@ func (s *statement) fail(format string, args ...any) { s.problems.add(s.line, fo
 func (s *statement) read() bool {
 	switch s.words[0] {
 	case "network":
-		return s.only(&s.file.network, apconfig.ValidateNetworkID)
+		return s.networks()
 	case "signer":
 		return s.only(&s.file.signer, apconfig.ValidateClientEndpointAlias)
 	case "cosigner":
@@ -332,6 +345,55 @@ func (s *statement) only(into *named, check func(string) error) bool {
 	return true
 }
 
+// networks reads the file's networks: their names, or * for every one.
+func (s *statement) networks() bool {
+	names, rest, ok := list(s.words[1:])
+	if !ok || len(rest) > 0 {
+		return false
+	}
+	read := networksStatement{line: s.line, names: names}
+	if slices.Equal(names, []string{"*"}) {
+		read.names, read.every = nil, true
+	}
+	if !s.networkNames(read.names) {
+		return true
+	}
+	if earlier := s.file.networks.line; earlier != 0 {
+		s.fail("line %d already says the network: name several in one line, with commas between them", earlier)
+		return true
+	}
+	s.file.networks = read
+	return true
+}
+
+// on reads the end of a line that may be for some networks only: nothing, or on
+// NETWORKS.
+func on(words []string) ([]string, bool) {
+	if len(words) == 0 {
+		return nil, true
+	}
+	if !starts(words, "on") {
+		return nil, false
+	}
+	networks, rest, ok := list(words[1:])
+	return networks, ok && len(rest) == 0
+}
+
+// networkNames reports whether names can name networks, each once.
+func (s *statement) networkNames(names []string) bool {
+	for i, name := range names {
+		if err := apconfig.ValidateNetworkID(name); err != nil {
+			s.fail("%v", err)
+			return false
+		}
+		if slices.Contains(names[:i], name) {
+			s.fail("network %s is named twice", name)
+			return false
+		}
+	}
+	return true
+}
+
 // cosigner reads a cosigner's line, which a file may have several of.
 func (s *statement) cosigner() bool {
 	var node named
@@ -353,16 +415,22 @@ func (s *statement) cosigner() bool {
 	return true
 }
 
-// refuses reads N ASSET from NAMES.
+// refuses reads N ASSET from NAMES, for some networks or all.
 func (s *statement) refuses(cosigner string, rest []string) bool {
 	if len(rest) < 4 || rest[2] != "from" {
 		return false
 	}
 	accounts, after, ok := list(rest[3:])
-	if !ok || len(after) > 0 {
+	if !ok {
 		return false
 	}
-	s.file.caps = append(s.file.caps, capStatement{line: s.line, cosigner: cosigner, amount: rest[0], asset: rest[1], accounts: accounts})
+	networks, ok := on(after)
+	if !ok {
+		return false
+	}
+	if s.networkNames(networks) {
+		s.file.caps = append(s.file.caps, capStatement{line: s.line, cosigner: cosigner, amount: rest[0], asset: rest[1], accounts: accounts, networks: networks})
+	}
 	return true
 }
 
@@ -411,17 +479,19 @@ func (s *statement) send(from, rest []string) bool {
 		return false
 	}
 	statement := sendStatement{line: s.line, from: from, assets: assets}
-	switch rest = rest[1:]; {
-	case slices.Equal(rest, []string{"each", "other"}):
-		statement.eachOne = true
-	case slices.Equal(rest, []string{"anyone"}):
+	if starts(rest, "to", "each", "other") {
+		statement.eachOne, rest = true, rest[3:]
+	} else if statement.to, rest, ok = list(rest[1:]); !ok {
+		return false
+	} else if slices.Equal(statement.to, []string{"anyone"}) {
 		statement.toAnyone = true
-	default:
-		if statement.to, rest, ok = list(rest); !ok || len(rest) > 0 {
-			return false
-		}
 	}
-	s.file.sends = append(s.file.sends, statement)
+	if statement.networks, ok = on(rest); !ok {
+		return false
+	}
+	if s.networkNames(statement.networks) {
+		s.file.sends = append(s.file.sends, statement)
+	}
 	return true
 }
 

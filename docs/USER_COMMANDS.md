@@ -1201,9 +1201,10 @@ deploy finish <file.net>
 
 `deploy` uses the endpoints of `endpoints list`, each over a connection of its
 own, so it needs no `connect` first. The rekeys of `finish` are the exception:
-they need `apshell` connected to the file's signer and on its network, and
-`simulate` off. Each node must have your key enrolled
-(`enroll`) and "may deploy" turned on for it by its operator, with
+they need `apshell` connected to the file's signer and on a network of the file,
+and `simulate` off. In a file for several networks, `finish` makes the rekeys of
+the network `apshell` is on, and says where others are left. Each node must have
+your key enrolled (`enroll`) and "may deploy" turned on for it by its operator, with
 [`apadmin clients deploy on`](#apadmin-clients). `plan` and `status` name each
 node that lacks either.
 

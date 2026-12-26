@@ -387,11 +387,25 @@ func TestNetworkNamesComeFromApshell(t *testing.T) {
 			}
 		})
 	}
+	// * is what networks_allowed lists, or without it what is configured.
+	const configured = "networks:\n  localnet: {algod: {server: \"http://127.0.0.1:4001\"}}\n  mainnet: {algod: {server: \"https://mainnet.example\"}}\n"
+	for text, want := range map[string][]string{
+		"network: mainnet\n" + configured:                                       {"localnet", "mainnet"},
+		"network: mainnet\nnetworks_allowed: [testnet, mainnet]\n" + configured: {"mainnet", "testnet"},
+	} {
+		d, file := networkFile(t, "aplane network v1\nnetwork *\nsigner vault\naccount x : falcon, unrestricted\n")
+		if err := os.WriteFile(filepath.Join(d.dataDir, "config.yaml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if shown, err := d.Show(file); err != nil || !slices.Equal(shown.Networks, want) {
+			t.Fatalf("Show() of * with %q = %+v, %v", text, shown, err)
+		}
+	}
 	d, file := networkFile(t, strings.NewReplacer("network mainnet", "network private", "usdc", "31566704").Replace(meshNetwork))
 	if err := os.WriteFile(filepath.Join(d.dataDir, "config.yaml"), []byte("network: private\nnetworks:\n  private: {algod: {server: \"http://127.0.0.1:4001\"}}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if shown, err := d.Show(file); err != nil || shown.Network != "private" {
+	if shown, err := d.Show(file); err != nil || !slices.Equal(shown.Networks, []string{"private"}) {
 		t.Fatalf("Show() on a configured network = %+v, %v", shown, err)
 	}
 }

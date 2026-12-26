@@ -19,6 +19,7 @@ import (
 // names are a client's, with nothing saved but USDC.
 type names struct{}
 
+func (names) Networks() []string                   { return []string{"mainnet"} }
 func (names) CheckNetwork(string) error            { return nil }
 func (names) Alias(string) (string, bool)          { return "", false }
 func (names) Set(name string) ([]string, error)    { return nil, fmt.Errorf("no set @%s", name) }

@@ -6,8 +6,11 @@ package netlang
 import (
 	"cmp"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -15,23 +18,70 @@ import (
 	"github.com/aplane-algo/aplane/internal/keylabel"
 )
 
-// Asset is an asset a file names: ALGO, with ID 0, or an ASA.
+// Asset is ALGO, or an ASA, whose ID is another on each network.
 type Asset struct {
-	ID uint64
 	// Name is how the file names it.
 	Name string
+	// IDs are an ASA's IDs by network, and nil for ALGO.
+	IDs map[string]uint64
 }
 
-func (a Asset) String() string {
-	if a.ID == 0 || a.Name == fmt.Sprint(a.ID) {
+func (a Asset) isAlgo() bool { return a.IDs == nil }
+
+// sameOn reports whether a and other are one asset on network.
+func (a Asset) sameOn(other Asset, network string) bool {
+	if a.isAlgo() || other.isAlgo() {
+		return a.isAlgo() && other.isAlgo()
+	}
+	id, ok := a.IDs[network]
+	otherID, otherOK := other.IDs[network]
+	return ok && otherOK && id == otherID
+}
+
+// addAsset adds the ASA asset to assets, on the networks where they lack it.
+func addAsset(assets []Asset, asset Asset) []Asset {
+	asset.IDs = maps.Clone(asset.IDs)
+	maps.DeleteFunc(asset.IDs, func(network string, id uint64) bool {
+		return slices.ContainsFunc(assets, func(x Asset) bool { return x.IDs[network] == id })
+	})
+	if len(asset.IDs) == 0 {
+		return assets
+	}
+	if i := slices.IndexFunc(assets, func(x Asset) bool { return x.Name == asset.Name }); i >= 0 {
+		maps.Copy(assets[i].IDs, asset.IDs)
+		return assets
+	}
+	return append(assets, asset)
+}
+
+func (a Asset) String() string { return a.text(len(a.IDs) > 1) }
+
+// text is the asset with its ID, or with its ID on each network it has.
+func (a Asset) text(byNetwork bool) string {
+	var ids []string
+	for _, network := range slices.Sorted(maps.Keys(a.IDs)) {
+		id := strconv.FormatUint(a.IDs[network], 10)
+		if id == a.Name {
+			id = ""
+		}
+		if byNetwork {
+			id = strings.TrimSpace(id + " on " + network)
+		}
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
 		return a.Name
 	}
-	return fmt.Sprintf("%s (%d)", a.Name, a.ID)
+	return fmt.Sprintf("%s (%s)", a.Name, strings.Join(ids, ", "))
 }
 
 // Names looks up what a file names outside itself: apshell's aliases, sets,
 // assets and networks.
 type Names interface {
+	// Networks returns every network the client uses.
+	Networks() []string
 	// CheckNetwork refuses a network the client does not know.
 	CheckNetwork(network string) error
 	// Alias returns the address alias name stands for.
@@ -64,14 +114,17 @@ type Send struct {
 	Assets []Asset
 	// To is who receives it, in the file's order, or empty for anyone.
 	To []Party
+	// Networks are those it may send it on, in the file's order.
+	Networks []string
 }
 
 // Cap is the most of an asset a cosigner signs for in one payment.
 type Cap struct {
 	Asset Asset
-	// Text is the amount as the file gives it, and Units in base units.
+	// Text is the amount as the file gives it, and Units in the asset's base
+	// units on each network the limit is for.
 	Text  string
-	Units uint64
+	Units map[string]uint64
 }
 
 // Account is a declared account and all that the file says of it.
@@ -130,7 +183,8 @@ func (a *Account) Guard() string {
 
 // Network is a compiled network file.
 type Network struct {
-	Name string
+	// Networks are the networks it is on, in the file's order.
+	Networks []string
 	// Signer is the signer's endpoint alias.
 	Signer   string
 	Accounts []*Account
@@ -172,7 +226,7 @@ func Check(data []byte, names Names) (*Network, Problems) {
 	}
 	c := &compiler{
 		file: f, names: names, resolved: map[string][]string{}, accounts: map[string]*Account{},
-		network: &Network{Name: f.network.name, Signer: f.signer.name, cosignerNodes: map[string]string{}},
+		network: &Network{Networks: f.networks.names, Signer: f.signer.name, cosignerNodes: map[string]string{}},
 	}
 	c.compile()
 	slices.SortStableFunc(c.problems, func(x, y Problem) int { return cmp.Compare(x.Line, y.Line) })
@@ -254,13 +308,35 @@ func (c *compiler) compile() {
 	slices.SortFunc(c.network.Names, func(x, y ResolvedName) int { return strings.Compare(x.Name, y.Name) })
 }
 
-// declare checks the network and the signer, and makes every account.
-func (c *compiler) declare() {
-	if network := c.file.network; network.line == 0 {
+// declareNetworks checks the networks, and looks up which every one is.
+func (c *compiler) declareNetworks() {
+	networks := c.file.networks
+	if networks.line == 0 {
 		c.lacks(0, "", "the network", "the network is missing: add a line such as: network mainnet")
-	} else if err := c.names.CheckNetwork(network.name); err != nil {
-		c.fail(network.line, "%v", err)
+		return
 	}
+	if networks.every {
+		c.network.Networks = c.names.Networks()
+		if len(c.network.Networks) == 0 {
+			c.fail(networks.line, "config.yaml has no network for * to stand for")
+		}
+		for _, a := range c.file.accounts {
+			if a.kind == KindAnchor {
+				c.fail(networks.line, "%s is an anchor, which takes a rekey on each network: name them in place of *", a.name)
+				return
+			}
+		}
+	}
+	for _, network := range c.network.Networks {
+		if err := c.names.CheckNetwork(network); err != nil {
+			c.fail(networks.line, "%v", err)
+		}
+	}
+}
+
+// declare checks the networks and the signer, and makes every account.
+func (c *compiler) declare() {
+	c.declareNetworks()
 	if c.file.signer.line == 0 {
 		c.lacks(0, "", "the signer", "the signer is missing: add a line such as: signer NODE")
 	}
@@ -339,16 +415,44 @@ func (c *compiler) capPayments(statement capStatement) {
 	if !c.declared(statement.line, statement.cosigner) {
 		return
 	}
-	asset, ok := c.asset(statement.line, statement.asset)
+	networks, ok := c.networksOf(statement.line, statement.networks)
 	if !ok {
 		return
 	}
+	asset, ok := c.asset(statement.line, statement.asset, networks)
+	if !ok || len(c.network.Networks) == 0 {
+		return // Without the network, which is said to be missing, no send has one.
+	}
+	for _, a := range c.subjects(statement.line, statement.accounts) {
+		on := a.sendsOn(asset, networks)
+		switch {
+		case !a.CosignedPayments || a.Cosigner != statement.cosigner:
+			c.fail(statement.line, "%s signs no payment of %s, so it can refuse none: \"%s needs %s for payments\" has it sign them", statement.cosigner, a.Name, a.Name, statement.cosigner)
+		case len(on) == 0:
+			c.fail(statement.line, "%s may send no %s%s", a.Name, asset, c.network.where(networks))
+		case a.cappedOn(asset, on):
+			c.fail(statement.line, "%s has a limit on %s already", a.Name, asset)
+		default:
+			limit := Cap{Asset: asset, Text: statement.amount, Units: map[string]uint64{}}
+			for _, network := range on {
+				var err error
+				if limit.Units[network], err = c.units(statement, asset, network); err != nil {
+					c.fail(statement.line, "%v", err)
+					return
+				}
+			}
+			a.Caps = append(a.Caps, limit)
+		}
+	}
+}
+
+// units is the amount of a limit in asset's base units on network.
+func (c *compiler) units(statement capStatement, asset Asset, network string) (uint64, error) {
 	decimals := algoDecimals
-	if asset.ID != 0 {
+	if !asset.isAlgo() {
 		var err error
-		if decimals, err = c.names.Decimals(asset.ID, c.network.Name); err != nil {
-			c.fail(statement.line, "%v", err)
-			return
+		if decimals, err = c.names.Decimals(asset.IDs[network], network); err != nil {
+			return 0, err
 		}
 	}
 	units, err := parseAmount(statement.amount, asset.Name, decimals)
@@ -356,35 +460,27 @@ func (c *compiler) capPayments(statement capStatement) {
 		// A policy reads 0 as no limit.
 		err = fmt.Errorf("an amount to refuse over is more than 0: leave out what %s may send instead", strings.Join(statement.accounts, ", "))
 	}
-	if err != nil {
-		c.fail(statement.line, "%v", err)
-		return
-	}
-	for _, a := range c.subjects(statement.line, statement.accounts) {
-		switch {
-		case !a.CosignedPayments || a.Cosigner != statement.cosigner:
-			c.fail(statement.line, "%s signs no payment of %s, so it can refuse none: \"%s needs %s for payments\" has it sign them", statement.cosigner, a.Name, a.Name, statement.cosigner)
-		case !a.maySend(asset):
-			c.fail(statement.line, "%s may send no %s", a.Name, asset)
-		case a.capped(asset):
-			c.fail(statement.line, "%s has a limit on %s already", a.Name, asset)
-		default:
-			a.Caps = append(a.Caps, Cap{Asset: asset, Text: statement.amount, Units: units})
-		}
-	}
+	return units, err
 }
 
-func (a *Account) maySend(asset Asset) bool {
-	return slices.ContainsFunc(a.Sends, func(s Send) bool { return containsAsset(s.Assets, asset) })
+// sendsOn are those of networks on which the account may send asset.
+func (a *Account) sendsOn(asset Asset, networks []string) []string {
+	return slices.DeleteFunc(slices.Clone(networks), func(network string) bool {
+		return !slices.ContainsFunc(a.Sends, func(s Send) bool {
+			return slices.Contains(s.Networks, network) && slices.ContainsFunc(s.Assets, func(x Asset) bool { return x.sameOn(asset, network) })
+		})
+	})
 }
 
-// capped reports whether its cosigner limits what it signs of asset.
-func (a *Account) capped(asset Asset) bool {
-	return slices.ContainsFunc(a.Caps, func(x Cap) bool { return x.Asset.ID == asset.ID })
-}
-
-func containsAsset(assets []Asset, asset Asset) bool {
-	return slices.ContainsFunc(assets, func(a Asset) bool { return a.ID == asset.ID })
+// cappedOn reports whether its cosigner limits what it signs of asset on one of
+// networks.
+func (a *Account) cappedOn(asset Asset, networks []string) bool {
+	return slices.ContainsFunc(a.Caps, func(x Cap) bool {
+		return slices.ContainsFunc(networks, func(network string) bool {
+			_, limited := x.Units[network]
+			return limited && x.Asset.sameOn(asset, network)
+		})
+	})
 }
 
 func (c *compiler) exit(statement exitStatement) {
@@ -436,7 +532,11 @@ func (c *compiler) once(line int, lines map[string]int, a *Account, rule string)
 }
 
 func (c *compiler) send(statement sendStatement) {
-	assets := c.assets(statement)
+	networks, ok := c.networksOf(statement.line, statement.networks)
+	if !ok {
+		return
+	}
+	assets := c.assets(statement, networks)
 	from := c.subjects(statement.line, statement.from)
 	var to []Party
 	switch {
@@ -460,18 +560,35 @@ func (c *compiler) send(statement sendStatement) {
 			c.fail(statement.line, "%s may send only to itself", a.Name)
 			continue
 		}
-		a.Sends = append(a.Sends, Send{Assets: assets, To: others})
+		a.Sends = append(a.Sends, Send{Assets: assets, To: others, Networks: networks})
 	}
 }
 
-func (c *compiler) assets(statement sendStatement) []Asset {
+// networksOf are the networks a line is for: those it names, or else the file's.
+func (c *compiler) networksOf(line int, named []string) ([]string, bool) {
+	all := c.network.Networks
+	if len(named) == 0 {
+		return all, true
+	}
+	for _, network := range named {
+		if len(all) > 0 && !slices.Contains(all, network) {
+			c.fail(line, "%s is no network of this file, whose network line says %s", network, and(all))
+			return nil, false
+		}
+	}
+	return named, true
+}
+
+func (c *compiler) assets(statement sendStatement, networks []string) []Asset {
 	var out []Asset
 	for _, ref := range statement.assets {
-		asset, ok := c.asset(statement.line, ref)
+		asset, ok := c.asset(statement.line, ref, networks)
 		if !ok {
 			continue
 		}
-		if containsAsset(out, asset) {
+		if slices.ContainsFunc(networks, func(network string) bool {
+			return slices.ContainsFunc(out, func(x Asset) bool { return x.sameOn(asset, network) })
+		}) {
 			c.fail(statement.line, "asset %s is named twice", asset)
 			continue
 		}
@@ -480,24 +597,41 @@ func (c *compiler) assets(statement sendStatement) []Asset {
 	return out
 }
 
-// asset looks up the asset a line calls ref.
-func (c *compiler) asset(line int, ref string) (Asset, bool) {
+// asset looks up the asset a line calls ref, which each of the line's networks
+// must have: a limit that left one out would be none there.
+func (c *compiler) asset(line int, ref string, networks []string) (Asset, bool) {
 	if strings.EqualFold(ref, "algo") {
 		return Asset{Name: "algo"}, true
 	}
-	if c.network.Name == "" {
+	if len(networks) == 0 {
 		c.fail(line, "asset %s can't be looked up without the network: add that line first", ref)
 		return Asset{}, false
 	}
-	id, err := c.names.Asset(ref, c.network.Name)
-	if err == nil && id == 0 {
-		err = fmt.Errorf("an asset ID is not 0: ALGO is written algo")
+	asset := Asset{Name: ref, IDs: map[string]uint64{}}
+	var known []string
+	var unknown error
+	for _, network := range networks {
+		id, err := c.names.Asset(ref, network)
+		if err == nil && id == 0 {
+			err = errors.New("an asset ID is not 0: ALGO is written algo")
+		}
+		if err == nil {
+			asset.IDs[network], known = id, append(known, network)
+		} else if unknown == nil {
+			unknown = err
+		}
 	}
-	if err != nil {
-		c.fail(line, "%v", err)
-		return Asset{}, false
+	switch _, notID := strconv.ParseUint(ref, 10, 64); {
+	case unknown != nil && len(known) > 0:
+		c.fail(line, "%v. To leave such networks out, end the line with: on %s", unknown, strings.Join(known, ", "))
+	case unknown != nil:
+		c.fail(line, "%v", unknown)
+	case notID == nil && len(networks) > 1:
+		c.fail(line, "%s is another asset on each network: end the line with the one it is for, such as: on %s", ref, networks[0])
+	default:
+		return asset, true
 	}
-	return Asset{ID: id, Name: ref}, true
+	return Asset{}, false
 }
 
 // targets are the parties accounts may be rekeyed to.
@@ -633,8 +767,8 @@ func (c *compiler) addRecovers() {
 func (c *compiler) addOptIns() {
 	add := func(a *Account, assets []Asset) {
 		for _, asset := range assets {
-			if a.Kind.ruled() && asset.ID != 0 && !containsAsset(a.OptIn, asset) {
-				a.OptIn = append(a.OptIn, asset)
+			if a.Kind.ruled() && !asset.isAlgo() {
+				a.OptIn = addAsset(a.OptIn, asset)
 			}
 		}
 	}

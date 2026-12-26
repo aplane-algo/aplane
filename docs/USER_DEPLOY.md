@@ -271,6 +271,9 @@ Say yes, and the signer's operator approves the rekey in an open `apadmin`.
 answer ends the run. So does a rekey that is refused or not confirmed. Run
 `finish` again to go on: it reads the chain first, and skips what is done.
 
+If the file covers several networks, `finish` then names the next one to go to
+with `network`. The accounts need ALGO there too.
+
 `deploy status mesh.net` now begins `CONVERGED ... 3 of 3 rekeys made`. In any
 other `apshell` that spends from these accounts, type `rekey refresh`.
 
@@ -430,17 +433,17 @@ list has commas between its names.
 | Statement | Says |
 |---|---|
 | `aplane network v1` | The language's version. It comes first; `deploy edit` starts a new file with it |
-| `network NAME` | The network the accounts are on: a public one, or one in `apshell`'s `config.yaml` |
+| `network NAMES` | The networks the accounts are on: public ones, or ones in `apshell`'s `config.yaml`. `network *` is every network `apshell` uses. See [Several networks](#several-networks) |
 | `signer NODE` | The signer that holds the keys, by its endpoint's name in `apshell` |
 | `cosigner NODE` | A cosigner, by its endpoint's name in `apshell`. A file may have several |
 | `account NAMES : KIND` | Accounts to make, and what each is made of |
-| `NAMES may send ASSETS to WHO` | What they may send, to `each other`, `anyone`, or names. Several lines add up |
+| `NAMES may send ASSETS to WHO` | What they may send, to `each other`, `anyone`, or names. Several lines add up. With `on NETWORKS` at the end, a line is for those networks only |
 | `NAMES may be rekeyed only to WHO` | The only addresses they can move to, at most 16 |
 | `NAMES may never be rekeyed` | No way to change their key |
 | `NAMES may be rekeyed anywhere with COSIGNER` | Any address, but only with the cosigner's signature, and it signs none until a line allows it |
 | `NAMES fee at most N algo` | The most each pays in fees on a transaction. One by a Falcon key costs 0.002 ALGO or more, and one a cosigner signs too up to 0.004 |
 | `NAMES needs COSIGNER for payments` | No payment or opt-in without the cosigner's signature too |
-| `COSIGNER refuses over N ASSET from NAMES` | The most the cosigner signs for in one payment |
+| `COSIGNER refuses over N ASSET from NAMES` | The most the cosigner signs for in one payment. It takes `on NETWORKS` at the end too |
 | `COSIGNER allows NAMES to be rekeyed to NAMES` | Where the cosigner lets them move to |
 
 | Kind | Is |
@@ -465,6 +468,51 @@ them before you apply, since a program holds them for good. If an alias or a set
 changes later, the file means something else: `plan` then reports a conflict
 where a program would differ.
 
+### Several networks
+
+An account's address is the same on every network, and so is its program. One file
+can cover several networks, and its rules and limits then hold on each:
+
+```text
+network mainnet, testnet, localnet
+```
+
+`network *` stands for every network `apshell` uses: those `networks_allowed` lists
+in its `config.yaml`, or without that list, those under `networks`. `show` names
+them. Each node must know them all.
+
+To add a network later, name it in the `network` line, or in `config.yaml` where the
+file says `*`, and apply again. That alone changes no account, and the operators
+approve the new policies.
+
+On a network the file does not cover, the signer signs nothing for a bounded
+account, and a cosigner no payment. An `unrestricted` account follows its signer's default policy on every
+network the signer knows. So does an anchor on a network where it is not rekeyed:
+send it nothing there.
+
+- **An asset has another ID on each network.** Name it as `apshell` knows it
+  there, such as `usdc`, and each network gets its own. End the line with `on`
+  when only some have it, or to give an ID:
+
+  ```text
+  treasury may send usdc to @suppliers on mainnet, testnet
+  treasury may send 1234 to @suppliers on localnet
+  ```
+
+- **A limit follows the same rule**, and may differ by network:
+
+  ```text
+  control refuses over 100 usdc from treasury on mainnet
+  control refuses over 5000 usdc from treasury on testnet
+  ```
+
+  What no line limits on a network has no limit there: `show` says which each is
+  for.
+- **An anchor is rekeyed on each network.** `finish` makes the rekeys of the
+  network `apshell` is on, and says where others are left. A file with anchors
+  names its networks, since `*` could add one where they are not rekeyed. It makes
+  at most 20 rekeys, and an anchor counts once for each network.
+
 ### Cosigners
 
 - **A listed address needs no cosigner.** An account that `needs` a cosigner for
@@ -473,6 +521,11 @@ where a program would differ.
   account. Keep the signer's endpoint name once the accounts exist: under
   another, the file asks for new cosigner keys, which their programs do not hold.
 - **An account's program holds one cosigner.**
+- **A cosigner knows the assets it signs for.** For an ASA that is not built in,
+  `plan` says that its operator adds it first, with `apadmin asa add`.
+- **A cosigner allows a rekey on every network.** Where a line lets it sign one, its
+  policy can't say on which network. The signer still refuses it on a network the
+  file does not cover.
 - **Back up the cosigner.** `show` names the accounts that can move nothing
   without it.
 

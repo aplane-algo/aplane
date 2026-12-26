@@ -155,7 +155,7 @@ func TestParseBoundsTheRekeysOfANode(t *testing.T) {
 	}
 	parse(t, file(MaxNodeRekeys, MaxNodeRekeys))
 	problems := refusal(t, file(1, MaxNodeRekeys+1))
-	if requireCode(t, problems, CodeTooManyRekeys, "rekeys"); len(problems) != 1 || !strings.Contains(problems[0].Detail, "21 accounts are rekeyed to keys on w, more than 20") || !strings.Contains(problems[0].Detail, "split the deployment") {
+	if requireCode(t, problems, CodeTooManyRekeys, "rekeys"); len(problems) != 1 || !strings.Contains(problems[0].Detail, "21 rekeys go to keys on w, more than 20") || !strings.Contains(problems[0].Detail, "split the deployment") {
 		t.Fatalf("problems = %+v", problems)
 	}
 }

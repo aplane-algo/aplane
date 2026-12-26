@@ -102,6 +102,13 @@ func (n *Node) PassMinute() {
 	n.chainReads, n.changeWrites = 0, 0
 }
 
+// SpendChainReads takes reads from the client's chain reads for this minute.
+func (n *Node) SpendChainReads(reads int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.chainReads += reads
+}
+
 // Writes lists the requests that write, as "METHOD path", those the node
 // refused among them.
 func (n *Node) Writes() []string {

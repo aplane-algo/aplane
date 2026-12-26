@@ -2405,6 +2405,18 @@ written to disk. The statements are in
   ASA caches. A dynamic set (`@all`, `@signers`) is refused, since a program's
   list is fixed. An account may not have an alias's name. The plan and
   the description carry each alias and set used with its addresses.
+- **Networks.** A file names its networks, or `*` for every one the client uses
+  (`Names.Networks`: `networks_allowed`, or else the `networks` configured). A
+  key's program names none, so each account is one account on all of them. The
+  policies name each: a route lists its networks, and splits by network where an
+  ASA's ID differs, and a limit is per network, in the units of the ASA there. No
+  policy says `*`, which would let in a network that no limit covers. A statement
+  on sending or on a limit may end with `on NETWORKS`. An ASA that one of the
+  statement's networks lacks is refused, since a limit that left it out would be
+  none there, and so is a bare ASA ID for several. Rekeys are per network, and a
+  file with anchors may not say `*`. A cosigner's `rekey_policy` has no networks, so
+  it signs an allowed rekey on any it knows; the signer's routes are what refuse one
+  on a network the file does not name.
 - **Nothing is guessed.** An account the file's rules limit needs a statement on
   sending, on rekeying and on fees. A problem is a `netlang.Problem` with its
   line; all are reported at once.
@@ -2433,8 +2445,8 @@ written to disk. The statements are in
   or `address[]`, a witness, a rekey, and a policy document's address positions
   (`policy.AddressPositions`, pinned to the published schema).
 - **At most 20 rekeys.** The node reads who authorizes each account, at most 20
-  a minute for one client, so no run could confirm more. More accounts take
-  several files.
+  a minute for one client, so no run could confirm more. An anchor counts once
+  for each network. More accounts take several files.
 - **The editor.** `deploy edit` opens a `deployapp.NetworkFile` in
   `internal/neteditor`, which knows no host: it takes keys and a size and
   returns a view. `apshell` runs it on the whole terminal (`shellTerminal`), as
@@ -2819,8 +2831,12 @@ from what the chain shows.
 - **What it makes.** Only the rekeys the status has it make: the account answers
   to its own key, on the node that holds the target. One that is made or
   `recovered` is done, and any other is listed with the reason and left.
+- **One network at a time.** It makes the rekeys of the network apshell is on, and
+  lists those that are ready on another. While one here is not made, whatever the
+  reason, it stays here and says why. With all of them made, it says which network
+  to go to.
 - **apshell's own connection.** The rekeys are signed as `rekey`'s are, so
-  apshell must be connected to the file's signer, on the file's network, with an
+  apshell must be connected to the file's signer, on a network of the file, with an
   algod that serves the chain the signer maps that network to
   (`ErrFinishElsewhere` says what to type). It refuses in simulate mode
   (`ErrFinishSimulated`). With no rekey to make it needs none of this.

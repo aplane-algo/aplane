@@ -6,6 +6,7 @@ package integration_test
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -158,6 +159,8 @@ type spendingClient struct {
 	// clients connect to the same nodes with the same key, to ask one node
 	// for its signature without the others.
 	clients map[string]*signerclient.Client
+	// genesis is the genesis hash of what freeze makes, or "" for the world's.
+	genesis string
 }
 
 // newSpendingClient sets an apshell up as a person does, with enroll at the
@@ -392,14 +395,26 @@ func (c *spendingClient) refused(p payment, rule string) {
 	}
 }
 
+func (c *spendingClient) genesisHash() string {
+	if c.genesis == "" {
+		return c.w.chain.GenesisHash
+	}
+	return c.genesis
+}
+
 // freeze has the client's signer plan a payment, and returns the group it
 // and the cosigner are to sign. The signer plans what it would not sign.
 func (c *spendingClient) freeze(p payment) []string {
 	c.w.t.Helper()
 	sp, err := c.w.chain.GetSuggestedParams()
+	if err == nil {
+		sp.GenesisHash, err = base64.StdEncoding.DecodeString(c.genesisHash())
+	}
 	if err != nil {
 		c.w.t.Fatal(err)
 	}
+	// The hash alone says which chain a transaction is of.
+	sp.GenesisID = ""
 	plan, err := c.clients[c.signer].RequestGroupPlanWithContext(c.w.t.Context(), []signerapi.SignRequest{{AuthAddress: p.from, TxnBytesHex: mustUnsignedPaymentTxnHex(c.w.t, sp, p.from, p.to, p.amount, "")}})
 	if err != nil || len(plan.Transactions) == 0 {
 		c.w.t.Fatalf("plan %+v = %+v, %v", p, plan, err)
