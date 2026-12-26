@@ -24,6 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/bootstrap/signeradmin"
 	"github.com/aplane-algo/aplane/internal/clientlog"
 	"github.com/aplane-algo/aplane/internal/manifest"
+	"github.com/aplane-algo/aplane/internal/neteditor"
 	tui "github.com/aplane-algo/aplane/internal/signerapp/signertui"
 	"github.com/aplane-algo/aplane/internal/theme"
 	"github.com/aplane-algo/aplane/internal/version"
@@ -302,6 +303,17 @@ func startConsole(connector tui.AdminConnector, dataDir string, initialNodeRole 
 			case <-ctx.Done():
 				p.Send(shellPromptCanceledMsg{lineResponse: resp})
 				return "", ctx.Err()
+			}
+		})
+		shellSession.SetNetworkEditor(func(ctx context.Context, editor neteditor.Model) error {
+			left := make(chan struct{})
+			p.Send(shellEditorMsg{editor: editor, left: left})
+			select {
+			case <-left:
+				return nil
+			case <-ctx.Done():
+				p.Send(shellPromptCanceledMsg{editorLeft: left})
+				return ctx.Err()
 			}
 		})
 	}

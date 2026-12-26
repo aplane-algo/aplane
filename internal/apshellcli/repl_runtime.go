@@ -144,8 +144,8 @@ func (r *REPLState) executeCommandWithInterrupt(cmd Command, sigCh <-chan os.Sig
 // lockedAutoCompleter completes at the command prompt under runtimeMu, which
 // a running command holds. A command's own prompts read through the same
 // readline instance, so while a command runs Tab takes no lock, which it could
-// never get, and offers what the command's own completer does, if it has one:
-// most prompts ask for an answer, which there is nothing to complete of.
+// never get, and offers nothing: a prompt asks for an answer, which there is
+// nothing to complete of.
 //
 // It builds the completer for each Tab, from the shell as it is then: the
 // network, its plugins and the caches a command or the signer status poller
@@ -154,15 +154,11 @@ func (r *REPLState) executeCommandWithInterrupt(cmd Command, sigCh <-chan os.Sig
 type lockedAutoCompleter struct {
 	mu      *sync.Mutex
 	running *atomic.Bool
-	prompt  *atomic.Pointer[deployEditCompleter]
 	build   func() readline.AutoCompleter
 }
 
 func (c lockedAutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
 	if c.running != nil && c.running.Load() {
-		if prompt := c.prompt.Load(); prompt != nil {
-			return prompt.Do(line, pos)
-		}
 		return nil, 0
 	}
 	if c.mu != nil {
@@ -173,5 +169,5 @@ func (c lockedAutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
 }
 
 func (r *REPLState) lockedCompleter(build func() readline.AutoCompleter) readline.AutoCompleter {
-	return lockedAutoCompleter{mu: &r.runtimeMu, running: &r.commandRunning, prompt: &r.promptCompleter, build: build}
+	return lockedAutoCompleter{mu: &r.runtimeMu, running: &r.commandRunning, build: build}
 }

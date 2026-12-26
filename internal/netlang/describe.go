@@ -136,32 +136,6 @@ func (n *Network) dependOn(cosigner string) (stuck, confined []string) {
 	return stuck, confined
 }
 
-// Since is what d says that earlier did not: accounts with their new rules, new
-// names and new notes.
-func (d Description) Since(earlier Description) Description {
-	fresh := Description{Network: d.Network, Signer: d.Signer, Cosigners: d.Cosigners}
-	for _, account := range d.Accounts {
-		i := slices.IndexFunc(earlier.Accounts, func(a AccountDescription) bool { return a.Name == account.Name })
-		if i >= 0 {
-			account.Rules = slices.DeleteFunc(slices.Clone(account.Rules), func(r Rule) bool { return slices.Contains(earlier.Accounts[i].Rules, r) })
-		}
-		if len(account.Rules) > 0 {
-			fresh.Accounts = append(fresh.Accounts, account)
-		}
-	}
-	for _, name := range d.Names {
-		if !slices.ContainsFunc(earlier.Names, func(n ResolvedName) bool { return n.Name == name.Name }) {
-			fresh.Names = append(fresh.Names, name)
-		}
-	}
-	for _, note := range d.Notes {
-		if !slices.Contains(earlier.Notes, note) {
-			fresh.Notes = append(fresh.Notes, note)
-		}
-	}
-	return fresh
-}
-
 func (n *Network) rules(a *Account) []Rule {
 	var rules []Rule
 	if a.Kind.ruled() {

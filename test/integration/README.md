@@ -202,7 +202,7 @@ client spends with `apshell`. A payment a cosigner signs or refuses is checked
 against the nodes' audit logs, and a refused one against the chain. The helpers
 are in `deploy_world_test.go`:
 
-- `TestDeployMesh`: `deploy edit` and its `apply` on a terminal; payments within
+- `TestDeployMesh`: `deploy edit` and `deploy apply` on a terminal; payments within
   the mesh, refusals outside it, and a recovery that a later status leaves alone
 - `TestDeployTwoCosigners`: each account spends with its own cosigner up to its
   limit, and another cosigner's signature does not stand in for it

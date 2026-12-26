@@ -178,6 +178,15 @@ func (p *terminalProcess) turns(turns ...turn) {
 	}
 }
 
+// pressed presses key, a control character, and waits for answer.
+func (p *terminalProcess) pressed(key, answer string) {
+	p.t.Helper()
+	if _, err := p.pty.WriteString(key); err != nil {
+		p.t.Fatal(err)
+	}
+	p.waitFor(answer)
+}
+
 // A person builds a mesh at the shell's prompt, from an empty signer to
 // CONVERGED, with deploy commands and send alone. Its accounts pay each other
 // and nobody else, and leave to the account the file names, after which it is
@@ -188,19 +197,22 @@ func TestDeployMesh(t *testing.T) {
 	n := w.newNetwork()
 	shell := n.atPrompt()
 	shell.turns(
-		turn{"deploy edit " + n.file, "Still needed: the network"},
-		turn{"network " + w.network, "Still needed: the signer, an account"},
-		turn{"signer " + signerName, "Still needed: an account"},
-		turn{"account a, b : ed25519 anchor, guarded by falcon", "makes no close-out"},
-		turn{"account d : falcon, unrestricted", "default policy"},
-		turn{"account bank : ed25519, unrestricted", "default policy"},
-		turn{"a, b may send algo to each other", "and nothing else"},
-		turn{"a, b may be rekeyed only to d, home", "Still needed for a, b: a fee limit"},
-		turn{"a, b fee at most 0.02 algo", "The description is complete"},
-		turn{"apply", "Apply this? [y/N]: "},
+		turn{"deploy edit " + n.file, "still needed: the network, the signer, an account"},
+		turn{"network " + w.network, "still needed: the signer, an account"},
+		turn{"signer " + signerName, "still needed: an account"},
+		turn{"account a, b : ed25519 anchor, guarded by falcon", "still needed for a, b: what it may send, whether it may be rekeyed, a fee limit"},
+		turn{"account d : falcon, unrestricted", ""},
+		turn{"account bank : ed25519, unrestricted", ""},
+		turn{"a, b may send algo to each other", "still needed for a, b: whether it may be rekeyed, a fee limit"},
+		turn{"a, b may be rekeyed only to d, home", "still needed for a, b: a fee limit"},
+		turn{"a, b fee at most 0.02 algo", "The network is complete."},
+	)
+	shell.pressed("\x13", "saved")
+	shell.pressed("\x18", "is saved. deploy show says what it means")
+	shell.turns(
+		turn{"deploy apply " + n.file, "Apply this? [y/N]: "},
 		turn{"y", "Save them as aliases? [y/N]: "},
 		turn{"y", "Saved "},
-		turn{"exit", w.network + "> "},
 		turn{"deploy finish " + n.file, "nothing was rekeyed: the nodes do not hold everything the file asks for yet"},
 	)
 	n.w.operatorsApprove(n.status(deployapp.StatePending).Next)

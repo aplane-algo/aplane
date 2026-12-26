@@ -60,10 +60,6 @@ func (r *REPLState) hasInteractiveLineReader() bool {
 	return r.LineReaderContext != nil || r.LineReader != nil || r.prompter != nil
 }
 
-// completesPrompts reports whether Tab reaches a running command's completer: an
-// embedding host's prompts have none.
-func (r *REPLState) completesPrompts() bool { return r.LineReaderContext == nil }
-
 // confirm asks a person to confirm an action, [y/N], and reports whether
 // they did. In an ask, a decline, or a prompt that cannot be read, stops
 // the ask.

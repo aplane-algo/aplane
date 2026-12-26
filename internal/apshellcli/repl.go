@@ -97,7 +97,7 @@ func StartREPL(network string, config config.Config, dataDir string) {
 	clientlog.SetSink(clientlog.WriterSink(rl.Stderr()))
 
 	state.bindInteractiveIO(rl)
-	state.terminal = &chatTerminal{in: os.Stdin, out: os.Stdout, logs: rl.Stderr()}
+	state.terminal = &shellTerminal{in: os.Stdin, out: os.Stdout, logs: rl.Stderr()}
 	stopPolling := state.startSignerStatusPolling()
 	defer stopPolling()
 

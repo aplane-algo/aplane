@@ -4,6 +4,7 @@
 package netlang
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"slices"
@@ -162,7 +163,8 @@ func Compile(data []byte, names Names) (*Network, error) {
 }
 
 // Check is Compile for a file still being written: it returns what the file
-// says so far beside its problems, or no network if a line is no statement.
+// says so far beside its problems, by line, or no network if a line is no
+// statement.
 func Check(data []byte, names Names) (*Network, Problems) {
 	f, ps := parse(data)
 	if len(ps) > 0 {
@@ -173,6 +175,7 @@ func Check(data []byte, names Names) (*Network, Problems) {
 		network: &Network{Name: f.network.name, Signer: f.signer.name, cosignerNodes: map[string]string{}},
 	}
 	c.compile()
+	slices.SortStableFunc(c.problems, func(x, y Problem) int { return cmp.Compare(x.Line, y.Line) })
 	return c.network, c.problems
 }
 

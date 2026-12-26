@@ -13,6 +13,7 @@ import (
 
 	tui "github.com/aplane-algo/aplane/internal/signerapp/signertui"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/internal/theme"
 )
 
@@ -181,6 +182,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
+		if m.focus == paneShell && m.shell.editing != nil && !isPaneKey(msg) {
+			m.shell = m.shell.sizeEditor(m.shellBody()).updateEditorKey(msg)
+			return m, nil
+		}
 		if m.shellEnabled() && msg.Type == tea.KeyCtrlC && m.focus == paneShell && m.shell.running {
 			shell, cmd := m.shell.Update(msg)
 			m.shell = shell
@@ -237,7 +242,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.shell = shell
 			return m, cmd
 		}
-	case shellExecMsg, shellHostKeyApprovalMsg, shellLinePromptMsg, shellPromptCanceledMsg,
+	case shellExecMsg, shellHostKeyApprovalMsg, shellLinePromptMsg, shellEditorMsg, shellPromptCanceledMsg,
 		shellStartupConnectMsg, shellLogBatchMsg, shellProgressLineMsg, shellSpinnerTickMsg:
 		// Shell messages belong to the shell pane whichever pane has focus.
 		if !m.shellEnabled() {
@@ -760,6 +765,9 @@ func (m model) footerText() string {
 	if m.shellEnabled() && m.focus == paneShell && m.shell.startupRunning {
 		return "Shell startup in progress · PgUp/PgDn scroll · " + m.focusHint() + " · F4 zoom"
 	}
+	if m.focus == paneShell && m.shell.editing != nil {
+		return "Editing " + termsafe.Line(m.shell.editing.editor.Name()) + " · " + m.focusHint() + " · F4 zoom · F5 help"
+	}
 	if m.shellEnabled() && m.focus == paneShell && m.shell.running {
 		return "Ctrl+C cancel shell command · PgUp/PgDn scroll · " + m.focusHint() + " · F4 zoom"
 	}
@@ -829,15 +837,12 @@ func (m model) renderQuitConfirmOverlay() string {
 	message := lipgloss.NewStyle().Foreground(lipgloss.Color(p.Subtitle)).Render("The signer admin pane requested exit.")
 	prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(p.Button)).Render("Quit? [y/N]")
 	hint := lipgloss.NewStyle().Foreground(lipgloss.Color(p.Help)).Render("Enter/y to quit · Esc/n to cancel")
-	content := lipgloss.JoinVertical(
-		lipgloss.Left,
-		title,
-		"",
-		message,
-		"",
-		prompt,
-		hint,
-	)
+	lines := []string{title, "", message, ""}
+	if name := m.shell.unsaved(); name != "" {
+		warning := lipgloss.NewStyle().Foreground(lipgloss.Color(p.Warning)).Render("The changes to " + termsafe.Line(name) + " are not saved.")
+		lines = append(lines, warning, "")
+	}
+	content := lipgloss.JoinVertical(lipgloss.Left, append(lines, prompt, hint)...)
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color(p.Popup)).
@@ -994,12 +999,14 @@ func fitLine(s string, width int) string {
 }
 
 func (m model) shellVisibleRows() int {
-	l := m.layout()
-	h := l.shell.height - paneBorderSize - 1
-	if h < 1 {
-		h = 1
-	}
-	return shellTranscriptHeight(h)
+	_, height := m.shellBody()
+	return shellTranscriptHeight(height)
+}
+
+// shellBody is the size of the shell pane inside its border and header.
+func (m model) shellBody() (width, height int) {
+	shell := m.layout().shell
+	return max(shell.width-paneBorderSize, 1), max(shell.height-paneBorderSize-1, 1)
 }
 
 func (m model) daemonVisibleRows() int {
@@ -1009,6 +1016,16 @@ func (m model) daemonVisibleRows() int {
 		h = 1
 	}
 	return h
+}
+
+// isPaneKey reports whether msg moves between the panes or changes how they are
+// shown, which it does in an open editor too.
+func isPaneKey(msg tea.KeyMsg) bool {
+	switch msg.String() {
+	case "shift+left", "shift+right", "shift+up", "shift+down", "shift+tab", "f1", "f2", "f3", "f4", "f5":
+		return true
+	}
+	return false
 }
 
 func isScrollKey(msg tea.KeyMsg) bool {

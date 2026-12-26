@@ -60,7 +60,7 @@ deploy apps from TEAL source or compiled AVM bytecode, execute grouped flows suc
 a file that says in one-line statements what each account may do (`mesh.net`):
 
 ```text
-deploy edit mesh.net      # write it at a prompt, with Tab for what may come next
+deploy edit mesh.net      # write it in an editor that checks it as you type
 deploy show mesh.net      # what it means, account by account
 deploy apply mesh.net     # show the plan, ask, and carry it out
 deploy status mesh.net    # where it stands, and what is left for you to do
