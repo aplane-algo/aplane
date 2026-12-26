@@ -9,7 +9,6 @@
 package netlang
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -86,7 +85,6 @@ func (ps Problems) err() error {
 	if len(ps) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(ps, func(x, y Problem) int { return cmp.Compare(x.Line, y.Line) })
 	return &Error{Problems: ps}
 }
 

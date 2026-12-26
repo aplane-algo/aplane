@@ -41,6 +41,7 @@ aplane/
 │   ├── deployapp/            # Deployment workflows: plan, apply and status of a network file
 │   ├── deployment/           # What a network file compiles to: validation, references, generation order
 │   ├── netlang/              # Network language: .net files to a deployment and policies
+│   ├── neteditor/            # Editor of a network file, for apshell and apconsole
 │   ├── engine/               # Client-side business logic and signer connection state
 │   ├── clientstate/          # APCLIENT_DATA-scoped caches and local state
 │   ├── signerapp/            # Signer runtime, identity, approval, and key/template lifecycle

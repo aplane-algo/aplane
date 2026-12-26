@@ -1192,7 +1192,7 @@ deploy finish <file.net>
 
 | Command | Does |
 |---|---|
-| `edit` | Opens a prompt that adds a line at a time to the file, new or not, and says what each means. Its own commands are `list`, `remove N`, `show`, `plan`, `apply`, `help` and `exit` |
+| `edit` | Opens the file, new or not, in an editor that says what is wrong or missing as you type. `ctrl+s` saves, finished or not, `ctrl+x` leaves, and `ctrl+g` shows the statements. In `apconsole` it opens in the shell pane |
 | `show` | Says what the file means, account by account, and what holds each rule. It reads no node |
 | `plan` | Reads the file's signer and cosigners, and says what `apply` would do. It writes nothing |
 | `apply` | Shows the file and the plan, and asks. On `y` it creates the accounts and files the policies, assets and cosigner keys for the operators to approve. Run it again after they do. With nothing to write it asks nothing |

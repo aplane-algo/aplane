@@ -2343,7 +2343,7 @@ signer and its cosigners, from a [network file](#network-file). A person types
 it at apshell's prompt. [USER_DEPLOY.md](USER_DEPLOY.md) is its guide.
 
 ```
-deploy edit FILE.net     write the file at a prompt that explains each line
+deploy edit FILE.net     write the file in an editor that checks it as it is typed
 deploy show FILE.net     what the file means, account by account; it reads no node
 deploy plan FILE.net     what apply would do; it writes nothing
 deploy apply FILE.net    show the file and the plan, ask, and carry it out
@@ -2353,6 +2353,7 @@ deploy finish FILE.net   make the rekeys, asking before each
 
 ```
 internal/apshellcli      the command, its prompts and its output (deploy*.go)
+internal/neteditor       the editor: keys and a size in, a view out
 internal/apshellapp      App.Deployer, App.SaveNewAliases, App.FinishDeployment
 internal/deployapp       plan, apply, status, network files, handoff (typed results)
 internal/netlang         the network language: parse, compile, describe (text and names in, files out)
@@ -2434,20 +2435,28 @@ written to disk. The statements are in
 - **At most 20 rekeys.** The node reads who authorizes each account, at most 20
   a minute for one client, so no run could confirm more. More accounts take
   several files.
-- **The prompt.** `deploy edit` adds lines through `deployapp.NetworkEdit`,
-  which keeps no copy: each call reads the file, and a change is written before
-  it returns. `netlang.Check` compiles an unfinished file, and marks a problem
-  that is something missing (`Problem.Lacks`) apart from one that is wrong;
-  `Add` refuses a line that makes a new one of the second sort, and any line
-  while one can't be read.
-- **One reader of the terminal.** The prompt's lines, `apply`'s question and
-  the aliases' are read as any command's question is
-  (`REPLState.readPromptLine`), by the readline the shell has open, or by
-  apconsole's pane. While the prompt waits for a line, the shell's completer
-  gives way to `netlang.Complete`, which offers what may come next from the
-  statements and a `Vocabulary`, apshell's names and nodes. apconsole's pane
-  has no Tab, and its Ctrl-C leaves the editor. Elsewhere Ctrl-C at the prompt
-  stays in it; during a plan or an apply it ends the command.
+- **The editor.** `deploy edit` opens a `deployapp.NetworkFile` in
+  `internal/neteditor`, which knows no host: it takes keys and a size and
+  returns a view. `apshell` runs it on the whole terminal (`shellTerminal`), as
+  it does a chat, and holds the client's log until it ends. `apconsole` draws it
+  in the shell pane (`Session.SetNetworkEditor`), where it has every key but
+  those that move between panes; `Ctrl+C` asks about unsaved changes rather than
+  end the command. The command waits, as it does at a question.
+- **Checked as typed.** After each change `netlang.Check` compiles the whole
+  text, with the client's names as they were when it opened, and marks a problem
+  that is something missing (`Problem.Lacks`) apart from one that is wrong. A
+  save takes text in any state, since `plan` and `apply` compile the file again.
+  It writes the file whole, and refuses once to replace what another program
+  wrote since (`ErrFileChanged`). Tabs open as four spaces and CRLF as LF, and a
+  save writes them so. A file with anything else the text area would not hold as
+  it is, a control character say, is not opened.
+- **Keys to a text area.** Every bubbles text area gets its keys through
+  `textkeys.Update`, this editor's, the chat window's and apadmin's. The
+  component would never return from a move back by a word over blanks alone, and
+  would take the word "home", read in one piece, for the key.
+- **One reader of the terminal.** `apply`'s question and the aliases' are read as
+  any command's question is (`REPLState.readPromptLine`), by the readline the
+  shell has open, or by apconsole's pane. `Ctrl+C` at one is a no.
 - **Aliases for the new accounts.** An apply's result suggests one for each
   account whose key exists, after the file and the account: `mesh-a`. The shell
   offers those of the accounts that run created, once, and
@@ -2898,7 +2907,7 @@ hide it.
 
 | Host | Where logs go |
 |---|---|
-| `apshell` REPL | stderr, through readline while it runs so the prompt is redrawn |
+| `apshell` REPL | stderr, through readline while it runs so the prompt is redrawn; `clientlog.Deferred` while `deploy edit`'s editor is open, written out after it |
 | `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes | stderr |
 | apconsole | `clientlog.Deferred`, pulled into the shell pane; written out on exit if the node has no shell |
 | `apadmin` TUI | `clientlog.Deferred`, written out on exit; lost notifications are shown live |
@@ -2999,11 +3008,13 @@ interaction packages in [Main packages](#main-packages).
 | `internal/command/help.go` | Help rendering (writes to `io.Writer`) |
 | `internal/addressbook/resolver.go` | Address resolution (aliases, sets, `@signers`, `@all`) |
 | `internal/chatui/` | The chat window, over a host's `Session` |
-| `internal/apshellcli/deploy.go`, `deploy_edit.go`, `deploy_render*.go` | The `deploy` commands: their questions, the prompt that writes a file, what is printed |
+| `internal/neteditor/` | The editor of a network file, over a host's keys and size |
+| `internal/textkeys/` | Keys to a bubbles text area, around what the component does wrong with them |
+| `internal/apshellcli/deploy.go`, `deploy_edit.go`, `deploy_render*.go` | The `deploy` commands: their questions, the editor on the terminal, what is printed |
 | `internal/apshellapp/deploy.go` | `App.Deployer`; saving the new accounts' aliases |
-| `internal/netlang/` | The network language: parser, compiler, description, completion |
+| `internal/netlang/` | The network language: parser, compiler, description |
 | `internal/deployment/` | What a network file compiles to: strict parse, validation, references, order |
-| `internal/deployapp/network.go`, `network_edit.go`, `names.go`, `aliases.go` | Network files; the names the client's data gives them; the aliases it suggests |
+| `internal/deployapp/network.go`, `network_file.go`, `names.go`, `aliases.go` | Network files, and one being edited; the names the client's data gives them; the aliases it suggests |
 | `internal/deployapp/nodes.go`, `connect.go`, `pins.go`, `nodeview.go` | The endpoints as nodes; the connection and what its failure comes to; pinned host keys; one consistent read of a node |
 | `internal/deployapp/plan.go`, `planner*.go`, `requestid.go` | The plan's types and codes; each operation's rules; request IDs |
 | `internal/deployapp/apply.go`, `refusals.go`, `next.go` | `Deployer.Apply`, its rounds and writes; what each refusal comes to; who acts next |

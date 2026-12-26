@@ -24,11 +24,16 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// chatTerminal is the interactive shell's terminal: what a chat's window
-// reads and draws on, and where the client's log goes again after it.
-type chatTerminal struct {
+// shellTerminal is the interactive shell's terminal: what a chat's window or an
+// editor reads and draws on, and where the client's log goes again after it.
+type shellTerminal struct {
 	in, out *os.File
 	logs    io.Writer
+}
+
+// drawable reports whether there is a terminal to read keys from and draw on.
+func (t *shellTerminal) drawable() bool {
+	return t != nil && term.IsTerminal(int(t.in.Fd())) && term.IsTerminal(int(t.out.Fd()))
 }
 
 var (
@@ -51,7 +56,7 @@ func (r *REPLState) cmdChat(_ []string, cctx *command.Context) (command.Result, 
 	// keeps it from MCP's and the agent's execute: this keeps it from
 	// scripts, from embedding hosts and from every command that dispatches
 	// another.
-	if !cctx.Interactive || r.terminal == nil || !term.IsTerminal(int(r.terminal.in.Fd())) || !term.IsTerminal(int(r.terminal.out.Fd())) {
+	if !cctx.Interactive || !r.terminal.drawable() {
 		return nil, errChatNotInteractive
 	}
 	if strings.TrimSpace(cctx.RawArgs) != "" {
@@ -107,7 +112,7 @@ func newChatSession(r *REPLState, provider string, passedOver []string) *chatSes
 // run shows the chat in its window on terminal until the person leaves,
 // then gives the shell back as it was: its output, its prompts and its
 // scripts, once no turn runs, whatever ended the window.
-func (s *chatSession) run(parent context.Context, terminal *chatTerminal) error {
+func (s *chatSession) run(parent context.Context, terminal *shellTerminal) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer s.state.enterChat(s)()
 	defer s.close()

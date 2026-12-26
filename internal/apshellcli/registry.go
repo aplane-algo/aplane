@@ -511,7 +511,7 @@ only from a line typed at the interactive prompt, on a terminal. ask is its one-
 		LongHelp: `A network file (.net) describes accounts, what each may do and which cosigner
 approves it, a statement a line.
 
-  deploy edit    describe a network at a prompt that explains each line
+  deploy edit    write a file in an editor that checks it as you type
   deploy show    say what a file means, account by account; it reads no node
   deploy plan    compare a file with the nodes and say what apply would do
   deploy apply   show the file and the plan, ask, and carry it out

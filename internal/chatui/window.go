@@ -22,6 +22,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/termsafe"
+	"github.com/aplane-algo/aplane/internal/textkeys"
 )
 
 // windowState is what the window is doing.
@@ -761,7 +762,7 @@ func (w *window) composerKey(msg tea.KeyMsg) tea.Cmd {
 		}
 	}
 	var cmd tea.Cmd
-	w.composer, cmd = w.composer.Update(msg)
+	w.composer, cmd = textkeys.Update(w.composer, msg)
 	return cmd
 }
 

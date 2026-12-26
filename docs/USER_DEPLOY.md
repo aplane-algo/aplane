@@ -10,7 +10,7 @@ You type `deploy` at `apshell`'s prompt:
 
 | Command | Does |
 |---|---|
-| `deploy edit FILE.net` | Takes the lines one at a time and says what each means |
+| `deploy edit FILE.net` | Opens the file in an editor, new or not, and checks it as you type |
 | `deploy show FILE.net` | Says what the whole file means, account by account |
 | `deploy plan FILE.net` | Compares the file with the nodes, and says what `apply` would do |
 | `deploy apply FILE.net` | Shows the file and the plan, asks, and carries it out |
@@ -121,30 +121,41 @@ goes wrong they can move to a fourth account, `d`.
 deploy edit mesh.net
 ```
 
-The prompt changes to `mesh>`. Type a line, and `apshell` says what it means and
-what is still missing. Tab shows what may come next, except in `apconsole`'s
-shell pane, where `help` lists the statements.
+This opens an editor, in `apconsole`'s shell pane too. A new file starts with
+the language's version. Type the rest:
 
 ```text
-mesh> network localnet
-mesh> signer vault
-mesh> account a, b, c : ed25519 anchor, guarded by falcon
-mesh> account d : falcon, unrestricted
-mesh> a, b, c may send algo to each other
-mesh> a, b, c may be rekeyed only to d
+aplane network v1
+network localnet
+signer vault
 
-a, b, c: ed25519 anchor, guarded by falcon
-  may be rekeyed only to d  on chain, permanent
+account a, b, c : ed25519 anchor, guarded by falcon
+account d       : falcon, unrestricted
 
-d: falcon, unrestricted
-  a, b and c may be rekeyed to it, and then follow its rules, not their own
-
-Still needed for a, b, c: a fee limit
-mesh> a, b, c fee at most 0.01 algo
+a, b, c may send algo to each other
+a, b, c may be rekeyed only to d
+a, b, c fee at most 0.01 algo
 ```
 
-A line that is right goes into `mesh.net` at once, and one that is wrong does
-not. `list` numbers the lines, and `remove N` takes one out.
+Under the text the editor says what is wrong, by line, and what is still
+missing, until it says `The network is complete.`
+
+| Key | Does |
+|---|---|
+| `ctrl+s` | Saves the file, finished or not |
+| `ctrl+x` | Leaves. It asks first if there are changes to save |
+| `ctrl+g` | Shows the statements a file can have |
+| Arrows, `PgUp`, `PgDn` | Move by a character, a line or a page |
+| `Home`, `End` | Go to the start or end of the line |
+| `alt+←`, `alt+→` | Move by a word |
+| `ctrl+Home`, `ctrl+End` | Go to the start or end of the file |
+| `ctrl+w`, `ctrl+k` | Delete the word before the cursor, or the rest of the line |
+
+There is no undo: to drop your changes, leave and answer `n`. The mouse does not
+move the cursor. Tabs become spaces.
+
+In `apconsole`, `F4` gives the pane the whole window, and `F1` goes to the signer
+and `F2` back to the editor. You can also write the file with any other editor.
 
 `ed25519 anchor, guarded by falcon` makes two keys for each account: an ordinary
 key, the anchor, whose address people pay, and a guard, whose program holds the
@@ -152,10 +163,11 @@ rules. A rekey then hands the anchor to its guard. Accounts that name each other
 need this, since the address of an account with rules of its own depends on
 those rules.
 
-When nothing is missing, read it back:
+Save, leave, and read back what the file means:
 
 ```text
-mesh> show
+deploy show mesh.net
+
 Network localnet, signer vault
 
 a: ed25519 anchor, guarded by falcon
@@ -175,7 +187,7 @@ it.
 ### Apply it
 
 ```text
-mesh> apply
+deploy apply mesh.net
 ```
 
 `apply` prints the file and the plan, and asks `Apply this? [y/N]`. If you say
@@ -205,7 +217,6 @@ has nothing left to write it asks nothing.
 ### Check and back up
 
 ```text
-mesh> exit
 deploy status mesh.net
 ```
 
@@ -303,8 +314,7 @@ endpoints add ssh://cosigner.example.com:1127 --alias control
 
 ### Describe it
 
-You can write the file in any editor in place of `deploy edit`. Save this as
-`treasury.net`:
+Write this with `deploy edit treasury.net`:
 
 ```text
 aplane network v1
@@ -419,7 +429,7 @@ list has commas between its names.
 
 | Statement | Says |
 |---|---|
-| `aplane network v1` | The language's version. It comes first; `deploy edit` writes it for you |
+| `aplane network v1` | The language's version. It comes first; `deploy edit` starts a new file with it |
 | `network NAME` | The network the accounts are on: a public one, or one in `apshell`'s `config.yaml` |
 | `signer NODE` | The signer that holds the keys, by its endpoint's name in `apshell` |
 | `cosigner NODE` | A cosigner, by its endpoint's name in `apshell`. A file may have several |

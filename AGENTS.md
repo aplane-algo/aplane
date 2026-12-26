@@ -66,6 +66,7 @@ for the address).
 - `internal/deployapp/`: apshell's `deploy` workflows over network files: plan, apply, status and handoff, with typed results; it reaches a node only over SSH with the client's key, never the admin protocol
 - `internal/deployment/`: What a network file compiles to (`aplane.deployment.v1`): strict parse, validation, references and generation order; bytes in, values out
 - `internal/netlang/`: The network language (`.net` files): parser, compiler to a deployment and its policies, and the description `deploy show` prints; text and names in, values out
+- `internal/neteditor/`: The text editor of a network file that `deploy edit` opens, full screen in `apshell` or in `apconsole`'s shell pane; keys and a size in, a view out
 - `internal/clientstate/`: Cache-backed client mutation and display state
 - `internal/engine/connect/`: Signer connection state, tunnel lifecycle, and signer-facing HTTP
 - `internal/appresult/`: Shared structured results and MCP projection

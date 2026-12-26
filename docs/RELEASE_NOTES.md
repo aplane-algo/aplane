@@ -12,9 +12,9 @@ before it was renamed `enroll`.
 - **`deploy` builds a network of accounts from a file.** A file ending in `.net`
   says in one-line statements which accounts to make on a signer, what each may
   send and to whom, whom it may be rekeyed to, what fee it may pay, and what a
-  cosigner must sign, with a limit on each payment. `deploy edit` writes it with
-  you at a prompt that checks and explains each line, with Tab for what may come
-  next. `deploy show` says what it means and whether an account's program, the
+  cosigner must sign, with a limit on each payment. `deploy edit` opens it
+  in an editor that says what is wrong or missing as you type, in `apconsole`'s
+  shell pane too. `deploy show` says what it means and whether an account's program, the
   signer's policy or the cosigner's holds each rule. `deploy apply` shows the
   file and the plan, asks, and then creates the accounts and files their
   policies, assets and cosigner keys for the nodes' operators to approve. It

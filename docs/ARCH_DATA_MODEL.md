@@ -1459,7 +1459,7 @@ See [ARCH_SHELL.md](ARCH_SHELL.md#deployments-deploy).
 
 | Element | Kind | Authority | Projection | Owner | Checks |
 |---|---|---|---|---|---|
-| Network file | authoritative declaration | the user's own file ending in `.net`, first line `aplane network v1`, wherever they keep it | `netlang.Network`, and through it a deployment and its policies, in memory | `internal/netlang` | At most 64 KiB, plain ASCII but for comments, not a symlink; every problem reported by line; names resolved from the client data directory when it is read. Only `deploy edit` writes one, whole, each time a person adds or removes a line. No secret. |
+| Network file | authoritative declaration | the user's own file ending in `.net`, first line `aplane network v1`, wherever they keep it | `netlang.Network`, and through it a deployment and its policies, in memory | `internal/netlang` | At most 64 KiB, plain ASCII but for comments, not a symlink; every problem reported by line; names resolved from the client data directory when it is read. Only `deploy edit` writes one, whole, when a person saves it. No secret. |
 | Apply lock | process lock | `.deploy.lock` in `APCLIENT_DATA`, empty | held for one `deploy apply` | `internal/deployapp` | The operating system releases it when the process ends; a second holder is refused, not queued. |
 
 ### Client Caches

@@ -17,6 +17,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apshellcli"
 	"github.com/aplane-algo/aplane/internal/clientlog"
+	"github.com/aplane-algo/aplane/internal/neteditor"
 )
 
 type shellExecutor interface {
@@ -65,6 +66,10 @@ type shellModel struct {
 	// line of user input, such as plugin transaction approval).
 	pendingLinePrompt *shellLinePromptMsg
 
+	// editing is the network file's editor the running command has open, or
+	// nil. It takes the pane and the keys typed there.
+	editing *shellEditorMsg
+
 	// pastedLines holds the complete lines of a multi-line paste that are
 	// still waiting to answer the running command's next line prompts, and
 	// pastedTail the unterminated remainder that seeds the prompt after them.
@@ -96,12 +101,20 @@ type shellLinePromptMsg struct {
 	response chan string
 }
 
-// shellPromptCanceledMsg dismisses a prompt whose command context ended. The
-// response channel identifies the exact prompt so a late cancellation cannot
+// shellEditorMsg opens a network file's editor in the pane. left is closed once
+// the person leaves it.
+type shellEditorMsg struct {
+	editor neteditor.Model
+	left   chan struct{}
+}
+
+// shellPromptCanceledMsg dismisses a prompt or an editor whose command context
+// ended. The channel identifies the exact one so a late cancellation cannot
 // dismiss a newer one.
 type shellPromptCanceledMsg struct {
 	hostResponse chan bool
 	lineResponse chan string
+	editorLeft   chan struct{}
 }
 
 // shellStartupConnectMsg delivers the result of the deferred startup connect
@@ -202,12 +215,19 @@ func (m shellModel) Update(msg tea.Msg) (shellModel, tea.Cmd) {
 		}
 		m.pendingLinePrompt = &msg
 		return m, nil
+	case shellEditorMsg:
+		m.clearCompletions()
+		m.editing = &msg
+		return m, nil
 	case shellPromptCanceledMsg:
 		if m.pendingHostKey != nil && m.pendingHostKey.response == msg.hostResponse {
 			m.pendingHostKey = nil
 		}
 		if m.pendingLinePrompt != nil && m.pendingLinePrompt.response == msg.lineResponse {
 			m.pendingLinePrompt = nil
+		}
+		if m.editing != nil && m.editing.left == msg.editorLeft {
+			m.editing = nil
 		}
 		return m, nil
 	case shellStartupConnectMsg:
@@ -294,6 +314,36 @@ func (m shellModel) answerHostKey(msg tea.KeyMsg) shellModel {
 	}
 	ch <- approved
 	return m
+}
+
+// sizeEditor fits the open editor to the pane, for the keys that move by a page.
+func (m shellModel) sizeEditor(width, height int) shellModel {
+	open := *m.editing
+	open.editor = open.editor.SetSize(width, height)
+	m.editing = &open
+	return m
+}
+
+// updateEditorKey gives a key to the open editor, Ctrl+C included, which would
+// otherwise end the command and lose what is not saved.
+func (m shellModel) updateEditorKey(msg tea.KeyMsg) shellModel {
+	open := *m.editing
+	open.editor = open.editor.Key(msg)
+	m.editing = &open
+	if open.editor.Done() {
+		m.editing = nil
+		close(open.left)
+	}
+	return m
+}
+
+// unsaved names the file whose open editor has changes that are not saved, or
+// is empty.
+func (m shellModel) unsaved() string {
+	if m.editing == nil || !m.editing.editor.Modified() {
+		return ""
+	}
+	return m.editing.editor.Name()
 }
 
 // updateExitedKey restarts an exited session on r and ignores any other key.
@@ -807,6 +857,9 @@ func (m shellModel) View(width, height int) string {
 	}
 	if height < 1 {
 		height = 1
+	}
+	if m.editing != nil {
+		return m.editing.editor.SetSize(width, height).View()
 	}
 	prefix := "> "
 	input := m.input

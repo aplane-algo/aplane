@@ -646,7 +646,7 @@ func TestChatRunsOnlyWhenTypedOnATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pipe.Close(); _ = writer.Close() })
-	state.terminal = &chatTerminal{in: pipe, out: writer, logs: writer}
+	state.terminal = &shellTerminal{in: pipe, out: writer, logs: writer}
 	if err := typed(t, state, "chat"); !errors.Is(err, errChatNotInteractive) {
 		t.Errorf("chat off a terminal = %v, want errChatNotInteractive", err)
 	}

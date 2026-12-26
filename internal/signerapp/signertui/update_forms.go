@@ -22,6 +22,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
+	"github.com/aplane-algo/aplane/internal/textkeys"
 )
 
 // clearBackupPassphrases zeroes and drops the backup form's export and
@@ -175,7 +176,7 @@ func (m Model) handleImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}
 		}
 		var cmd tea.Cmd
-		m.forms.importMnemonicInput, cmd = m.forms.importMnemonicInput.Update(msg)
+		m.forms.importMnemonicInput, cmd = textkeys.Update(m.forms.importMnemonicInput, msg)
 		m.forms.importError = ""
 		return m, cmd
 	case keyImportFocusLabel:

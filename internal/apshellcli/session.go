@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/neteditor"
 )
 
 var (
@@ -280,6 +281,19 @@ func (s *Session) SetInteractiveLinePromptContext(fn func(context.Context, strin
 		mu.Unlock()
 		s.state.flushOutput()
 		return fn(ctx, p)
+	}
+}
+
+// SetNetworkEditor shows a network file's editor in an embedding host that owns
+// the terminal. fn returns once the person has left the editor, or with the
+// context's error when the active command is canceled.
+func (s *Session) SetNetworkEditor(fn func(context.Context, neteditor.Model) error) {
+	if s == nil || s.state == nil {
+		return
+	}
+	s.state.networkEditor = func(ctx context.Context, editor neteditor.Model) error {
+		s.state.flushOutput()
+		return fn(ctx, editor)
 	}
 }
 

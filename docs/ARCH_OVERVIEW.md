@@ -580,6 +580,7 @@ aplane/
 │   ├── deployapp/                 # Deployment workflows: plan, apply and status of a network file
 │   ├── deployment/                # What a network file compiles to: validation, references, generation order
 │   ├── netlang/                   # Network language: .net files to a deployment and policies
+│   ├── neteditor/                 # Editor of a network file, for apshell and apconsole
 │   ├── appresult/                 # Shared shell/MCP structured results
 │   ├── shellrepl/                 # Human shell syntax, parsing, and completion
 │   ├── cmdspec/, command/         # Shared command specs and registry helpers

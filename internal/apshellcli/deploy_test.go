@@ -22,6 +22,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/deployapp"
 	"github.com/aplane-algo/aplane/internal/deployapp/fakenode"
 	"github.com/aplane-algo/aplane/internal/engine"
+	"github.com/aplane-algo/aplane/internal/neteditor"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -381,11 +382,12 @@ func (s *deployShell) runQuiet(line string) (string, error) {
 	return out.String(), err
 }
 
-// The pane of apconsole asks the same questions through its own prompt.
+// The pane of apconsole shows the editor itself, and asks apply's questions through
+// its own prompt.
 func TestDeployInAPane(t *testing.T) {
 	s := newDeployShell(t, "aplane network v1\nnetwork mainnet\nsigner vault\naccount x : ed25519, unrestricted\n").serve()
 	session := &Session{state: s.state}
-	answers := []string{"list", "account y : ed25519, unrestricted", "apply", "y", "n", "exit"}
+	answers := []string{"y", "n"}
 	var prompts []string
 	var shown strings.Builder
 	session.SetProgressLine(func(text string) { shown.WriteString(text + "\n") })
@@ -398,14 +400,19 @@ func TestDeployInAPane(t *testing.T) {
 		answers = answers[1:]
 		return answer, nil
 	})
-	output, _, err := session.ExecuteLineCaptured("deploy edit " + s.file)
-	if err != nil {
-		t.Fatalf("%v\n%s%s", err, shown.String(), output)
+	session.SetNetworkEditor(func(_ context.Context, editor neteditor.Model) error {
+		inEditor(editor, end, "account y : ed25519, unrestricted", save, leave)
+		return nil
+	})
+	for _, line := range []string{"deploy edit ", "deploy apply "} {
+		if output, _, err := session.ExecuteLineCaptured(line + s.file); err != nil {
+			t.Fatalf("%s: %v\n%s%s", line, err, shown.String(), output)
+		}
 	}
-	if want := "mesh> |mesh> |mesh> |Apply this? [y/N]: |Save them as aliases? [y/N]: |mesh> "; strings.Join(prompts, "|") != want {
+	if want := "Apply this? [y/N]: |Save them as aliases? [y/N]: "; strings.Join(prompts, "|") != want {
 		t.Fatalf("prompts = %q", prompts)
 	}
-	if text := shown.String(); !strings.Contains(text, "gen:vault.y") || strings.Contains(text, "Tab") || len(s.vault.Keys()) != 2 {
+	if text := shown.String(); !strings.Contains(text, "gen:vault.y") || len(s.vault.Keys()) != 2 {
 		t.Fatalf("shown:\n%s", text)
 	}
 }
