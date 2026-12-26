@@ -20,6 +20,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/netlang"
 	"github.com/aplane-algo/aplane/internal/termsafe"
+	"github.com/aplane-algo/aplane/internal/textkeys"
 	"github.com/aplane-algo/aplane/internal/theme"
 )
 
@@ -119,35 +120,38 @@ func (m Model) Key(msg tea.KeyMsg) Model {
 	case m.leaving:
 		return m.answer(msg)
 	}
-	switch msg.String() {
-	case "ctrl+s":
+	switch msg.Type {
+	case tea.KeyCtrlS:
 		return m.save()
-	case "ctrl+x", "ctrl+c":
+	case tea.KeyCtrlX, tea.KeyCtrlC:
 		m.leaving = m.Modified()
 		m.done = !m.leaving
 		return m
-	case "ctrl+g":
+	case tea.KeyCtrlG:
 		m.forms = true
 		return m
-	case "pgup":
+	case tea.KeyPgUp:
 		for range m.input.Height() {
 			m.input.CursorUp()
 		}
-	case "pgdown":
+	case tea.KeyPgDown:
 		for range m.input.Height() {
 			m.input.CursorDown()
 		}
+	case tea.KeyEnter:
+		// The textarea takes no new line past its MaxHeight, unless pasted.
+		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n"), Paste: true}
 	}
 	if msg.Paste {
 		text := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(string(msg.Runes))
 		if m.input.LineCount()+strings.Count(text, "\n") > maxLines {
-			m.notice = fmt.Sprintf("Not pasted: the editor holds at most %d lines.", maxLines)
+			m.notice = fmt.Sprintf("Not added: the editor holds at most %d lines.", maxLines)
 			return m
 		}
 		msg.Runes = []rune(text)
 	}
 	before := m.input.Value()
-	m.input, _ = m.input.Update(msg)
+	m.input, _ = textkeys.Update(m.input, msg)
 	if m.input.Value() != before {
 		m.problems = m.file.Check(m.text())
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor/authortui"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
+	"github.com/aplane-algo/aplane/internal/textkeys"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/policyschema"
 	"github.com/charmbracelet/bubbles/cursor"
@@ -531,7 +532,7 @@ func (m Model) handlePolicyEditKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	linesBefore := input.LineCount()
 	breaks := lineBreaksTyped(msg)
 	var cmd tea.Cmd
-	edit.input, cmd = input.Update(msg)
+	edit.input, cmd = textkeys.Update(input, msg)
 	switch {
 	// Only text that adds lines can have been cut short. Other edits, such
 	// as a backspace that joins two lines, change the line count on their own.

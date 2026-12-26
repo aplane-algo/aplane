@@ -15,8 +15,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// errNoEditor is a deploy edit where nothing can show an editor.
-var errNoEditor = errors.New("the editor needs a terminal: write the file with another program, and check it with deploy show")
+var (
+	// errNoEditor is a deploy edit where nothing can show an editor.
+	errNoEditor = errors.New("the editor needs a terminal: write the file with another program, and check it with deploy show")
+	// errEditorEnded is an editor that a signal closed.
+	errEditorEnded = errors.New("the editor was closed from outside: changes that were not saved are lost")
+)
 
 // deployEdit opens a network file in the editor, and says how the person left
 // it.
@@ -62,9 +66,12 @@ func (t *shellTerminal) showEditor(ctx context.Context, editor neteditor.Model) 
 		clientlog.SetSink(clientlog.WriterSink(t.logs))
 		_ = held.Close(t.logs)
 	}()
-	_, err := tea.NewProgram(editorScreen{editor}, tea.WithAltScreen(), tea.WithInput(t.in), tea.WithOutput(t.out), tea.WithContext(ctx)).Run()
+	last, err := tea.NewProgram(editorScreen{editor}, tea.WithAltScreen(), tea.WithInput(t.in), tea.WithOutput(t.out), tea.WithContext(ctx)).Run()
 	if ctx.Err() != nil && !errors.Is(err, tea.ErrProgramPanic) {
 		return ctx.Err()
+	}
+	if err == nil && !last.(editorScreen).editor.Done() {
+		return errEditorEnded
 	}
 	return err
 }

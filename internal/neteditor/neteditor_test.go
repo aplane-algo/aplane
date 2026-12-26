@@ -232,7 +232,7 @@ func TestPaste(t *testing.T) {
 	}
 	before := m.input.Value()
 	m = pasted(m, strings.Repeat("\r\n", maxLines))
-	requireShown(t, m, "Not pasted: ")
+	requireShown(t, m, "Not added: ")
 	if m.input.Value() != before {
 		t.Fatal("part of a refused paste is in the text")
 	}
@@ -278,6 +278,32 @@ func TestPagesMoveTheCursor(t *testing.T) {
 	if m = press(m, tea.KeyPgUp); m.input.Line() != rows {
 		t.Fatalf("a page up is line %d, want %d", m.input.Line(), rows)
 	}
+}
+
+// A move back by a word stops at the start of the text, and a word that comes
+// in one read is text though a key has its name.
+func TestWordsAndKeys(t *testing.T) {
+	m := open(t, &memoryFile{text: "\n" + mesh})
+	m = m.Key(tea.KeyMsg{Type: tea.KeyLeft, Alt: true})
+	for _, word := range []string{"home", "pgup", "ctrl+x"} {
+		m = m.Key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(word)})
+	}
+	if got, want := m.text(), "homepgupctrl+x\n"+mesh; got != want || m.Done() {
+		t.Fatalf("the text is %q", got)
+	}
+}
+
+func TestEnterInALongFile(t *testing.T) {
+	m := open(t, &memoryFile{text: mesh + strings.Repeat("\n", 1100)})
+	before := m.input.LineCount()
+	m = press(m, tea.KeyEnter, tea.KeyEnter)
+	if got := m.input.LineCount(); got != before+2 {
+		t.Fatalf("%d lines became %d", before, got)
+	}
+	if m = open(t, &memoryFile{text: "#" + strings.Repeat("\n", maxLines-1)}); m.input.LineCount() != maxLines {
+		t.Fatalf("%d lines", m.input.LineCount())
+	}
+	requireShown(t, press(m, tea.KeyEnter), "Not added: ")
 }
 
 func TestSyntaxIsShownUntilAKey(t *testing.T) {

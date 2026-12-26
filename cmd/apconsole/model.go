@@ -177,7 +177,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.help = false
 				return m, nil
 			case "ctrl+c":
-				return m, tea.Quit
+				m.help, m.quitConfirm = false, true
+				return m, nil
 			default:
 				return m, nil
 			}
@@ -1021,6 +1022,10 @@ func (m model) daemonVisibleRows() int {
 // isPaneKey reports whether msg moves between the panes or changes how they are
 // shown, which it does in an open editor too.
 func isPaneKey(msg tea.KeyMsg) bool {
+	if msg.Type == tea.KeyRunes {
+		// The letters "f1" read together are text.
+		return false
+	}
 	switch msg.String() {
 	case "shift+left", "shift+right", "shift+up", "shift+down", "shift+tab", "f1", "f2", "f3", "f4", "f5":
 		return true

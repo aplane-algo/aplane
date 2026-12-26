@@ -145,6 +145,14 @@ missing, until it says `The network is complete.`
 | `ctrl+s` | Saves the file, finished or not |
 | `ctrl+x` | Leaves. It asks first if there are changes to save |
 | `ctrl+g` | Shows the statements a file can have |
+| Arrows, `PgUp`, `PgDn` | Move by a character, a line or a page |
+| `Home`, `End` | Go to the start or end of the line |
+| `alt+←`, `alt+→` | Move by a word |
+| `ctrl+Home`, `ctrl+End` | Go to the start or end of the file |
+| `ctrl+w`, `ctrl+k` | Delete the word before the cursor, or the rest of the line |
+
+There is no undo: to drop your changes, leave and answer `n`. The mouse does not
+move the cursor. Tabs become spaces.
 
 In `apconsole`, `F4` gives the pane the whole window, and `F1` goes to the signer
 and `F2` back to the editor. You can also write the file with any other editor.

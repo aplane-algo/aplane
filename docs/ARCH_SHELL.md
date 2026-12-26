@@ -2447,8 +2447,13 @@ written to disk. The statements are in
   that is something missing (`Problem.Lacks`) apart from one that is wrong. A
   save takes text in any state, since `plan` and `apply` compile the file again.
   It writes the file whole, and refuses once to replace what another program
-  wrote since (`ErrFileChanged`). A file the text area would not hold as it is,
-  with a control character say, is not opened.
+  wrote since (`ErrFileChanged`). Tabs open as four spaces and CRLF as LF, and a
+  save writes them so. A file with anything else the text area would not hold as
+  it is, a control character say, is not opened.
+- **Keys to a text area.** Every bubbles text area gets its keys through
+  `textkeys.Update`, this editor's, the chat window's and apadmin's. The
+  component would never return from a move back by a word over blanks alone, and
+  would take the word "home", read in one piece, for the key.
 - **One reader of the terminal.** `apply`'s question and the aliases' are read as
   any command's question is (`REPLState.readPromptLine`), by the readline the
   shell has open, or by apconsole's pane. `Ctrl+C` at one is a no.
@@ -3004,6 +3009,7 @@ interaction packages in [Main packages](#main-packages).
 | `internal/addressbook/resolver.go` | Address resolution (aliases, sets, `@signers`, `@all`) |
 | `internal/chatui/` | The chat window, over a host's `Session` |
 | `internal/neteditor/` | The editor of a network file, over a host's keys and size |
+| `internal/textkeys/` | Keys to a bubbles text area, around what the component does wrong with them |
 | `internal/apshellcli/deploy.go`, `deploy_edit.go`, `deploy_render*.go` | The `deploy` commands: their questions, the editor on the terminal, what is printed |
 | `internal/apshellapp/deploy.go` | `App.Deployer`; saving the new accounts' aliases |
 | `internal/netlang/` | The network language: parser, compiler, description |

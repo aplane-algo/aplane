@@ -117,6 +117,28 @@ func TestOtherPanesWorkBesideTheEditor(t *testing.T) {
 	}
 }
 
+// Ctrl+C over the help asks too: an editor under it may hold changes.
+func TestQuittingFromTheHelpAsks(t *testing.T) {
+	m, _, _, _ := consoleEditing(t)
+	m = send(m, runes("x"), key(tea.KeyF5))
+	if !m.help {
+		t.Fatal("F5 did not open the help over the editor")
+	}
+	m = send(m, key(tea.KeyCtrlC))
+	if view := ansi.Strip(m.View()); m.help || !m.quitConfirm || !strings.Contains(view, "The changes to mesh.net are not saved.") {
+		t.Fatalf("help %v, asking %v:\n%s", m.help, m.quitConfirm, view)
+	}
+}
+
+// An account may be named as a pane's key is, and its letters come together
+// over a slow link.
+func TestAKeysNameIsText(t *testing.T) {
+	m, _, file, _ := consoleEditing(t)
+	if m = send(m, runes("f1"), key(tea.KeyCtrlS)); m.focus != paneShell || file.text != "f1one\ntwo\n" {
+		t.Fatalf("focus %v, saved %q", m.focus, file.text)
+	}
+}
+
 // A command that ended takes its editor with it, and no other.
 func TestEditorClosesWithItsCommand(t *testing.T) {
 	m, _, _, left := consoleEditing(t)
