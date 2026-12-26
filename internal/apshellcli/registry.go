@@ -521,7 +521,7 @@ approves it, a statement a line.
 Each node must have this client's key enrolled, with "may deploy" turned on for it by
 the node's operator in apadmin. apply creates accounts, and files policies, assets and
 cosigner references for the operators to approve. finish needs apshell connected to the
-file's signer and on its network. deploy runs only from a line typed at the prompt.`,
+file's signer and on a network of the file. deploy runs only from a line typed at the prompt.`,
 		Category: command.CategoryRemote,
 		Handler:  command.NewInternalHandler(r.cmdDeploy),
 	})

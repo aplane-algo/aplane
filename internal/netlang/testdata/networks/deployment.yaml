@@ -1,0 +1,61 @@
+schema: aplane.deployment.v1
+nodes:
+  "vault": {endpoint: "vault", role: signer}
+  "control": {endpoint: "control", role: cosigner}
+keys:
+  "vault.a": {key_type: native.ed25519, policy: inherit}
+  "vault.b": {key_type: native.ed25519, policy: inherit}
+  "vault.cash": {key_type: native.falcon1024, policy: inherit}
+  "control.vault--pool": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/pool.json}
+  "control.vault--till": {key_type: aplane.witness-falcon1024.v1, policy: policies/cosigner/till.json}
+  "vault.a-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["@vault.b"]
+      rekey_authority: only_these
+      rekey_to: ["@vault.cash"]
+      max_fee: "20000"
+    policy: policies/a-guard.json
+  "vault.b-guard":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,asset_opt_in"
+      recipients: ["@vault.a"]
+      rekey_authority: only_these
+      rekey_to: ["@vault.cash"]
+      max_fee: "20000"
+    policy: policies/b-guard.json
+  "vault.pool":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipients: ["@vault.cash"]
+      rekey_authority: spending_key
+      cosigner: "@control.vault--pool"
+      max_fee: "20000"
+    policy: policies/pool.json
+  "vault.till":
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: "pay,axfer,asset_opt_in"
+      recipient_scope: any
+      rekey_authority: refused
+      cosigner: "@control.vault--till"
+      max_fee: "20000"
+    policy: policies/till.json
+references:
+  - {node: "vault", name: "vault--pool", witness: "@control.vault--pool"}
+  - {node: "vault", name: "vault--till", witness: "@control.vault--till"}
+assets:
+  - {node: "vault", network: "mainnet", asset_id: 31566704}
+  - {node: "vault", network: "mainnet", asset_id: 246516580}
+  - {node: "vault", network: "testnet", asset_id: 10458941}
+  - {node: "vault", network: "localnet", asset_id: 7}
+rekeys:
+  - {network: "mainnet", account: "@vault.a", to: "@vault.a-guard"}
+  - {network: "mainnet", account: "@vault.b", to: "@vault.b-guard"}
+  - {network: "testnet", account: "@vault.a", to: "@vault.a-guard"}
+  - {network: "testnet", account: "@vault.b", to: "@vault.b-guard"}
+  - {network: "localnet", account: "@vault.a", to: "@vault.a-guard"}
+  - {network: "localnet", account: "@vault.b", to: "@vault.b-guard"}

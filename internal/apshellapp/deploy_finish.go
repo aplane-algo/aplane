@@ -24,7 +24,7 @@ var (
 	// policy that is not in force. The result's Status says what is missing.
 	ErrNotInPlace = errors.New("the nodes do not hold everything the file asks for yet")
 	// ErrFinishElsewhere refuses a finish by an apshell that is not connected to
-	// the signer, or not on the network, that the rekeys are for.
+	// the signer, or not on a network, that the rekeys are for.
 	ErrFinishElsewhere = errors.New("this apshell can't make the rekeys yet")
 	// ErrRekeyChanged stops a finish before a rekey that is no longer the one
 	// the person was asked about.
@@ -42,6 +42,8 @@ const (
 	DeployRekeyDone
 	// DeployRekeyLeft: finish does not make it, for the reason in Detail.
 	DeployRekeyLeft
+	// DeployRekeyElsewhere: it can be made, on a network this apshell is not on.
+	DeployRekeyElsewhere
 	// DeployRekeyUnfunded: the account can't pay for it. Send says how much to
 	// send it.
 	DeployRekeyUnfunded
@@ -96,11 +98,12 @@ func (r FinishDeploymentResult) Has(state DeployRekeyState) bool {
 	return slices.ContainsFunc(r.Rekeys, func(rekey DeployRekey) bool { return rekey.State == state })
 }
 
-// FinishDeployment makes the rekeys that put a network file's rules in force,
-// each once the person agrees to it, through apshell's own connection. It keeps
-// no state: what is left to make comes from the chain each time. It ends at the
-// first that the person does not agree to, without an error, or that is not
-// confirmed, with one. The result is as far as it got.
+// FinishDeployment makes the rekeys that put a network file's rules in force on
+// the network apshell is on, each once the person agrees to it, through
+// apshell's own connection. It keeps no state: what is left to make comes from
+// the chain each time. It ends at the first that the person does not agree to,
+// without an error, or that is not confirmed, with one. The result is as far as
+// it got.
 func (a *App) FinishDeployment(ctx context.Context, req FinishDeploymentRequest) (FinishDeploymentResult, error) {
 	var result FinishDeploymentResult
 	if a.eng.GetSimulate() {
@@ -114,6 +117,7 @@ func (a *App) FinishDeployment(ctx context.Context, req FinishDeploymentRequest)
 		return result, ErrNotInPlace
 	}
 	result.Rekeys = deployRekeys(result.Status)
+	leaveOtherNetworks(result.Rekeys, a.eng.GetNetwork())
 	if result.Has(DeployRekeyReady) {
 		if err := a.readyToFinish(ctx, result); err != nil {
 			return result, err
@@ -170,9 +174,25 @@ func deployRekeys(status deployapp.Status) []DeployRekey {
 	return rekeys
 }
 
+// leaveOtherNetworks leaves the ready rekeys on other networks than network while
+// one there is not made, for whatever reason. With all of them made,
+// readyToFinish says which network to go to.
+func leaveOtherNetworks(rekeys []DeployRekey, network string) {
+	if !slices.ContainsFunc(rekeys, func(rekey DeployRekey) bool {
+		return rekey.Op.Network == network && rekey.State != DeployRekeyDone
+	}) {
+		return
+	}
+	for i := range rekeys {
+		if rekeys[i].State == DeployRekeyReady && rekeys[i].Op.Network != network {
+			rekeys[i].State = DeployRekeyElsewhere
+		}
+	}
+}
+
 // readyToFinish refuses, with what to type first, unless this apshell is
-// connected to the signer and on the network of the rekeys that are ready: a
-// network file has one of each.
+// connected to the signer, which a network file has one of, and on the network
+// of the first rekey that is ready.
 func (a *App) readyToFinish(ctx context.Context, result FinishDeploymentResult) error {
 	step := result.Rekeys[slices.IndexFunc(result.Rekeys, func(rekey DeployRekey) bool { return rekey.State == DeployRekeyReady })].Step
 	nodes := result.Status.Plan.Nodes
@@ -187,7 +207,7 @@ func (a *App) readyToFinish(ctx context.Context, result FinishDeploymentResult) 
 	case target != connectionTarget(host, port):
 		return fmt.Errorf("%w: it is connected to %s, and %s signs them. Type \"disconnect\" and %q, then deploy finish again", ErrFinishElsewhere, target, node.Name, node.ConnectCommand())
 	case a.eng.GetNetwork() != step.Network:
-		return fmt.Errorf("%w: it is on %s, and they are on %s. Type \"network %s\", then deploy finish again", ErrFinishElsewhere, a.eng.GetNetwork(), step.Network, step.Network)
+		return fmt.Errorf("%w: it is on %s, and there are rekeys to make on %s. Type \"network %s\", then deploy finish again", ErrFinishElsewhere, a.eng.GetNetwork(), step.Network, step.Network)
 	}
 	genesis, err := a.eng.ActiveGenesisHash(ctx)
 	if err != nil {

@@ -50,14 +50,18 @@ type finishRun struct {
 	onAsk    func()
 	asked    []string
 	reviewed *FinishDeploymentResult
-	made     int
+	// beforeRun runs once a run's minute has begun.
+	beforeRun func()
+	made      int
 }
 
-func newFinishRun(t *testing.T) *finishRun {
+func newFinishRun(t *testing.T) *finishRun { return newFinishRunOf(t, guardedNetwork) }
+
+func newFinishRunOf(t *testing.T, network string) *finishRun {
 	t.Helper()
 	dir := t.TempDir()
 	f := &finishRun{t: t, path: filepath.Join(t.TempDir(), "mesh.net"), vault: fakenode.New(noderole.RoleSigner), address: map[string]string{}, guard: map[string]string{}}
-	if err := os.WriteFile(f.path, []byte(guardedNetwork), 0o600); err != nil {
+	if err := os.WriteFile(f.path, []byte(network), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f.vault.AddMeshKeyTypes()
@@ -103,6 +107,9 @@ func (f *finishRun) connect() {
 func (f *finishRun) run(answers ...bool) (FinishDeploymentResult, error) {
 	f.answers, f.asked, f.reviewed, f.made = answers, nil, nil, 0
 	f.vault.PassMinute()
+	if f.beforeRun != nil {
+		f.beforeRun()
+	}
 	return f.app.FinishDeployment(f.t.Context(), FinishDeploymentRequest{
 		Path:   f.path,
 		Review: func(result FinishDeploymentResult) { result.Rekeys = slices.Clone(result.Rekeys); f.reviewed = &result },
@@ -166,6 +173,72 @@ func TestFinishMakesEachRekeyAgreedTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.require(result, DeployRekeyDone, DeployRekeyDone, "", "a", "b")
+}
+
+// Each network has rekeys of its own, which finish makes while apshell is on it.
+func TestFinishMakesTheRekeysOfItsNetwork(t *testing.T) {
+	f := newFinishRunOf(t, strings.Replace(guardedNetwork, "network mainnet", "network testnet, mainnet", 1))
+	require := func(result FinishDeploymentResult, err error, asked string, testnet, mainnet DeployRekeyState) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Rekeys) != 4 || strings.Join(f.asked, " ") != asked {
+			t.Fatalf("asked about %q, want %q, of %+v", f.asked, asked, result.Rekeys)
+		}
+		for _, rekey := range result.Rekeys {
+			if want := map[string]DeployRekeyState{"testnet": testnet, "mainnet": mainnet}[rekey.Op.Network]; rekey.State != want {
+				t.Fatalf("%s is %d (%s), want %d", rekey.Op.ID, rekey.State, rekey.Detail, want)
+			}
+		}
+	}
+	result, err := f.run(true, true)
+	require(result, err, "a b", DeployRekeyElsewhere, DeployRekeyMade)
+
+	if _, err = f.run(true, true); !errors.Is(err, ErrFinishElsewhere) || !strings.Contains(err.Error(), `Type "network testnet"`) || f.asked != nil {
+		t.Fatalf("finish with only another network's left = %v, asked %q", err, f.asked)
+	}
+	testnet := f.vault.Chain(t, "testnet")
+	testnet.Balances = f.chain.Balances
+	if err := f.app.eng.SetNetwork(t.Context(), "testnet", testnet.Client); err != nil {
+		t.Fatal(err)
+	}
+	result, err = f.run(true, true)
+	require(result, err, "a b", DeployRekeyMade, DeployRekeyDone)
+	if len(f.chain.Rekeyed()) != 2 || !slices.Equal(f.chain.Rekeyed(), testnet.Rekeyed()) {
+		t.Fatalf("rekeyed %q on mainnet and %q on testnet", f.chain.Rekeyed(), testnet.Rekeyed())
+	}
+	if status, err := f.app.Deployer().Status(t.Context(), f.path); err != nil || status.State != deployapp.StateConverged {
+		t.Fatalf("state = %s, %v", status.State, err)
+	}
+}
+
+// While a rekey of apshell's own network is not made, finish stays there and says
+// why, though others are ready elsewhere.
+func TestFinishStaysOnItsNetwork(t *testing.T) {
+	for name, stop := range map[string]func(*finishRun){
+		"reads spent": func(f *finishRun) { f.vault.SpendChainReads(18) },
+		"left alone": func(f *finishRun) {
+			for _, account := range f.address {
+				f.vault.Rekey("mainnet", account, strangeAddress)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFinishRunOf(t, strings.Replace(guardedNetwork, "network mainnet", "network testnet, mainnet", 1))
+			f.beforeRun = func() { stop(f) }
+			result, err := f.run()
+			if err != nil || f.reviewed == nil || len(result.Rekeys) != 4 {
+				t.Fatalf("finish = %v, reviewed %+v", err, f.reviewed)
+			}
+			for _, rekey := range result.Rekeys {
+				want := map[string]DeployRekeyState{"testnet": DeployRekeyElsewhere, "mainnet": DeployRekeyLeft}[rekey.Op.Network]
+				if rekey.State != want || rekey.State == DeployRekeyLeft && rekey.Detail == "" {
+					t.Fatalf("%s is %d (%s), want %d", rekey.Op.ID, rekey.State, rekey.Detail, want)
+				}
+			}
+		})
+	}
 }
 
 // A no ends the run, and the next one goes on from what the chain shows.

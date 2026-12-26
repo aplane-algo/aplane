@@ -4,32 +4,64 @@
 package apshellcli
 
 import (
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/deployapp"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
+// rekeyCount is how many rekeys a file asks for on a network, and how many are
+// made.
+type rekeyCount struct {
+	network     string
+	asked, made int
+}
+
+func (c *rekeyCount) add(op deployapp.Op) {
+	c.asked++
+	if op.Status == deployapp.StatusMatched && op.Code != deployapp.CodeRecovered {
+		c.made++
+	}
+}
+
 // renderDeployStatus writes where a deployment stands, what each node
 // holds of it, and what is left to people. Everything a node or the files
 // sent is escaped.
 func renderDeployStatus(w io.Writer, status deployapp.Status) {
-	counts, rekeyed, recovered := map[deployapp.OpKind]int{}, 0, 0
+	counts, recovered := map[deployapp.OpKind]int{}, 0
+	var all rekeyCount
+	var byNetwork []rekeyCount
 	for _, op := range status.Plan.Ops {
 		counts[op.Kind]++
 		if op.Code == deployapp.CodeRecovered {
 			recovered++
-		} else if op.Kind == deployapp.OpRekey && op.Status == deployapp.StatusMatched {
-			rekeyed++
 		}
+		if op.Kind != deployapp.OpRekey {
+			continue
+		}
+		i := slices.IndexFunc(byNetwork, func(c rekeyCount) bool { return c.network == op.Network })
+		if i < 0 {
+			i, byNetwork = len(byNetwork), append(byNetwork, rekeyCount{network: op.Network})
+		}
+		all.add(op)
+		byNetwork[i].add(op)
 	}
 	writef(w, "%s    %s    %s    %s    %s    %s open    %d of %s made",
 		strings.ToUpper(string(status.State)), count(len(status.Plan.Nodes), "node"), count(counts[deployapp.OpGenerate], "key"),
 		count(counts[deployapp.OpReference], "reference"), count(counts[deployapp.OpAsset], "asset"),
-		count(status.OpenChanges, "change"), rekeyed, count(counts[deployapp.OpRekey], "rekey"))
+		count(status.OpenChanges, "change"), all.made, count(all.asked, "rekey"))
 	if recovered > 0 {
 		writef(w, ", %d recovered", recovered)
+	}
+	if len(byNetwork) > 1 {
+		var each []string
+		for _, c := range byNetwork {
+			each = append(each, fmt.Sprintf("%s %d of %d", c.network, c.made, c.asked))
+		}
+		writef(w, " (%s)", strings.Join(each, ", "))
 	}
 	writeln(w, "")
 	renderNames(w, status.Plan.Names)

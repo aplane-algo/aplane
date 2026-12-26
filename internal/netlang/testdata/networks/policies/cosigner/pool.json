@@ -1,0 +1,146 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@control.vault--pool",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": true,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {
+    "*": "reject",
+    "axfer": "allow",
+    "pay": "allow"
+  },
+  "limits": {
+    "mainnet": {
+      "algo": {
+        "reject_above": "1000000"
+      },
+      "asa:31566704": {
+        "reject_above": "2500000"
+      }
+    },
+    "testnet": {
+      "algo": {
+        "reject_above": "50000000"
+      },
+      "asa:10458941": {
+        "reject_above": "250"
+      }
+    }
+  },
+  "transfer_policy": {
+    "routes": [
+      {
+        "id": "send-1-mainnet",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "algo",
+          "asa:31566704"
+        ],
+        "destinations": [
+          "@vault.cash"
+        ]
+      },
+      {
+        "id": "send-1-testnet",
+        "networks": [
+          "testnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "algo",
+          "asa:10458941"
+        ],
+        "destinations": [
+          "@vault.cash"
+        ]
+      },
+      {
+        "id": "send-2",
+        "networks": [
+          "localnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "asa:7"
+        ],
+        "destinations": [
+          "@vault.cash"
+        ]
+      },
+      {
+        "id": "opt-in-mainnet",
+        "networks": [
+          "mainnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "asa:31566704"
+        ],
+        "destinations": [
+          "self"
+        ]
+      },
+      {
+        "id": "opt-in-testnet",
+        "networks": [
+          "testnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "asa:10458941"
+        ],
+        "destinations": [
+          "self"
+        ]
+      },
+      {
+        "id": "opt-in-localnet",
+        "networks": [
+          "localnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "asa:7"
+        ],
+        "destinations": [
+          "self"
+        ]
+      },
+      {
+        "id": "rekey",
+        "networks": [
+          "mainnet",
+          "testnet",
+          "localnet"
+        ],
+        "sources": [
+          "@vault.pool"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "self"
+        ]
+      }
+    ]
+  }
+}

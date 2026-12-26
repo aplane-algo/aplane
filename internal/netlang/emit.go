@@ -4,7 +4,6 @@
 package netlang
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -83,15 +82,19 @@ func (n *Network) Files() map[string][]byte {
 	}
 	if assets := n.assets(); len(assets) > 0 {
 		line("assets:")
-		for _, asset := range assets {
-			line("  - {node: %q, network: %q, asset_id: %d}", n.node, n.Name, asset.ID)
+		for _, network := range n.Networks {
+			for _, id := range idsOn(assets, network) {
+				line("  - {node: %q, network: %q, asset_id: %d}", n.node, network, id)
+			}
 		}
 	}
 	if slices.ContainsFunc(n.Accounts, func(a *Account) bool { return a.Kind == KindAnchor }) {
 		line("rekeys:")
-		for _, a := range n.Accounts {
-			if a.Kind == KindAnchor {
-				line("  - {network: %q, account: %q, to: %q}", n.Name, n.ref(a.Name), n.ref(a.Guard()))
+		for _, network := range n.Networks {
+			for _, a := range n.Accounts {
+				if a.Kind == KindAnchor {
+					line("  - {network: %q, account: %q, to: %q}", network, n.ref(a.Name), n.ref(a.Guard()))
+				}
 			}
 		}
 	}
@@ -146,25 +149,32 @@ func (n *Network) list(parties []Party) string {
 	return "[" + strings.Join(items, ", ") + "]"
 }
 
-// assets are the ASAs the accounts use, by ID.
+// assets are the ASAs the accounts use.
 func (n *Network) assets() []Asset {
 	var out []Asset
 	for _, a := range n.Accounts {
-		for _, asset := range a.OptIn {
-			if !slices.ContainsFunc(out, func(x Asset) bool { return x.ID == asset.ID }) {
-				out = append(out, asset)
-			}
+		out = append(out, a.OptIn...)
+	}
+	return out
+}
+
+// idsOn are the IDs assets have on network, each once, in order.
+func idsOn(assets []Asset, network string) []uint64 {
+	var ids []uint64
+	for _, asset := range assets {
+		if id, ok := asset.IDs[network]; ok {
+			ids = append(ids, id)
 		}
 	}
-	slices.SortFunc(out, func(x, y Asset) int { return cmp.Compare(x.ID, y.ID) })
-	return out
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // sends reports whether the account may send ALGO, and whether an ASA.
 func (a *Account) sends() (algo, asa bool) {
 	for _, send := range a.Sends {
 		for _, asset := range send.Assets {
-			algo, asa = algo || asset.ID == 0, asa || asset.ID != 0
+			algo, asa = algo || asset.isAlgo(), asa || !asset.isAlgo()
 		}
 	}
 	return algo, asa
@@ -255,7 +265,7 @@ func (n *Network) policy(a *Account) []byte {
 		rekeys = "reject_foreign_rekey"
 	}
 	if a.CosignedRekeys || len(a.RekeyTo) > 0 {
-		routes = append(routes, n.rekeyRoute(a))
+		routes = append(routes, n.rekeyRoutes(a)...)
 	}
 	return document(policyDocument{
 		Format: "aplane.policy.v1", Role: "signer", Key: n.ref(a.signingLabel()),
@@ -276,7 +286,7 @@ func (n *Network) cosignerPolicy(a *Account) []byte {
 		routes = n.payments(a)
 	}
 	if a.CosignedRekeys {
-		routes = append(routes, n.rekeyRoute(a))
+		routes = append(routes, n.rekeyRoutes(a)...)
 	}
 	d := cosignerDocument{
 		Format: "aplane.policy.v1", Role: "cosigner", Key: "@" + n.witness(a),
@@ -293,11 +303,16 @@ func (n *Network) cosignerPolicy(a *Account) []byte {
 		}
 	}
 	if len(a.Caps) > 0 {
-		limits := map[string]map[string]string{}
+		d.Limits = map[string]map[string]map[string]string{}
 		for _, limit := range a.Caps {
-			limits[limit.Asset.policyName()] = map[string]string{"reject_above": strconv.FormatUint(limit.Units, 10)}
+			for network, units := range limit.Units {
+				if d.Limits[network] == nil {
+					d.Limits[network] = map[string]map[string]string{}
+				}
+				name, _ := limit.Asset.policyName(network)
+				d.Limits[network][name] = map[string]string{"reject_above": strconv.FormatUint(units, 10)}
+			}
 		}
-		d.Limits = map[string]map[string]map[string]string{n.Name: limits}
 	}
 	return document(d)
 }
@@ -320,34 +335,52 @@ func (n *Network) payments(a *Account) []policyRoute {
 		if len(send.To) > 0 {
 			to = n.parties(send.To)
 		}
-		routes = append(routes, n.route(a, fmt.Sprintf("send-%d", i+1), send.Assets, to))
+		routes = append(routes, n.routes(a, fmt.Sprintf("send-%d", i+1), send.Networks, send.Assets, to)...)
 	}
-	if len(a.OptIn) > 0 {
-		routes = append(routes, n.route(a, "opt-in", a.OptIn, []string{"self"}))
+	return append(routes, n.routes(a, "opt-in", n.Networks, a.OptIn, []string{"self"})...)
+}
+
+// rekeyRoutes let a be rekeyed: a rekey is a payment of 0 ALGO from the account
+// to itself.
+func (n *Network) rekeyRoutes(a *Account) []policyRoute {
+	return n.routes(a, "rekey", n.Networks, []Asset{{Name: "algo"}}, []string{"self"})
+}
+
+// routes let a send assets to to on networks: one route for all the networks on
+// which a policy names the assets alike.
+func (n *Network) routes(a *Account, id string, networks []string, assets []Asset, to []string) []policyRoute {
+	var routes []policyRoute
+	for _, network := range networks {
+		var names []string
+		for _, asset := range assets {
+			if name, ok := asset.policyName(network); ok {
+				names = append(names, name)
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		if i := slices.IndexFunc(routes, func(r policyRoute) bool { return slices.Equal(r.Assets, names) }); i >= 0 {
+			routes[i].Networks = append(routes[i].Networks, network)
+			continue
+		}
+		routes = append(routes, policyRoute{ID: id, Networks: []string{network}, Sources: n.governed(a), Assets: names, Destinations: to})
+	}
+	if len(routes) > 1 {
+		for i := range routes {
+			routes[i].ID += "-" + routes[i].Networks[0]
+		}
 	}
 	return routes
 }
 
-// rekeyRoute lets a be rekeyed: a rekey is a payment of 0 ALGO from the account
-// to itself.
-func (n *Network) rekeyRoute(a *Account) policyRoute {
-	return n.route(a, "rekey", []Asset{{Name: "algo"}}, []string{"self"})
-}
-
-func (n *Network) route(a *Account, id string, assets []Asset, to []string) policyRoute {
-	names := make([]string, len(assets))
-	for i, asset := range assets {
-		names[i] = asset.policyName()
+// policyName is the asset as a policy names it on network, if it has it.
+func (a Asset) policyName(network string) (string, bool) {
+	if a.isAlgo() {
+		return "algo", true
 	}
-	return policyRoute{ID: id, Networks: []string{n.Name}, Sources: n.governed(a), Assets: names, Destinations: to}
-}
-
-// policyName is the asset as a policy names it.
-func (a Asset) policyName() string {
-	if a.ID == 0 {
-		return "algo"
-	}
-	return fmt.Sprintf("asa:%d", a.ID)
+	id, ok := a.IDs[network]
+	return fmt.Sprintf("asa:%d", id), ok
 }
 
 func (n *Network) parties(parties []Party) []string {

@@ -35,8 +35,8 @@ const (
 
 // Description is a network in words.
 type Description struct {
-	Network string `json:"network"`
-	Signer  string `json:"signer"`
+	Networks []string `json:"networks"`
+	Signer   string   `json:"signer"`
 	// Cosigners are in the file's order.
 	Cosigners []string `json:"cosigners,omitempty"`
 	// Accounts are in the file's order.
@@ -67,7 +67,7 @@ const (
 // Describe says what the network means, from what its programs and policies
 // will hold.
 func (n *Network) Describe() Description {
-	d := Description{Network: n.Name, Signer: n.Signer, Cosigners: n.Cosigners, Names: n.Names}
+	d := Description{Networks: n.Networks, Signer: n.Signer, Cosigners: n.Cosigners, Names: n.Names}
 	var anchors []string
 	for _, a := range n.Accounts {
 		d.Accounts = append(d.Accounts, AccountDescription{Name: a.Name, Kind: a.Kind, Rules: n.rules(a)})
@@ -76,7 +76,11 @@ func (n *Network) Describe() Description {
 		}
 	}
 	if len(anchors) > 0 {
-		d.Notes = append(d.Notes, fmt.Sprintf("The rules of %s are not in force until each is rekeyed to its guard. Until then its own key can do anything the signer's default policy lets it.", and(anchors)))
+		each := ""
+		if len(n.Networks) > 1 {
+			each = ", on each network"
+		}
+		d.Notes = append(d.Notes, fmt.Sprintf("The rules of %s are not in force until each is rekeyed to its guard%s. Until then its own key can do anything the signer's default policy lets it.", and(anchors), each))
 	}
 	var short, shortPayments, shortRekeys, capped []string
 	for _, a := range n.Accounts {
@@ -114,7 +118,11 @@ func (n *Network) Describe() Description {
 	if slices.ContainsFunc(n.Accounts, func(a *Account) bool { return a.Kind.ruled() }) {
 		amounts := "No amount is limited."
 		if len(capped) > 0 {
-			amounts = fmt.Sprintf("Only a payment of %s has a limit on its amount, and only of the assets named with it. Several payments can add up to more.", and(capped))
+			named := "of the assets named with it"
+			if len(n.Networks) > 1 {
+				named = "of the assets and on the networks named with it"
+			}
+			amounts = fmt.Sprintf("Only a payment of %s has a limit on its amount, and only %s. Several payments can add up to more.", and(capped), named)
 		}
 		d.Notes = append(d.Notes, amounts+" A payment these rules allow still meets the signer's approval, as its operator set it.")
 	}
@@ -139,7 +147,7 @@ func (n *Network) dependOn(cosigner string) (stuck, confined []string) {
 func (n *Network) rules(a *Account) []Rule {
 	var rules []Rule
 	if a.Kind.ruled() {
-		rules = a.limits()
+		rules = n.limits(a)
 	} else {
 		signer := n.Signer
 		if signer == "" {
@@ -155,7 +163,7 @@ func (n *Network) rules(a *Account) []Rule {
 
 // limits are the rules of an account the file's own rules limit, those the file
 // has so far.
-func (a *Account) limits() []Rule {
+func (n *Network) limits(a *Account) []Rule {
 	var rules []Rule
 	add := func(by Holder, format string, args ...any) {
 		rules = append(rules, Rule{Text: fmt.Sprintf(format, args...), HeldBy: by})
@@ -177,13 +185,13 @@ func (a *Account) limits() []Rule {
 		if len(send.To) > 0 {
 			to = partyNames(send.To)
 		}
-		add(HeldByPolicy, "sends %s to %s%s", assetNames(send.Assets), to, alone)
+		add(HeldByPolicy, "sends %s to %s%s%s", n.assetNames(send.Assets), to, n.where(send.Networks), alone)
 	}
 	if len(a.Sends) > 1 {
 		add(HeldByPolicy, "sends nothing else")
 	}
 	if len(a.OptIn) > 0 {
-		add(HeldByPolicy, "may opt in to %s only", assetNames(a.OptIn))
+		add(HeldByPolicy, "may opt in to %s only", n.assetNames(a.OptIn))
 	}
 	if a.CosignedPayments {
 		what := "every payment"
@@ -193,7 +201,8 @@ func (a *Account) limits() []Rule {
 		add(HeldByProgram, "needs %s to sign %s too", a.Cosigner, what)
 	}
 	for _, limit := range a.Caps {
-		add(HeldByCosigner, "%s signs no payment over %s %s", a.Cosigner, limit.Text, limit.Asset)
+		on := slices.DeleteFunc(slices.Clone(n.Networks), func(network string) bool { return limit.Units[network] == 0 })
+		add(HeldByCosigner, "%s signs no payment over %s %s%s", a.Cosigner, limit.Text, n.assetNames([]Asset{limit.Asset}), n.where(on))
 	}
 
 	switch {
@@ -235,12 +244,20 @@ func partyNames(parties []Party) string {
 	return and(names)
 }
 
-func assetNames(assets []Asset) string {
+func (n *Network) assetNames(assets []Asset) string {
 	names := make([]string, len(assets))
 	for i, asset := range assets {
-		names[i] = asset.String()
+		names[i] = asset.text(len(n.Networks) > 1)
 	}
 	return and(names)
+}
+
+// where says which networks a rule is for, unless it is for all of them.
+func (n *Network) where(networks []string) string {
+	if len(networks) == len(n.Networks) {
+		return ""
+	}
+	return " on " + and(networks)
 }
 
 func and(names []string) string {

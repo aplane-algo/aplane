@@ -59,6 +59,7 @@ var rekeyStates = map[apshellapp.DeployRekeyState]string{
 	apshellapp.DeployRekeyReady:       "to make",
 	apshellapp.DeployRekeyDone:        "done",
 	apshellapp.DeployRekeyLeft:        "left alone",
+	apshellapp.DeployRekeyElsewhere:   "to make later",
 	apshellapp.DeployRekeyUnfunded:    "lacks ALGO",
 	apshellapp.DeployRekeyMade:        "made now",
 	apshellapp.DeployRekeyDeclined:    "not made",
@@ -77,6 +78,8 @@ func renderRekeys(w io.Writer, rekeys []apshellapp.DeployRekey) {
 			detail = fmt.Sprintf("%s holds %s ALGO", rekey.Step.Account, asaset.FormatUnits(rekey.Balance, 6))
 		case apshellapp.DeployRekeyDeclined:
 			detail = "you did not agree to it"
+		case apshellapp.DeployRekeyElsewhere:
+			detail = "it is on " + rekey.Op.Network
 		}
 		writef(table, "  %s\t%s\t%s\n", termsafe.Line(rekey.Op.ID), rekeyStates[rekey.State], termsafe.Line(detail))
 	}
@@ -108,7 +111,7 @@ func renderFinishReview(w io.Writer, file string, result apshellapp.FinishDeploy
 // renderRekeyQuestion writes what a person agrees to with one rekey.
 func renderRekeyQuestion(w io.Writer, rekey apshellapp.DeployRekey) {
 	step := rekey.Step
-	writef(w, "\nAccount     %s  %s\nGoes to     %s  %s\n", step.Name, step.Account, step.Target, step.TargetAddress)
+	writef(w, "\nAccount     %s  %s\nGoes to     %s  %s\nNetwork     %s\n", step.Name, step.Account, step.Target, step.TargetAddress, step.Network)
 	for _, line := range step.Effect {
 		writeln(w, line)
 	}
@@ -148,14 +151,20 @@ func stoppedRekey(result apshellapp.FinishDeploymentResult, err error) error {
 // renderFinishEnd writes what a finish that ended without an error leaves to do.
 func renderFinishEnd(w io.Writer, file string, result apshellapp.FinishDeploymentResult) {
 	name := termsafe.Line(file)
+	elsewhere := slices.IndexFunc(result.Rekeys, func(rekey apshellapp.DeployRekey) bool { return rekey.State == apshellapp.DeployRekeyElsewhere })
 	switch {
 	case len(result.Rekeys) == 0:
 		writef(w, "The file asks for no rekey. deploy status %s says where the network stands.\n", name)
 	case result.Has(apshellapp.DeployRekeyDeclined) || result.Has(apshellapp.DeployRekeyUnfunded):
 		writef(w, "\nNot every rekey is made. To go on, run deploy finish %s again.\n", name)
+		return
 	case result.Has(apshellapp.DeployRekeyLeft):
 		writef(w, "\nNot every rekey is made: the list says why. deploy status %s says what to do about it.\n", name)
-	default:
+	case elsewhere < 0:
 		writef(w, "\nNo rekey is left to make. deploy status %s says where the network stands.\n", name)
+	}
+	if elsewhere >= 0 {
+		network := result.Rekeys[elsewhere].Op.Network
+		writef(w, "\nThere are rekeys to make on %s: type \"network %s\", then deploy finish %s again.\n", network, network, name)
 	}
 }

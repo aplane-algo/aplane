@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,8 +38,10 @@ var crooked = strings.TrimSuffix(addressOf(1), "E") + "F"
 // testNames are apshell's names in these tests.
 type testNames struct{}
 
+func (testNames) Networks() []string { return []string{"localnet", "mainnet", "testnet"} }
+
 func (testNames) CheckNetwork(network string) error {
-	if network != "mainnet" {
+	if !slices.Contains(testNames{}.Networks(), network) {
 		return fmt.Errorf("no network %s", network)
 	}
 	return nil
@@ -57,16 +60,20 @@ func (testNames) Set(name string) ([]string, error) {
 	return addresses, nil
 }
 
-func (testNames) Asset(ref, _ string) (uint64, error) {
-	id, ok := map[string]uint64{"usdc": 31566704, "gold": 246516580, "31566704": 31566704, "0": 0}[ref]
+// LocalNet has no asset, and testnet one of the name usdc.
+func (testNames) Asset(ref, network string) (uint64, error) {
+	if id, err := strconv.ParseUint(ref, 10, 64); err == nil {
+		return id, nil
+	}
+	id, ok := map[string]uint64{"usdc mainnet": 31566704, "gold mainnet": 246516580, "usdc testnet": 10458941}[ref+" "+network]
 	if !ok {
-		return 0, fmt.Errorf("no asset %s", ref)
+		return 0, fmt.Errorf("no asset %s on %s", ref, network)
 	}
 	return id, nil
 }
 
 func (testNames) Decimals(id uint64, _ string) (int, error) {
-	decimals, ok := map[uint64]int{31566704: 6, 246516580: 0}[id]
+	decimals, ok := map[uint64]int{31566704: 6, 246516580: 0, 10458941: 2}[id]
 	if !ok {
 		return 0, fmt.Errorf("asset %d is not known", id)
 	}
@@ -141,6 +148,34 @@ b fee at most 0.003 algo
 pool fee at most 0.003 algo
 `
 
+// Several networks: assets that all, some or one of them have, by another ID on
+// each, limits in units and amounts that differ, and rekeys on each.
+const networks = `aplane network v1
+network mainnet, testnet, localnet
+signer vault
+cosigner control
+account a, b : ed25519 anchor, guarded by falcon
+account pool, till : falcon, bounded
+account cash : falcon, unrestricted
+
+a, b may send algo to each other
+a may send usdc to b on testnet, mainnet
+a, b may be rekeyed only to cash
+pool may send algo, usdc to cash on mainnet, testnet
+pool may send 7 to cash on localnet
+pool needs control for payments
+control refuses over 2.5 usdc from pool on mainnet, testnet
+control refuses over 1 algo from pool on mainnet
+control refuses over 50 algo from pool on testnet
+pool may be rekeyed anywhere with control
+till may send algo to anyone
+till may send gold to anyone on mainnet
+till needs control for payments
+control refuses over 1 algo from till
+till may never be rekeyed
+a, b, pool, till fee at most 0.02 algo
+`
+
 func shopFile() string { return strings.Replace(shop, "cold, Z", "cold, "+addressOf(9), 1) }
 
 func compile(t *testing.T, text string) *Network {
@@ -155,7 +190,7 @@ func compile(t *testing.T, text string) *Network {
 // The same file gives the same deployment and policies, byte for byte, and they
 // pass the checks a hand-written deployment gets.
 func TestFilesAreGolden(t *testing.T) {
-	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile(), "cosigned": cosigned} {
+	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile(), "cosigned": cosigned, "networks": networks} {
 		t.Run(name, func(t *testing.T) {
 			files := compile(t, text).Files()
 			if again := compile(t, text).Files(); !maps.EqualFunc(files, again, bytes.Equal) {
@@ -246,8 +281,8 @@ func TestRefusals(t *testing.T) {
 		"no network":           {"aplane network v1\nsigner s\naccount p : falcon, unrestricted\n", "the network is missing"},
 		"no signer":            {"aplane network v1\nnetwork mainnet\naccount p : falcon, unrestricted\n", "the signer is missing"},
 		"no account":           {start, "declares no account"},
-		"unknown network":      {"aplane network v1\nnetwork testnet\nsigner s\naccount p : falcon, unrestricted\n", "line 2: no network testnet"},
-		"two networks":         {start + "network mainnet\n", "line 4: line 2 already says network mainnet"},
+		"unknown network":      {"aplane network v1\nnetwork betanet\nsigner s\naccount p : falcon, unrestricted\n", "line 2: no network betanet"},
+		"two networks":         {start + "network mainnet\n", "line 4: line 2 already says the network"},
 		"two signers":          {start + "signer other\n", "line 4: line 3 already says signer ap5"},
 		"bad signer":           {start + "signer a/b\n", "line 4: alias"},
 		"bad network name":     {start + "network MAIN\n", "line 4: invalid network id"},
@@ -310,6 +345,76 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// What a file says of its networks is refused by its line when it is wrong.
+func TestNetworkRefusals(t *testing.T) {
+	const rest = "signer ap5\naccount x : falcon, bounded\naccount p : falcon, unrestricted\nx may send algo to p\nx may never be rekeyed\nx fee at most 1 algo\n"
+	const several = "aplane network v1\nnetwork mainnet, testnet, localnet\n" + rest
+	const every = "aplane network v1\nnetwork *\n" + rest
+	const limited = "cosigner c\nx needs c for payments\nx may send usdc to p on mainnet, testnet\n"
+	for _, text := range []string{several, every, several + "x may send usdc to p on mainnet, testnet\n", every + "x may send 5 to anyone on localnet\n",
+		several + "cosigner c\nx needs c for payments\nc refuses over 1 algo from x on mainnet\nc refuses over 2 algo from x on testnet, localnet\n"} {
+		compile(t, text)
+	}
+	for name, tt := range map[string]struct{ text, want string }{
+		"named twice":        {"aplane network v1\nnetwork mainnet, testnet, mainnet\n" + rest, "line 2: network mainnet is named twice"},
+		"one unknown":        {"aplane network v1\nnetwork mainnet, betanet\n" + rest, "line 2: no network betanet"},
+		"every one and one":  {"aplane network v1\nnetwork *, mainnet\n" + rest, "line 2: invalid network id"},
+		"without a comma":    {"aplane network v1\nnetwork mainnet testnet\n" + rest, "line 2: not a statement"},
+		"two lines":          {several + "network *\n", "line 9: line 2 already says the network"},
+		"an anchor on every": {every + "account h : ed25519 anchor, guarded by falcon\nh may send algo to p\nh may never be rekeyed\nh fee at most 1 algo\n", "line 2: h is an anchor, which takes a rekey on each network"},
+		"an asset one lacks": {several + "x may send usdc to p\n", "line 9: no asset usdc on localnet. To leave such networks out, end the line with: on mainnet, testnet"},
+		"an asset * lacks":   {every + "x may send gold to p\n", "line 9: no asset gold on localnet. To leave such networks out, end the line with: on mainnet"},
+		"an asset all lack":  {several + "x may send silver to p\n", "line 9: no asset silver on mainnet"},
+		"an ID on several":   {several + "x may send 7 to p on mainnet, testnet\n", "line 9: 7 is another asset on each network: end the line with the one it is for, such as: on mainnet"},
+		"on no network":      {several + "x may send algo to p on\n", "line 9: not a statement"},
+		"on another network": {"aplane network v1\nnetwork mainnet, testnet\n" + rest + "x may send algo to p on localnet\n", "line 9: localnet is no network of this file, whose network line says mainnet and testnet"},
+		"on one twice":       {several + "x may send algo to p on mainnet, mainnet\n", "line 9: network mainnet is named twice"},
+		"after each other":   {several + "x may send algo to each other mainnet\n", "line 9: not a statement"},
+		// What x sends on localnet by its ID would have no limit.
+		"a limit one lacks":       {several + limited + "x may send 5 to p on localnet\nc refuses over 1 usdc from x\n", "line 13: no asset usdc on localnet. To leave such networks out, end the line with: on mainnet, testnet"},
+		"a limit by ID":           {several + limited + "c refuses over 1 31566704 from x\n", "line 12: 31566704 is another asset on each network"},
+		"a limit where it can't":  {several + limited + "c refuses over 1 gold from x on mainnet\n", "line 12: x may send no gold (246516580) on mainnet"},
+		"a limit elsewhere":       {several + limited + "c refuses over 1 algo from x on betanet\n", "line 12: betanet is no network of this file"},
+		"a limit where none goes": {strings.Replace(several, "algo to p", "algo to p on testnet", 1) + limited + "c refuses over 1 algo from x on mainnet\n", "line 12: x may send no algo on mainnet"},
+		"two limits on one":       {several + limited + "c refuses over 1 algo from x on mainnet, testnet\nc refuses over 2 algo from x on localnet, testnet\n", "line 13: x has a limit on algo already"},
+		"two limits by two names": {several + limited + "c refuses over 1 usdc from x on mainnet\nc refuses over 2 31566704 from x on mainnet\n", "line 13: x has a limit on 31566704 already"},
+		"units one lacks":         {several + limited + "c refuses over 1.555 usdc from x on mainnet, testnet\n", `line 12: "1.555" is not an amount of usdc: write digits, with at most 2`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Compile([]byte(tt.text), testNames{})
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Compile() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// Naming a network more changes no key: the accounts stay the ones they are.
+func TestNetworksAreInNoProgram(t *testing.T) {
+	keys := func(text string) []*deployment.Key {
+		d, err := deployment.Parse(compile(t, text).Files()[DeploymentFile])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Keys
+	}
+	one, two := keys(strings.Replace(cosigned, "usdc to a, hot", "usdc to a, hot on mainnet", 1)), keys(strings.NewReplacer("network mainnet", "network mainnet, testnet", "usdc to a, hot", "usdc to a, hot on mainnet").Replace(cosigned))
+	if len(one) == 0 || !reflect.DeepEqual(one, two) {
+		t.Fatalf("the keys are %+v and %+v", one, two)
+	}
+}
+
+// Until the network is said, nothing else is wrong for want of it.
+func TestRulesBeforeTheNetwork(t *testing.T) {
+	text := strings.Replace(cosigned, "network mainnet\n", "", 1) + "treasury may send usdc to hot on mainnet\nfinance-cosigner refuses over 1 usdc from treasury on mainnet\n"
+	_, problems := Check([]byte(text), testNames{})
+	for _, problem := range problems {
+		if problem.Lacks == "" && !strings.Contains(problem.Detail, "can't be looked up without the network") {
+			t.Errorf("problem %+v", problem)
+		}
+	}
+}
+
 // An account opts in to what it is sent, though it never sends it, and each of
 // several declared recipients is one.
 func TestReceivedAssetsAreOptedInTo(t *testing.T) {
@@ -323,14 +428,14 @@ y, z may send algo to p, q
 x, y, z may never be rekeyed
 x, y, z fee at most 1 algo
 `)
-	usdc := []Asset{{ID: 31566704, Name: "usdc"}}
+	usdc := []Asset{{Name: "usdc", IDs: map[string]uint64{"mainnet": 31566704}}}
 	for i, want := range [][]string{{"y", "z", "p"}, {"p", "q"}, {"p", "q"}} {
 		a := network.Accounts[i]
 		var to []string
 		for _, party := range a.Sends[0].To {
 			to = append(to, party.Account)
 		}
-		if !slices.Equal(a.OptIn, usdc) || !slices.Equal(to, want) {
+		if !reflect.DeepEqual(a.OptIn, usdc) || !slices.Equal(to, want) {
 			t.Errorf("%s opts in to %v and pays %v, want %v and %v", a.Name, a.OptIn, to, usdc, want)
 		}
 	}
@@ -442,8 +547,8 @@ func TestCosignerRefusals(t *testing.T) {
 		"two limits":            {base + rest + "c1 refuses over 1 algo from x\nc1 refuses over 2 algo from x\n", "line 15: x has a limit on algo already"},
 		"a limit of 0":          {base + rest + "c1 refuses over 0.0 algo from x\n", "line 14: an amount to refuse over is more than 0"},
 		"too many decimals":     {base + rest + "c1 refuses over 1.0000001 algo from x\n", `line 14: "1.0000001" is not an amount of algo`},
-		"decimals it has not":   {base + rest + "c1 refuses over 1.5 gold from x\n", `line 14: "1.5" is not an amount of gold`},
-		"more than a policy's":  {base + rest + "c1 refuses over 18446744073709551616 gold from x\n", "line 14: 18446744073709551616 is more gold than there is"},
+		"decimals it has not":   {base + rest + "x may send gold to p\nc1 refuses over 1.5 gold from x\n", `line 15: "1.5" is not an amount of gold`},
+		"more than a policy's":  {base + rest + "x may send gold to p\nc1 refuses over 18446744073709551616 gold from x\n", "line 15: 18446744073709551616 is more gold than there is"},
 		"an unknown asset":      {base + rest + "c1 refuses over 1 silver from x\n", "line 14: no asset silver"},
 		"an exit it can't open": {base + rest + "c1 allows x to be rekeyed to p\n", "line 14: c1 signs no rekey of x"},
 		"another's exit":        {base + rest + "c1 allows y to be rekeyed to p\n", "line 14: c1 signs no rekey of y"},
@@ -506,10 +611,10 @@ func TestNodesHaveNamesOfTheirOwn(t *testing.T) {
 }
 
 func TestDescribe(t *testing.T) {
-	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile(), "cosigned": cosigned} {
+	for name, text := range map[string]string{"mesh": mesh, "shop": shopFile(), "cosigned": cosigned, "networks": networks} {
 		var got strings.Builder
 		d := compile(t, text).Describe()
-		fmt.Fprintf(&got, "%s %s %v\n", d.Network, d.Signer, d.Cosigners)
+		fmt.Fprintf(&got, "%s %s %v\n", strings.Join(d.Networks, ", "), d.Signer, d.Cosigners)
 		for _, account := range d.Accounts {
 			fmt.Fprintf(&got, "%s: %s\n", account.Name, account.Kind)
 			for _, rule := range account.Rules {

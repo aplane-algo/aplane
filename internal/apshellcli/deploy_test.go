@@ -417,6 +417,61 @@ func TestDeployInAPane(t *testing.T) {
 	}
 }
 
+// With several networks, status counts the rekeys on each, and finish says which
+// are left on another.
+func TestDeployOnSeveralNetworks(t *testing.T) {
+	s := newDeployShell(t, strings.NewReplacer("network mainnet", "network mainnet, testnet", "a, b, c", "a, b", ": falcon,", ": ed25519,").Replace(meshNetwork)).serve()
+	s.vault.SetAttended(true)
+	for range 5 {
+		if _, err := deployapp.New(s.dir).Apply(t.Context(), s.file, func(deployapp.Proposal) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.vault.PassMinute()
+	chain := s.vault.Chain(t, "testnet")
+	for _, key := range s.vault.Keys() {
+		chain.Balances[key.Address] = 5_000_000
+	}
+	cfg, err := config.LoadConfig(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := engine.NewEngine("testnet", engine.WithCacheStore(cache.NewStore(s.dir)), engine.WithDataDir(s.dir), engine.WithAlgodClient(chain.Client))
+	s.state.App = apshellapp.New(eng, cfg, s.dir)
+	t.Cleanup(eng.Disconnect)
+	if _, err := s.state.App.ConnectEndpointAlias(t.Context(), "vault", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	out := s.ok("deploy finish "+s.file, "y", "y")
+	for _, want := range []string{
+		"rekey:mainnet/@vault.a  to make later  it is on mainnet\n",
+		"Network     testnet\n",
+		"\nThere are rekeys to make on mainnet: type \"network mainnet\", then deploy finish mesh.net again.\n",
+	} {
+		if !strings.Contains(s.stable(out), want) {
+			t.Fatalf("finish does not say %q:\n%s", want, s.stable(out))
+		}
+	}
+	s.vault.PassMinute()
+	if out := s.ok("deploy status " + s.file); !strings.Contains(out, "2 of 4 rekeys made (mainnet 0 of 2, testnet 2 of 2)\n") {
+		t.Fatalf("status:\n%s", out)
+	}
+	if out := s.ok("deploy show " + s.file); !strings.Contains(out, "Networks mainnet, testnet, signer vault") {
+		t.Fatalf("show:\n%s", out)
+	}
+	// One left alone here does not hide those elsewhere.
+	keys := s.vault.Keys()
+	a := keys[slices.IndexFunc(keys, func(key signerapi.KeyInfo) bool { return key.Label == "a" })]
+	s.vault.Rekey("testnet", a.Address, coldAddress)
+	s.vault.PassMinute()
+	out = s.ok("deploy finish " + s.file)
+	for _, want := range []string{"the list says why. deploy status", "\nThere are rekeys to make on mainnet: type"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("finish does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 // finish says what is missing, then what each account lacks, then asks about one
 // rekey at a time, and once more takes up where it stopped.
 func TestDeployFinish(t *testing.T) {

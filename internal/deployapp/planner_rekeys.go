@@ -30,7 +30,7 @@ func (p *planner) rekeys() []string {
 	ids := make([]string, len(p.bundle.Rekeys))
 	var ready []readyRekey
 	for i, rekey := range p.bundle.Rekeys {
-		op := &Op{ID: rekeyOpID(rekey), Node: rekey.To.Node, Kind: OpRekey}
+		op := &Op{ID: rekeyOpID(rekey), Node: rekey.To.Node, Kind: OpRekey, Network: rekey.Network}
 		ids[i], p.ops[op.ID] = op.ID, op
 		if p.nodeBlocked(op, rekey.To.Node) {
 			continue
