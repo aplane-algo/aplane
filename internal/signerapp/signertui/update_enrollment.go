@@ -30,7 +30,7 @@ func (m *Model) queueEnrollmentRequest(req PendingEnrollmentRequest) bool {
 	}
 	m.enrollmentApproval.request = &req
 	m.enrollmentApproval.shownAt = signingNow()
-	m.enrollmentApproval.focus = 1 // Default to reject button (safety-first)
+	m.enrollmentApproval.focus = approvalFocusNone
 	return true
 }
 
@@ -156,7 +156,7 @@ func (m *Model) nextEnrollmentRequest() bool {
 	m.enrollmentApproval.request = &next
 	// The popup stays up, so the next request is in view from now.
 	m.enrollmentApproval.shownAt = signingNow()
-	m.enrollmentApproval.focus = 1
+	m.enrollmentApproval.focus = approvalFocusNone
 	return true
 }
 
@@ -181,13 +181,13 @@ func (m Model) handleClientEnrollmentPopupKeys(msg tea.KeyMsg) (tea.Model, tea.C
 			// approve the one that replaces it. Rejecting is always
 			// immediate.
 			if approved && !approvalArmed(m.enrollmentApproval.shownAt) {
-				return m, m.setApprovalArmingNotice()
+				return m, m.setApprovalNotice(approvalArmingNotice)
 			}
 			answer := m.sendEnrollmentAnswer(req, approved)
 			return m.leaveEnrollmentPopup(answer)
 		})
 	// The focus moved for the request the key was pressed on. Once that
-	// request is answered, the next one keeps the Reject focus it opened with.
+	// request is answered, the next one opens with neither button marked.
 	if shown := m.enrollmentApproval.request; shown != nil && shown.SSHFingerprint == req.SSHFingerprint {
 		m.enrollmentApproval.focus = focus
 	}

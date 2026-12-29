@@ -207,10 +207,22 @@ type keyListState struct {
 	pendingPolicyID string
 }
 
+// approvalFocus is the button marked on a signing or enrollment request's
+// popup. A request opens with neither, so Enter answers nothing until the
+// operator has chosen one: a key pressed for what was on screen before
+// neither approves nor rejects.
+type approvalFocus int
+
+const (
+	approvalFocusNone approvalFocus = iota
+	approvalFocusApprove
+	approvalFocusReject
+)
+
 // signingState is the signing-approval popup.
 type signingState struct {
 	request  *PendingSignRequest
-	focus    int            // 0 = approve, 1 = reject
+	focus    approvalFocus
 	viewport viewport.Model // scrollable transaction description, or the review's detail pane
 	review   reviewState
 	// shownAt is when request became visible; approval waits
@@ -221,7 +233,7 @@ type signingState struct {
 // enrollmentApprovalState is the client enrollment approval popup.
 type enrollmentApprovalState struct {
 	request *PendingEnrollmentRequest
-	focus   int // 0 = approve, 1 = reject
+	focus   approvalFocus
 	// shownAt is when request came into view; approval waits
 	// approvalArmDelay after it (see handleClientEnrollmentPopupKeys).
 	shownAt time.Time
@@ -611,9 +623,9 @@ type Model struct {
 	// Notice (shown in status bar): a completed action, not a problem.
 	lastNotice           string
 	lastNoticeGeneration uint64
-	// lastNoticeArming reports that the notice says why an approval was not
-	// taken yet (setApprovalArmingNotice).
-	lastNoticeArming bool
+	// lastNoticeApproval reports that the notice says why a key pressed on an
+	// approval popup answered nothing (setApprovalNotice).
+	lastNoticeApproval bool
 
 	// Screen dimensions. sizeKnown is set by the first size message, so a
 	// zero dimension it carried (a one-row standalone terminal leaves height

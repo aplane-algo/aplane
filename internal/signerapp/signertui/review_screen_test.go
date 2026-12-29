@@ -168,7 +168,7 @@ func TestReviewScreenFitsTheWindow(t *testing.T) {
 				if strings.ContainsAny(view, "╔║╚") {
 					t.Fatalf("%dx%d: the review is drawn in a popup frame:\n%s", size[0], size[1], view)
 				}
-				for _, want := range []string{"Signing Request", "Group of 3 · 2 signed here · 1 not signed here", "⚠ 2 warnings · REKEY in 2", "APPROVE (y)", "> REJECT (n)"} {
+				for _, want := range []string{"Signing Request", "Group of 3 · 2 signed here · 1 not signed here", "⚠ 2 warnings · REKEY in 2", "APPROVE (y)", "REJECT (n)"} {
 					if !strings.Contains(view, want) {
 						t.Fatalf("%dx%d row %d: screen lacks %q:\n%s", size[0], size[1], row, want, view)
 					}
@@ -298,7 +298,7 @@ func TestReviewTextToggle(t *testing.T) {
 	}
 	// The text keeps the frame: the warning count above it, the buttons
 	// under it, and the warnings in full after the description.
-	for _, want := range []string{"⚠ 2 warnings · REKEY in 2", "> REJECT", "APPROVE"} {
+	for _, want := range []string{"⚠ 2 warnings · REKEY in 2", "REJECT", "APPROVE"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("text view lacks %q:\n%s", want, view)
 		}
@@ -613,7 +613,7 @@ func TestLoneTransactionIsDrawnAsLanes(t *testing.T) {
 	for _, size := range [][2]int{{MinWidth, MinHeight}, {133, 39}} {
 		m := reviewModelForTest(t, singleReviewRequest(), true, size[0], size[1])
 		view := requireFits(t, m, size[0], size[1])
-		for _, want := range []string{addressEnds(reviewOwn, 10), addressEnds(reviewOther, 10), "signs", "5000.000000 ALGO", "CLOSE: all remaining ALGO", "●─", "─►", "●═", "═►", "Transaction · signed here", "> REJECT"} {
+		for _, want := range []string{addressEnds(reviewOwn, 10), addressEnds(reviewOther, 10), "signs", "5000.000000 ALGO", "CLOSE: all remaining ALGO", "●─", "─►", "●═", "═►", "Transaction · signed here", "REJECT"} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("%dx%d: screen lacks %q:\n%s", size[0], size[1], want, view)
 			}

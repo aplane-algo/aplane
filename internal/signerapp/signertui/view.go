@@ -647,7 +647,7 @@ const (
 	rankLine statusRank = iota // connection and signer state, always on the line
 	rankAlert
 	rankError
-	rankArming // why an approval key was not taken yet
+	rankApproval // why a key on an approval popup answered nothing
 	rankWarning
 	rankNotice
 )
@@ -702,8 +702,8 @@ func (m Model) statusParts() (parts []statusPart, settingAt int) {
 	}
 	if m.lastNotice != "" {
 		rank := rankNotice
-		if m.lastNoticeArming {
-			rank = rankArming
+		if m.lastNoticeApproval {
+			rank = rankApproval
 		}
 		parts = append(parts, statusPart{terminalSafe(m.lastNotice), statusConnectedStyle, rank, "notice"})
 	}

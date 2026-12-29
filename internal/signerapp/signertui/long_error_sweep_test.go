@@ -124,10 +124,10 @@ func populatedLongErrorScreens() []longErrorScreen {
 			return m
 		}, "Build"},
 		{"approval review", func(t *testing.T, standalone bool) Model {
-			return reviewModelForTest(t, payrollReviewRequest(10), standalone, MinWidth, MinHeight)
+			return ontoReject(t, reviewModelForTest(t, payrollReviewRequest(10), standalone, MinWidth, MinHeight))
 		}, "REJECT (n)"},
 		{"group approval review", func(t *testing.T, standalone bool) Model {
-			return reviewModelForTest(t, groupReviewRequest(), standalone, MinWidth, MinHeight)
+			return ontoReject(t, reviewModelForTest(t, groupReviewRequest(), standalone, MinWidth, MinHeight))
 		}, "REJECT (n)"},
 		{"cosigner picker", func(t *testing.T, standalone bool) Model {
 			var choices []cosignerChoice
@@ -250,9 +250,15 @@ func checkLongErrorScreen(t *testing.T, name string, m Model, msgs statusMessage
 	t.Errorf("%s: the selected row %q is not on screen:\n%s", name, selected, view)
 }
 
+// ontoReject moves an approval popup, which opens with neither button marked,
+// onto Reject.
+func ontoReject(t *testing.T, m Model) Model {
+	return updateModel(t, m, tea.KeyMsg{Type: tea.KeyRight})
+}
+
 // approvalPopups are the two approval popups, each delivered as the signer
-// sends its request, over whatever screen is showing, with the selected
-// button a line of each shows: a payroll to approve, and the longest
+// sends its request, over whatever screen is showing, and moved onto Reject,
+// with the selected button a line of each shows: a payroll to approve, and the longest
 // client enrollment request, a 64-byte label from an IPv6 address, with two
 // more waiting behind it, and the same with each label built to imitate a
 // field (spoofEnrollmentLabels).
@@ -267,10 +273,10 @@ func approvalPopups() []struct {
 		selected string
 	}{
 		{"signing review", func(t *testing.T, m Model) Model {
-			return updateModel(t, m, SignRequestReceivedMsg{Request: *payrollReviewRequest(10)})
+			return ontoReject(t, updateModel(t, m, SignRequestReceivedMsg{Request: *payrollReviewRequest(10)}))
 		}, "REJECT (n)"},
 		{"enrollment request", func(t *testing.T, m Model) Model {
-			return enrollmentRequests(t, m, strings.Repeat("l", 64))
+			return ontoReject(t, enrollmentRequests(t, m, strings.Repeat("l", 64)))
 		}, "REJECT"},
 	}
 	for _, label := range spoofEnrollmentLabels {
@@ -279,7 +285,7 @@ func approvalPopups() []struct {
 			deliver  func(t *testing.T, m Model) Model
 			selected string
 		}{fmt.Sprintf("enrollment request labelled %q", label), func(t *testing.T, m Model) Model {
-			return enrollmentRequests(t, m, label)
+			return ontoReject(t, enrollmentRequests(t, m, label))
 		}, "REJECT"})
 	}
 	return popups

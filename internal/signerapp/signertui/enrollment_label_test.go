@@ -85,7 +85,7 @@ func TestTheClientPopupComesBackUnderItsNewLabel(t *testing.T) {
 				t.Fatalf("%s, label %q: the popup does not show the label now:\n%s", name, now, view)
 			}
 		}
-		if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.focus != 1 || len(m.enrollmentApproval.answering) != 0 {
+		if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.focus != approvalFocusNone || len(m.enrollmentApproval.answering) != 0 {
 			t.Fatalf("the refusal left view %v, focus %d, %d in flight", m.viewState, m.enrollmentApproval.focus, len(m.enrollmentApproval.answering))
 		}
 		// An announcement of the same request does not raise a second one.
@@ -158,7 +158,7 @@ func TestApprovingAClientFromItsRowOpensThePopup(t *testing.T) {
 	// cursor stays on its request.
 	m = updateModel(t, m, listed("ops-root", "client"))
 	m = pressThrough(t, m, "a", "a")
-	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.focus != 1 || len(m.enrollmentApproval.answering) != 0 || m.lastNotice != "One moment..." {
+	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.focus != approvalFocusNone || len(m.enrollmentApproval.answering) != 0 || m.lastNotice != "One moment..." {
 		t.Fatalf("a on the row left view %v, focus %d, %d in flight, notice %q; want the popup, unarmed",
 			m.viewState, m.enrollmentApproval.focus, len(m.enrollmentApproval.answering), m.lastNotice)
 	}

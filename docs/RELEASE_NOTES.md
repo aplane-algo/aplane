@@ -148,6 +148,11 @@ before it was renamed `enroll`.
   balance it would hold, and that its tickets are kept in the ledger until
   their rounds pass, not at their ceiling until settled.
 
+- **An approval popup opens with neither button marked.** In apadmin, a signing
+  or enrollment request used to open on REJECT, so an Enter pressed too soon
+  rejected it. Enter and Space now do nothing until you move onto a button with
+  the arrow keys or Tab. `y` approves and `n` rejects, as before.
+
 - **apadmin has batch commands for its settings and its lock.** `apadmin
   settings show` prints the settings `set` takes, then the node's role,
   passphrase method, endpoint, SSH host key, connected clients, signer port

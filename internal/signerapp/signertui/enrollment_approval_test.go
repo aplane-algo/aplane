@@ -67,9 +67,10 @@ func TestEnrollmentPopupRefusesApprovalUntilArmed(t *testing.T) {
 }
 
 // Answering one request with the focus on Approve leaves the next queued
-// request on Reject, and armed only from when it appeared: a second Enter
-// rejects it, and a second y is refused, so neither enrolls it unread.
-func TestNextEnrollmentRequestOpensOnRejectAndUnarmed(t *testing.T) {
+// request with neither button marked, and armed only from when it appeared: a
+// second Enter answers nothing, and a second y is refused, so neither enrolls
+// or rejects it unread.
+func TestNextEnrollmentRequestOpensUnmarkedAndUnarmed(t *testing.T) {
 	clock := stoppedClock(t)
 	m := approvalTestModel(ViewKeyList)
 	m = updateModel(t, m, enrollmentRequest("one"))
@@ -82,8 +83,8 @@ func TestNextEnrollmentRequestOpensOnRejectAndUnarmed(t *testing.T) {
 	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" {
 		t.Fatalf("the popup did not move on to the second request: %+v", m.enrollmentApproval.request)
 	}
-	if m.enrollmentApproval.focus != 1 {
-		t.Fatalf("the second request opened with focus %d, want 1 (Reject)", m.enrollmentApproval.focus)
+	if m.enrollmentApproval.focus != approvalFocusNone {
+		t.Fatalf("the second request opened with focus %d, want neither button", m.enrollmentApproval.focus)
 	}
 
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
@@ -91,8 +92,13 @@ func TestNextEnrollmentRequestOpensOnRejectAndUnarmed(t *testing.T) {
 		t.Fatalf("y on the request that just appeared was accepted: %+v", m.enrollmentApproval.request)
 	}
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" {
+		t.Fatalf("Enter with neither button marked answered the second request: %+v", m.enrollmentApproval.request)
+	}
+	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRight}) // onto Reject
+	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:three" {
-		t.Fatalf("Enter did not answer the second request: %+v", m.enrollmentApproval.request)
+		t.Fatalf("Enter on Reject did not answer the second request: %+v", m.enrollmentApproval.request)
 	}
 	if got := m.enrollmentApproval.answering; len(got) != 2 || got[1].request.SSHFingerprint != "SHA256:two" || got[1].id == "" || got[1].approve {
 		t.Fatalf("answers in flight = %v", got)

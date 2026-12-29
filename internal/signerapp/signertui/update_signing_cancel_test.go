@@ -47,7 +47,7 @@ func TestSignRequestCanceledIgnoresNonMatchingPopup(t *testing.T) {
 	pending := &PendingSignRequest{ID: "sign-1"}
 	m := Model{
 		viewState: ViewSigningPopup,
-		signing:   signingState{request: pending, focus: 1}, lastWarning: "previous",
+		signing:   signingState{request: pending, focus: approvalFocusReject}, lastWarning: "previous",
 		lastWarningGeneration: 7,
 	}
 

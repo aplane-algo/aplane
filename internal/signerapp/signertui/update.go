@@ -58,16 +58,23 @@ func clearNoticeTickCmd(generation uint64) tea.Cmd {
 func (m *Model) setTransientNotice(notice string) tea.Cmd {
 	m.lastNoticeGeneration++
 	m.lastNotice = notice
-	m.lastNoticeArming = false
+	m.lastNoticeApproval = false
 	return clearNoticeTickCmd(m.lastNoticeGeneration)
 }
 
-// setApprovalArmingNotice says why an approval key was not taken: the
-// request came into view too recently. The approver acts on it, so the
-// status bar ranks it above warnings.
-func (m *Model) setApprovalArmingNotice() tea.Cmd {
-	cmd := m.setTransientNotice("One moment...")
-	m.lastNoticeArming = true
+// approvalArmingNotice is shown for an approval of a request that came into
+// view too recently, approvalChooseNotice for Enter with neither button marked.
+const (
+	approvalArmingNotice = "One moment..."
+	approvalChooseNotice = "Press y to approve or n to reject"
+)
+
+// setApprovalNotice says why a key pressed on an approval popup answered
+// nothing. The approver acts on it, so the status bar ranks it above
+// warnings.
+func (m *Model) setApprovalNotice(notice string) tea.Cmd {
+	cmd := m.setTransientNotice(notice)
+	m.lastNoticeApproval = true
 	return cmd
 }
 
@@ -170,7 +177,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case SignRequestReceivedMsg:
 		m.signing.request = &msg.Request
 		m.signing.shownAt = signingNow()
-		m.signing.focus = 1 // Default to reject button (safety-first)
+		m.signing.focus = approvalFocusNone
 		m.signing.review = reviewState{}
 		// Initialize scrollable viewport with description + violations
 		m.initSigningViewport()

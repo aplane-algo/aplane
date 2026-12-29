@@ -41,7 +41,7 @@ func (m Model) handleSigningPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// place; a key pressed for the first must not approve the
 		// second. Rejecting is always immediate.
 		if approved && !approvalArmed(m.signing.shownAt) {
-			return m, m.setApprovalArmingNotice()
+			return m, m.setApprovalNotice(approvalArmingNotice)
 		}
 		m.signing.request = nil
 		m.viewState = m.screenUnderApproval()
@@ -104,19 +104,25 @@ func signRequestCanceledWarning(reason string) string {
 // Returns (model, cmd, newFocus, handled). If handled is false, the caller should process the key.
 func (m Model) handleApprovalKeys(
 	msg tea.KeyMsg,
-	focus int,
+	focus approvalFocus,
 	requestID string,
 	onRespond func(Model, string, bool) (Model, tea.Cmd),
-) (Model, tea.Cmd, int, bool) {
+) (Model, tea.Cmd, approvalFocus, bool) {
 	switch msg.String() {
 	case "left":
-		return m, nil, 0, true
+		return m, nil, approvalFocusApprove, true
 	case "right":
-		return m, nil, 1, true
+		return m, nil, approvalFocusReject, true
 	case "tab":
-		return m, nil, (focus + 1) % 2, true
+		if focus == approvalFocusApprove {
+			return m, nil, approvalFocusReject, true
+		}
+		return m, nil, approvalFocusApprove, true
 	case "enter", " ":
-		m, cmd := onRespond(m, requestID, focus == 0)
+		if focus == approvalFocusNone {
+			return m, m.setApprovalNotice(approvalChooseNotice), focus, true
+		}
+		m, cmd := onRespond(m, requestID, focus == approvalFocusApprove)
 		return m, cmd, focus, true
 	case "y", "a":
 		m, cmd := onRespond(m, requestID, true)

@@ -647,13 +647,14 @@ func (m Model) renderReviewScreen(review *protocol.Review) string {
 }
 
 // reviewKeysLine is the review's last line: the two buttons, the focused one
-// marked, then the keys the review adds to them.
+// marked if there is one, then the keys the review adds to them.
 func (m Model) reviewKeysLine(width int) string {
-	approve, reject := "  APPROVE (y)", "  REJECT (n)"
-	if m.signing.focus == 0 {
-		approve, reject = selectedStyle.Render("> APPROVE (y)"), helpStyle.Render(reject)
-	} else {
-		approve, reject = helpStyle.Render(approve), selectedStyle.Render("> REJECT (n)")
+	approve, reject := helpStyle.Render("  APPROVE (y)"), helpStyle.Render("  REJECT (n)")
+	switch m.signing.focus {
+	case approvalFocusApprove:
+		approve = selectedStyle.Render("> APPROVE (y)")
+	case approvalFocusReject:
+		reject = selectedStyle.Render("> REJECT (n)")
 	}
 	buttons := approve + "  " + reject
 
