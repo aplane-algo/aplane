@@ -507,14 +507,16 @@ var (
 	buttonCaution = lipgloss.Color("214")
 )
 
-// buttonPair lays out two dialog buttons side by side, the focused one (focus
-// 0 is left) marked. A focused right button takes the colour accent, if any.
+// buttonPair lays out two dialog buttons side by side, the focused one (0 is
+// left, 1 is right, anything else neither) marked. A focused right button
+// takes the colour accent, if any.
 func buttonPair(focus int, left, right string, accent lipgloss.TerminalColor) string {
 	leftBtn := buttonInactiveStyle.Render("  " + left)
 	rightBtn := buttonInactiveStyle.Render("  " + right)
-	if focus == 0 {
+	switch focus {
+	case 0:
 		leftBtn = buttonActiveStyle.Render("> " + left)
-	} else {
+	case 1:
 		active := buttonActiveStyle
 		if accent != nil {
 			active = active.BorderForeground(accent).Foreground(accent)

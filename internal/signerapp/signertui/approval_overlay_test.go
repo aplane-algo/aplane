@@ -413,7 +413,7 @@ func TestSigningPopupRefusesApprovalUntilArmed(t *testing.T) {
 	if m.lastNotice != "One moment..." || m.lastWarning != "" {
 		t.Errorf("a refused approval says notice %q, warning %q; want only %q", m.lastNotice, m.lastWarning, "One moment...")
 	}
-	m.signing.focus = 0
+	m.signing.focus = approvalFocusApprove
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 	if m.signing.request == nil {
 		t.Fatal("enter on Approve within the arming delay was accepted")

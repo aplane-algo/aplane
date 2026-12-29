@@ -614,7 +614,7 @@ func TestApprovalArmingNoticeRanksAboveWarnings(t *testing.T) {
 	m := sizedForTest(t, Model{viewState: ViewKeyList, connectionState: ConnectionDisconnected, signerStatusKnown: true,
 		signerState: signerRuntimeRecovery, signerWarnings: []string{alert(0)}, lastError: longDaemonError,
 		lastWarning: "the policy was applied but its sidecar is stale; " + strings.Repeat("re-apply it to rewrite the sidecar ", 2)}, MinWidth, MinHeight)
-	_ = m.setApprovalArmingNotice()
+	_ = m.setApprovalNotice(approvalArmingNotice)
 	bar := stripANSI(m.renderStatusBar())
 	if !strings.Contains(bar, "One moment...") || !strings.Contains(bar, "+1") {
 		t.Fatalf("the arming notice is not shown ahead of the warning:\n%s", bar)

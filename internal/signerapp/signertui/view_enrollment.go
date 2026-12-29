@@ -56,7 +56,8 @@ func (m Model) renderClientEnrollmentPopup() string {
 	if queued > 0 {
 		note += fmt.Sprintf(" %d more request(s) waiting.", queued)
 	}
-	buttons := buttonPair(m.enrollmentApproval.focus, "APPROVE", "REJECT", nil)
+	// approvalFocusNone comes before Approve, so it marks neither button.
+	buttons := buttonPair(int(m.enrollmentApproval.focus-approvalFocusApprove), "APPROVE", "REJECT", nil)
 	popupWidth := enrollmentPopupWidth(append(append([]string{title}, fields(0)...), buttons))
 	width := m.popupBodyWidth(popupWidth)
 

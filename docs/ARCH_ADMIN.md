@@ -2064,9 +2064,11 @@ identifies the current screen. The enum has families for:
   second after it comes into view (rejection is immediate): a requester can
   withdraw a request and send another in its place, and a key pressed for the
   first must not approve the second. The enrollment popup does the same, from
-  when each request comes into view, the next queued one included, and each
-  request opens with Reject focused whatever the focus was on the request
-  before it. Text the client sent can never draw a line that reads like a
+  when each request comes into view, the next queued one included. On both
+  popups a request opens with neither button marked, whatever was marked on
+  the request before it, so `Enter` or `Space` answers nothing until the
+  operator has moved onto a button; the status bar then says to press `y` or
+  `n`. Text the client sent can never draw a line that reads like a
   field: every field row of the popup, the Enrolled
   Clients details, its dialogs and `apapprover`'s enrollment output is
   drawn by
